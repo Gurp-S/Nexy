@@ -1,0 +1,13 @@
+{
+  "name": "litenote",
+  "private": true,
+  "version": "0.2.0",
+  "description": "贴边待办 · 屏幕右边缘吸附的桌面待办小部件",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
