@@ -13,7 +13,7 @@
   /* --- 栅格：12 列，槽宽 8px，内容宽 264px（12*... ） --- */
   --grid-cols: 12;
   --gutter: 8px;
-  --panel-w: 284px;
+  --panel-w: 260px;
   --pad: 12px;                 /* 主面板各区左右边距统一 12px（与 A 精修预览同步） */
   --col: calc((var(--panel-w) - var(--pad) * 2 - var(--gutter) * (var(--grid-cols) - 1)) / var(--grid-cols));
 
@@ -47,8 +47,9 @@
 
   /* --- 动效：统一时长/曲线，Q 弹但不吵 --- */
   --ease-out: cubic-bezier(.22,1,.36,1);      /* 出场：快进慢停 */
-  --ease-spring: cubic-bezier(.34,1.56,.64,1); /* iOS 弹簧近似：ζ≈0.7–0.85，单次柔和过冲 */
-  --ease-jelly: cubic-bezier(.34,1.56,.64,1); /* 面板展开弹簧，同上；收起不用过冲，见 .panel 收起态 */
+  --ease-spring: cubic-bezier(.34,1.28,.64,1); /* 弹簧：约 5% 过冲（260px 面板 ≈ 12px 上限），只给面板容器 */
+  --ease-jelly: cubic-bezier(.34,1.28,.64,1); /* 面板展开弹簧，同上；收起不用过冲，见 .panel 收起态 */
+  --ease-morph: cubic-bezier(.34,1.18,.64,1); /* FAB 变形：过冲收得很小 */
   --ease-in: cubic-bezier(.4,0,1,1);         /* 收起：快、无过冲 */
   --d-1: 120ms;   /* 颜色 */
   --d-2: 200ms;   /* 小位移 */
@@ -58,8 +59,9 @@
   --d-collapse: 250ms; /* 收起：250ms ease-in，无过冲，与 Rust collapse_slide 同步 */
 
   /* --- 固定几何：一切"不变形"的保证 --- */
-  --h-row: 42px;       /* 单行标题 20 + 上下留白 */
-  --rail-w: 28px;       /* 收起态露出的窄条宽度，必须与 Rust RAIL_W 一致 */
+  --h-row: 44px;       /* 任务行高（token 表 row.h） */
+  --rail-w: 20px;       /* 收起窗口宽 = 不可见命中区 20px，必须与 Rust RAIL_W 一致 */
+  --rail-bar-w: 4px;    /* 可见实心条宽（窗口右缘内侧 4px，带高光） */
   --h-head: 40px;
   --h-add: 36px;
   --h-list: 228px;      /* 固定列表窗口名义值：约 5.4 行 × 42px；实际列表行高由 grid 1fr 决定 */
@@ -243,31 +245,29 @@ body.show-grid .grid-guide{ opacity:1; }
   z-index:50;
 }
 
-/* ---- rail (collapsed) ---- */
+/* ---- rail (collapsed) ----
+   收起窗口宽 20px（命中区），可见的只有窗口左缘内侧一条 4px 实心条 + 高光。
+   悬停 120ms 或点击展开（见 JS railTimer）。 */
 .rail{
-  /* 窗口固定 320 宽、收起时右移出屏只露 28px，
-     所以 rail 要贴【窗口左缘】才对得上屏幕可见区域 */
   position:absolute; left:0; top:50%;
   z-index: 20;                 /* 高于 panel，收起态可点击 */
   transform: translateY(-50%);
-  /* 宽度与 Rust 的 RAIL_W 一致；命中区向左额外扩 16px（用伪元素） */
   width: var(--rail-w);
   height: 96px;
-  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px;
-  padding: 12px 0;
-  border-radius: 0 13px 13px 0;   /* 贴左缘，圆角在右侧 */
-  background: var(--c-rail); /* 实心不透明，不靠 backdrop-filter 显形 */
-  box-shadow: -4px 0 20px -10px rgba(0,0,0,.2), inset .5px 0 0 var(--c-line-2);
+  background: transparent;     /* 命中区不可见 */
   cursor:pointer; user-select:none;
-  transition: width var(--d-2) var(--ease-out),
-              background var(--d-2),
-              opacity var(--d-2),
-              transform var(--d-2) var(--ease-out);
 }
-.rail:hover{ width:calc(var(--rail-w) + 4px); background: var(--c-rail-h); }
-.rail:active{ transform: translateY(-50%) scale(.97); }
-.rail svg{ width:11px; height:11px; color: var(--c-ink-3); }
-.rail svg{ transition: transform var(--d-2) var(--ease-spring); }
+.rail::before{
+  content:""; position:absolute; left:0; top:0; bottom:0;
+  width: var(--rail-bar-w);
+  border-radius: 0 2px 2px 0;
+  background: var(--c-rail); /* 实心不透明，不靠 backdrop-filter 显形 */
+  /* 高光：左缘一道亮线，条子才有“实心 + 质感” */
+  box-shadow: inset .5px 0 0 rgba(255,255,255,.55), 0 0 0 .5px var(--c-line-2);
+  transition: background var(--d-1);
+}
+.rail:hover::before{ background: var(--c-rail-h); }
+.rail:active::before{ background: var(--c-rail-h); }
 
 /* ---- panel ---- */
 .panel{
@@ -277,7 +277,7 @@ body.show-grid .grid-guide{ opacity:1; }
   display:grid;
   /* 前三行固定，列表行弹性占满剩余空间：
      用户把窗口拉高就多显示几行，拉矮就少显示，绝不溢出 */
-  grid-template-rows: var(--h-head) var(--h-add) minmax(0, 1fr); /* 组行已并入标题行，列表多 28px */
+  grid-template-rows: var(--h-head) minmax(0, 1fr) var(--h-add); /* 标题 40 / 列表占满剩余 / 底部添加栏 36（钉死） */
   border-radius: var(--r-panel) 0 0 var(--r-panel);
   background: var(--c-surface);
   /* 毛玻璃默认：原生 Acrylic 在窗口级做真正的桌面模糊（见 tauri.conf.json
@@ -300,15 +300,13 @@ body.show-grid .grid-guide{ opacity:1; }
      展开时 .dock.open .panel 的 transition 接管，见下。 */
   transition: opacity var(--d-collapse) var(--ease-in),
               transform var(--d-collapse) var(--ease-in),
-              height var(--d-3) var(--ease-out),
               background var(--d-3);
-  will-change: transform, opacity, height;
+  will-change: transform, opacity;
 }
 .dock.open .panel{ opacity:1; transform:none; pointer-events:auto;
   /* 展开：450ms iOS 弹簧（ζ≈0.7–0.85，单次柔和过冲），只动外层容器 */
   transition: opacity var(--d-2) var(--ease-out),
               transform var(--d-5) var(--ease-jelly),
-              height var(--d-3) var(--ease-out),
               background var(--d-3); }
 .dock.open .rail{
   opacity:0; pointer-events:none;
@@ -319,13 +317,15 @@ body.show-grid .grid-guide{ opacity:1; }
    4. Header — 12 列
    ============================================================ */
 .head{
-  display:flex;
+  /* 三栏配平：左右 1fr 槽位等宽，胶囊真正居中，不被两侧内容挤偏 */
+  display:grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items:center;
   gap: 8px;
   padding: 0 var(--pad);
 }
 .head-title{
-  flex: 0 0 auto;
+  justify-self:start;
   display:flex; align-items:baseline; gap:6px; min-width:0;
 }
 /* Nexy wordmark：半粗体 + 紧字距，x 用主题强调色点缀；数量低调跟在后面 */
@@ -335,14 +335,25 @@ body.show-grid .grid-guide{ opacity:1; }
   white-space:nowrap;
 }
 .head-title .brand .brand-x{ color: var(--c-ongoing); }
-.head-title .count{
-  font-size: var(--fs-micro); line-height: var(--lh-micro);
-  color: var(--c-ink-3); font-weight:500;
-  font-variant-numeric: tabular-nums;
+/* 居中胶囊：当前视图名 + 数量，样式克制不抢眼；数量不再跟在 Nexy 后面 */
+.view-capsule{
+  justify-self:center;
+  display:inline-flex; align-items:center; gap:4px;
+  max-width: 150px; height:24px; padding:0 10px;
+  border-radius: var(--r-pill);
+  background: var(--c-fill); color: var(--c-ink-2);
+  font-size: var(--fs-label); font-weight:500;
   white-space:nowrap;
+  transition: background var(--d-1), color var(--d-1);
 }
+.view-capsule:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.view-capsule.open{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.view-capsule .cap-name{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.view-capsule .n{ font-family: var(--fnum); font-size: var(--fs-micro); opacity:.6; }
+.view-capsule .arr{ font-size:9px; color: var(--c-ink-3); transition: transform 200ms var(--ease-out); }
+.view-capsule.open .arr{ transform: rotate(180deg); }
 .head-actions{
-  flex: 0 0 auto;
+  justify-self:end;
   display:flex; justify-content:flex-end; gap:2px;
 }
 
@@ -350,7 +361,7 @@ body.show-grid .grid-guide{ opacity:1; }
   width:26px; height:26px; border-radius:8px;
   display:grid; place-items:center;
   color: var(--c-ink-2);
-  transition: background var(--d-1), color var(--d-1), transform var(--d-1) var(--ease-spring);
+  transition: background var(--d-1), color var(--d-1), transform var(--d-1) var(--ease-out);
 }
 .icon-btn:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
 .icon-btn:active{ transform: scale(.88); }
@@ -383,100 +394,32 @@ body.show-grid .grid-guide{ opacity:1; }
 .rz-bl:hover{ border-radius: 0 0 0 var(--r-panel); }
 
 /* ============================================================
-   4.5 组筛选栏 — 横向滚动，无可见滚动条
-   ============================================================ */
-.groups{
-  /* 并入标题行：占满标题与设置之间的剩余宽度，组多时横向滚动 */
-  flex: 1 1 auto; min-width: 0;
-  display:flex; align-items:center;
-  gap: 4px;
-  padding: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-  /* 无滚动阴影，靠间距呼吸 */
-}
-.groups::-webkit-scrollbar{ width:0; height:0; }
-
-.gchip{
-  flex: 0 0 auto;
-  display: inline-flex; align-items: center; gap: 5px;
-  height: 22px; padding: 0 8px;
-  border-radius: var(--r-pill);
-  /* 居中三要素：line-height 等于 height、去掉字体上下留白、
-     内部只用元素不用裸文本节点 */
-  font-size: var(--fs-micro);
-  line-height: 22px;
-  font-weight: 500;
-  color: var(--c-ink-2);
-  white-space: nowrap;
-  transition: background var(--d-1), color var(--d-1), box-shadow var(--d-2);
-}
-.gchip:hover{ background: var(--c-fill); color: var(--c-ink-1); }
-/* 选中：实心反白，与状态色的克制形成对比（只有当前组一个） */
-.gchip.on{
-  background: var(--c-ink-1); color: var(--c-surface);
-  box-shadow: 0 1px 3px rgba(0,0,0,.14);
-}
-/* 拖拽悬停到组上：白底 + 描边，明显可投放 */
-.gchip.drop-hover{
-  background: var(--c-surface);
-  color: var(--c-ink-1);
-  box-shadow: 0 0 0 1.5px var(--c-ink-1);
-}
-.gchip .n{
-  font-family: var(--fnum);
-  font-size: 9.5px;
-  line-height: 1;
-  opacity: .55;
-  /* 数字块自身垂直居中，避免等宽字体基线偏移 */
-  display: inline-flex; align-items: center;
-  height: 14px;
-}
-.gchip.on .n{ opacity: .65; }
-
-/* 新建组：虚线小胶囊 */
-.gchip.add{
-  color: var(--c-ink-3);
-  border: 1px dashed var(--c-line-2);
-  padding: 0 8px;
-}
-.gchip.add:hover{ color: var(--c-ink-1); border-color: var(--c-ink-3); background: transparent; }
-.gchip svg{ width:9px; height:9px; }
-
-/* 组内输入框（就地新建/重命名） */
-.gchip-input{
-  flex: 0 0 auto;
-  height: 24px; width: 84px;
-  padding: 0 9px;
-  border-radius: var(--r-pill);
-  border: 0; outline: 0;
-  background: var(--c-fill);
-  box-shadow: 0 0 0 .5px var(--c-line-2);
-  font-size: var(--fs-micro); color: var(--c-ink-1);
-}
-
-/* ============================================================
    5. Composer — 添加待办
    ============================================================ */
 .composer{
-  display:grid;
-  grid-template-columns: repeat(var(--grid-cols), var(--col));
-  gap: var(--gutter);
-  align-items:center;
+  /* 底部钉死：样式与原来一模一样（右边仍有添加和选组），只是位置从标题行下方移到面板底部。
+     收起态 = 左下角一个 36px 浮动“＋”圆钮（.composer-inner 本身就是圆钮）；
+     点它以约 300ms 横向长开、圆角变小，变成完整添加栏，“＋”转 45° 变“×”。 */
+  position:relative;           /* 候选浮层的定位参照 */
+  display:block;
   padding: 0 var(--pad);
 }
 .composer-inner{
-  grid-column: 1 / -1;
   position: relative;            /* 拆分按钮绝对定位的参照 */
   display:flex; align-items:center; gap:2px;
-  height: 32px; padding: 0 3px;
-  border-radius: var(--r-ctl);
-  /* 静默态无实底：去掉那块硬边的“遮蔽”，让列表占主导；聚焦时再填充 */
-  background: transparent;
+  height: 36px; width: 36px; padding: 0 3px;
+  border-radius: 50%;
+  /* 收起态：实心圆钮 */
+  background: var(--c-accent); color: var(--c-accent-ink);
   box-shadow: 0 0 0 .5px transparent;
-  transition: background var(--d-2), box-shadow var(--d-2);
+  cursor:pointer; overflow:hidden;
+  transition: width 300ms var(--ease-morph), border-radius 300ms var(--ease-morph),
+              background var(--d-2), box-shadow var(--d-2);
+}
+.composer.open .composer-inner{
+  width: 100%; border-radius: var(--r-ctl);
+  /* 展开态：恢复原来静默态（无实底），聚焦时再填充 */
+  background: transparent; color: inherit; cursor:default;
 }
 .composer-inner:focus-within{
   background: var(--c-surface);
@@ -486,18 +429,17 @@ body.show-grid .grid-guide{ opacity:1; }
   width:24px; height:24px; flex:0 0 24px;
   border-radius:6px;
   display:grid; place-items:center;
-  color: var(--c-ink-3);
-  transition: background var(--d-1), color var(--d-1), transform var(--d-2) var(--ease-spring);
+  color: var(--c-accent-ink);
+  transition: background var(--d-1), color var(--d-1), transform 300ms var(--ease-morph);
 }
-.composer:focus-within .composer-plus{ color: var(--c-ink-1); }
-.composer-plus svg{ width:11px; height:11px; }
-.composer input{
-  flex:1; min-width:0; height:100%;
-  padding: 0 76px 0 4px;        /* 右侧给拆分按钮预留固定空间 */
-  background:none; border:0; outline:0;
-  font-size: var(--fs-title); line-height: var(--lh-title);
-  letter-spacing:-.01em;
-}
+.composer.open .composer-plus{ color: var(--c-ink-3); cursor:pointer; }
+.composer.open .composer-plus:hover{ color: var(--c-ink-1); }
+.composer-plus svg{ width:11px; height:11px; transition: transform 300ms var(--ease-morph); }
+/* “＋”转 45° 变“×”，再点缩回 */
+.composer.open .composer-plus svg{ transform: rotate(45deg); }
+/* 收起态：输入框与拆分按钮不可见、不可点 */
+.composer:not(.open) input{ opacity:0; pointer-events:none; }
+.composer:not(.open) .split-btn{ display:none; }
 .composer input::placeholder{ color: var(--c-ink-3); }
 /* 拆分按钮：[添加 | ⌄] 左提交右选组 */
 .split-btn{
@@ -511,7 +453,7 @@ body.show-grid .grid-guide{ opacity:1; }
   opacity:0;
   pointer-events:none;
   transition: opacity var(--d-2) var(--ease-out),
-              transform var(--d-2) var(--ease-spring);
+              transform var(--d-2) var(--ease-out);
 }
 .composer.active .split-btn{
   opacity:1;
@@ -553,8 +495,8 @@ body.show-grid .grid-guide{ opacity:1; }
   box-shadow: 0 0 0 .5px var(--c-bd), 0 8px 20px -6px rgba(0,0,0,.2),
               0 24px 44px -14px rgba(0,0,0,.24);
   opacity:0; transform: translateY(-4px) scale(.96);
-  transform-origin: top right;
-  transition: opacity var(--d-2) var(--ease-out), transform var(--d-3) var(--ease-spring);
+  transform-origin: bottom right;
+  transition: opacity var(--d-2) var(--ease-out), transform var(--d-3) var(--ease-out);
 }
 .gmenu.show{ opacity:1; transform:none; }
 .gmenu .gmenu-hd{
@@ -668,6 +610,38 @@ body.show-grid .grid-guide{ opacity:1; }
   transition: background var(--d-1);
 }
 .task:hover{ background: var(--c-fill); }
+/* 跳转高亮：点候选 / 点子菜单任务后，目标行短暂高亮约 600ms（JS 到时去类） */
+.task.flash{ animation: flashBg 600ms var(--ease-out); }
+@keyframes flashBg{ 0%{ background: var(--c-ongoing-fill); } 100%{ background: transparent; } }
+/* 智能列表里被子任务顶上来的父任务：小字写明是哪个子任务让它上来的，父子关系可见 */
+.task-main.has-boost{ flex-direction:column; align-items:flex-start; justify-content:center; gap:0; }
+.boost-line{
+  font-size: var(--fs-micro); line-height: var(--lh-micro);
+  color: var(--c-ongoing); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;
+}
+/* 子任务小标记：行上只留 ✓2/3，点一下行内展开、直接勾选 */
+.sub-mark{
+  flex:0 0 auto; height:18px; padding:0 6px; border-radius:9px;
+  background: var(--c-fill); color: var(--c-ink-2);
+  font-size: var(--fs-micro); font-weight:600; line-height:18px;
+  transition: background var(--d-1), color var(--d-1);
+}
+.sub-mark:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
+/* 行内展开的子任务清单（一层，不进悬浮子菜单） */
+.sub-inline{ padding: 0 4px 4px 30px; display:flex; flex-direction:column; gap:2px; }
+.sub-row{ display:flex; align-items:center; gap:6px; min-height:24px; font-size: var(--fs-label); color: var(--c-ink-2); }
+.sub-row.done .sub-title{ color: var(--c-ink-3); text-decoration:line-through; }
+.sub-check{
+  width:16px; height:16px; flex:0 0 16px; border-radius:50%;
+  display:grid; place-items:center; color:#fff;
+  box-shadow: inset 0 0 0 1.5px var(--c-ink-3);
+}
+.sub-check svg{ width:9px; height:9px; }
+.sub-row.done .sub-check{ background: var(--c-done); box-shadow:none; }
+.sub-row.blocked{ opacity:.55; }
+.sub-row.blocked .sub-check{ cursor:default; }
+.sub-wait{ font-size: var(--fs-micro); color: var(--c-ink-3); }
+.sub-due{ margin-left:auto; font-size: var(--fs-micro); color: var(--c-ink-3); white-space:nowrap; }
 .task.dragging{ opacity:.4; }
 /* A 精修：发丝线分隔，替代卡片套卡片 */
 .task + .task{ box-shadow: inset 0 .5px 0 var(--c-line); }
@@ -764,7 +738,7 @@ body.show-grid .grid-guide{ opacity:1; }
   background: var(--c-prio-fill, transparent);
   box-shadow: inset 0 0 0 1.5px var(--c-ring, var(--c-ink-3));
   transition: box-shadow var(--d-2), background var(--d-2) var(--ease-out),
-              transform var(--d-3) var(--ease-spring);
+              transform var(--d-3) var(--ease-out);
 }
 .st-dot .ring svg{
   width:9px; height:9px;
@@ -825,7 +799,7 @@ body.show-grid .grid-guide{ opacity:1; }
               0 20px 40px -12px rgba(0,0,0,.22);
   opacity:0; pointer-events:none;
   transition: opacity var(--d-2) var(--ease-out),
-              transform var(--d-3) var(--ease-spring);
+              transform var(--d-3) var(--ease-out);
 }
 .st-pop.show{
   opacity:1; pointer-events:auto;
@@ -949,20 +923,20 @@ body.show-grid .grid-guide{ opacity:1; }
   border: 1.5px solid var(--c-line-2);
   display:grid; place-items:center;
   color: var(--c-ink-1);
-  transition: background var(--d-2) var(--ease-spring),
+  transition: background var(--d-2) var(--ease-out),
               border-color var(--d-2),
-              transform var(--d-2) var(--ease-spring);
+              transform var(--d-2) var(--ease-out);
 }
 .check:hover{ border-color: var(--c-ink-3); background: var(--c-fill-2); }
 .check:active{ transform: scale(.84); }
 .check svg{
   width:11px; height:11px;
   opacity:0; transform: scale(.4);
-  transition: opacity var(--d-2), transform var(--d-3) var(--ease-spring);
+  transition: opacity var(--d-2), transform var(--d-3) var(--ease-out);
 }
 .check.on{
   background: var(--c-accent); border-color: var(--c-accent); color: var(--c-accent-ink);
-  animation: pop var(--d-3) var(--ease-spring);
+  animation: pop var(--d-3) var(--ease-out);
 }
 .check.on svg{ opacity:1; transform:none; }
 @keyframes pop{
@@ -1042,7 +1016,7 @@ body.show-grid .grid-guide{ opacity:1; }
   box-shadow: 0 6px 20px -6px rgba(0,0,0,.4);
   opacity:0; pointer-events:none;
   transition: opacity var(--d-2) var(--ease-out),
-              transform var(--d-3) var(--ease-spring);
+              transform var(--d-3) var(--ease-out);
 }
 .toast.show{ opacity:1; transform: translate(-50%, 0); }
 
@@ -1059,7 +1033,7 @@ body.show-grid .grid-guide{ opacity:1; }
   opacity:0; transform: scale(.95);
   transform-origin: top left;
   transition: opacity var(--d-1) var(--ease-out),
-              transform var(--d-2) var(--ease-spring);
+              transform var(--d-2) var(--ease-out);
 }
 .ctx.show{ opacity:1; transform:none; }
 .ctx-title{
@@ -1192,6 +1166,142 @@ body.show-grid .grid-guide{ opacity:1; }
 
 
 /* ============================================================
+   11b. 视图下拉栏 + 组悬浮子菜单 + 候选浮层（0.4.0）
+   下拉栏：胶囊下方，智能在首行、组按序、末行新建组。
+   子菜单：面板只有 260px 宽、窗口同宽，字面“向左出窗”会被窗口裁掉，
+   所以子菜单开在面板内、贴下拉栏左侧（盖住列表，不撞详情面板、不出屏）；
+   纵向空间不够时向上翻转。横向翻转的语义由“面板内左开 + 纵向翻转”实现。
+   预测三角见 JS triSign / pointInTri（顶点 = 开菜单时的鼠标位置，
+   底边 = 子菜单近侧上下角；三角内停留 300ms 再切换，离开立即切换）。
+   ============================================================ */
+.view-menu{
+  position:absolute; z-index:40; left:12px; right:12px; top:44px;
+  padding:4px; border-radius: var(--r-ctl);
+  background: var(--c-surface);
+  backdrop-filter: blur(28px) saturate(1.8);
+  -webkit-backdrop-filter: blur(28px) saturate(1.8);
+  box-shadow: 0 0 0 .5px var(--c-bd), 0 8px 20px -6px rgba(0,0,0,.2),
+              0 24px 44px -14px rgba(0,0,0,.24);
+  opacity:0; transform: translateY(-4px); pointer-events:none;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+.view-menu.show{ opacity:1; transform:none; pointer-events:auto; }
+.view-menu button{
+  display:flex; align-items:center; gap:7px;
+  width:100%; height:28px; padding:0 8px;
+  border-radius: var(--r-inner);
+  font-size: var(--fs-label); color: var(--c-ink-2); text-align:left;
+  transition: background var(--d-1), color var(--d-1);
+}
+.view-menu button:hover, .view-menu button.hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.view-menu button .cnt{
+  margin-left:auto; font-family: var(--fnum); font-size:9.5px; color: var(--c-ink-3);
+}
+.view-menu button .dotmark{
+  width:5px; height:5px; border-radius:50%;
+  background: var(--c-ink-3); opacity:0; flex:0 0 5px;
+}
+.view-menu button[aria-selected="true"]{ color: var(--c-ink-1); font-weight:600; }
+.view-menu button[aria-selected="true"] .dotmark{ opacity:1; background: var(--c-ink-1); }
+.view-menu .vm-sep{ height:1px; margin:4px 6px; background: var(--c-line); }
+.view-menu .vm-hd{
+  font-size:9.5px; color: var(--c-ink-3); padding:3px 8px 5px; letter-spacing:.06em;
+}
+/* 下拉栏里就地新建组的输入框 */
+.gchip-input{
+  display:block; width:100%; height:28px; padding:0 9px;
+  border-radius: var(--r-inner);
+  border:0; outline:0; background: var(--c-fill);
+  box-shadow: 0 0 0 .5px var(--c-line-2);
+  font-size: var(--fs-label); color: var(--c-ink-1);
+}
+/* 组悬浮子菜单：固定 6 条，超出鼠标滚轮滚动（无“查看全部”行） */
+.group-sub{
+  position:absolute; z-index:41; width:180px; max-height:184px; overflow-y:auto;
+  padding:4px; border-radius: var(--r-ctl);
+  background: var(--c-surface);
+  backdrop-filter: blur(28px) saturate(1.8);
+  -webkit-backdrop-filter: blur(28px) saturate(1.8);
+  box-shadow: 0 0 0 .5px var(--c-bd), 0 8px 20px -6px rgba(0,0,0,.2),
+              0 24px 44px -14px rgba(0,0,0,.24);
+  overscroll-behavior:contain;
+}
+.group-sub button{
+  display:flex; align-items:center; gap:7px;
+  width:100%; height:28px; padding:0 8px;
+  border-radius: var(--r-inner);
+  font-size: var(--fs-label); color: var(--c-ink-2); text-align:left;
+  transition: background var(--d-1), color var(--d-1);
+}
+.group-sub button:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.group-sub button .gs-due{ margin-left:auto; font-size: var(--fs-micro); color: var(--c-ink-3); white-space:nowrap; }
+.group-sub button .gs-title{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.group-sub .gs-empty{ padding:8px; font-size: var(--fs-label); color: var(--c-ink-3); }
+/* 候选浮层：输入框上方，固定 4 条，超出滚轮滚动；只动 transform/opacity */
+.cand-pop{
+  position:absolute; z-index:45; left:12px; right:12px; bottom: calc(100% + 8px);
+  max-height: 124px; overflow-y:auto; overscroll-behavior:contain;
+  padding:4px; border-radius: var(--r-ctl);
+  background: var(--c-surface);
+  backdrop-filter: blur(28px) saturate(1.8);
+  -webkit-backdrop-filter: blur(28px) saturate(1.8);
+  box-shadow: 0 0 0 .5px var(--c-bd), 0 8px 20px -6px rgba(0,0,0,.2),
+              0 24px 44px -14px rgba(0,0,0,.24);
+  opacity:0; transform: translateY(4px); pointer-events:none;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+.cand-pop.show{ opacity:1; transform:none; pointer-events:auto; }
+.cand-pop button{
+  display:flex; align-items:center; gap:7px;
+  width:100%; height:28px; padding:0 8px;
+  border-radius: var(--r-inner);
+  font-size: var(--fs-label); color: var(--c-ink-2); text-align:left;
+  transition: background var(--d-1), color var(--d-1);
+}
+.cand-pop button:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.cand-pop .cand-title{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cand-pop .cand-meta{ margin-left:auto; font-size: var(--fs-micro); color: var(--c-ink-3); white-space:nowrap; }
+
+/* ============================================================
+   11c. 详情面板里的子任务（一层）
+   ============================================================ */
+.d-subs-block{ display:flex; flex-direction:column; gap:12px; }
+.d-subs{ display:flex; flex-direction:column; gap:4px; }
+.d-sub{ display:flex; align-items:center; gap:8px; min-height:28px; font-size: var(--fs-body); color: var(--c-ink-1); }
+.d-sub.done .d-sub-title{ color: var(--c-ink-3); text-decoration:line-through; }
+.d-sub-check{
+  width:18px; height:18px; flex:0 0 18px; border-radius:50%;
+  display:grid; place-items:center; color:#fff;
+  box-shadow: inset 0 0 0 1.5px var(--c-ink-3);
+}
+.d-sub-check svg{ width:10px; height:10px; }
+.d-sub.done .d-sub-check{ background: var(--c-done); box-shadow:none; }
+.d-sub.blocked{ opacity:.55; }
+.d-sub.blocked .d-sub-check{ cursor:default; }
+.d-sub-title{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.d-sub-due{
+  flex:0 0 auto; font-size: var(--fs-micro); color: var(--c-ongoing);
+  padding:2px 6px; border-radius:6px; white-space:nowrap;
+}
+.d-sub-due:hover{ background: var(--c-fill); }
+.d-sub-del{
+  width:20px; height:20px; flex:0 0 20px; border-radius:6px;
+  display:grid; place-items:center; color: var(--c-ink-3); opacity:0;
+}
+.d-sub:hover .d-sub-del{ opacity:1; }
+.d-sub-del svg{ width:10px; height:10px; }
+.d-seq{
+  height:20px; padding:0 8px; border-radius:10px;
+  background: var(--c-fill); font-size: var(--fs-micro); color: var(--c-ink-2);
+}
+.d-seq.on{ background: var(--c-ink-1); color: var(--c-surface); }
+.d-sub-add{ display:flex; align-items:center; gap:4px; }
+.d-sub-input{
+  flex:1; min-width:0; height:28px; padding:0 8px; border:0; outline:0;
+  background: var(--c-fill); border-radius:7px; font-size: var(--fs-body); color: var(--c-ink-1);
+}
+
+/* ============================================================
    12. 详细设置页 — 复用同一套 token；只用 transform/opacity 动
    ============================================================ */
 .panel.show-settings .head,
@@ -1263,7 +1373,7 @@ body.show-grid .grid-guide{ opacity:1; }
 .sw .knob{
   position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%;
   background: var(--c-surface); box-shadow:0 1px 2px rgba(0,0,0,.2);
-  transition: transform var(--d-2) var(--ease-spring);
+  transition: transform var(--d-2) var(--ease-out);
 }
 .sw[aria-checked="true"]{ background: var(--c-accent); }
 .sw[aria-checked="true"] .knob{ transform: translateX(14px); background: var(--c-accent-ink); }
@@ -1283,7 +1393,7 @@ body.show-grid .grid-guide{ opacity:1; }
   min-width:76px; height:24px; padding:0 8px; border-radius:7px;
   background: var(--c-fill-2); font-family: var(--fnum); font-size:11px;
   color: var(--c-ink-1);
-  transition: background var(--d-1), transform var(--d-1) var(--ease-spring);
+  transition: background var(--d-1), transform var(--d-1) var(--ease-out);
 }
 .hk:active{ transform: scale(.94); }
 .hk.capturing{ background: var(--c-accent); color: var(--c-accent-ink); }
@@ -1291,7 +1401,7 @@ body.show-grid .grid-guide{ opacity:1; }
   height:24px; padding:0 10px; border-radius:7px; flex:0 0 auto;
   background: var(--c-accent); color: var(--c-accent-ink);
   font-size: var(--fs-label); font-weight:600;
-  transition: transform var(--d-1) var(--ease-spring), background var(--d-1), color var(--d-1);
+  transition: transform var(--d-1) var(--ease-out), background var(--d-1), color var(--d-1);
 }
 .mini-btn:active{ transform: scale(.94); }
 .mini-btn.danger{ background: var(--c-pending-fill); color: var(--c-pending); }
@@ -1318,7 +1428,7 @@ body.no-manual-sort .grip{ opacity:0 !important; pointer-events:none; }
 /* ============================================================
    12b. 同级详情面板 — #dock 的子元素，位于主面板左侧
    不是弹窗：无遮罩、主面板不遮暗、列表仍可操作。
-   240 宽、高度随内容自适应（上限 100% = 窗口高 342；预览的 360 上限
+   240 宽、高度随内容自适应（上限 100% = 窗口高 400；预览的 360 上限
    在真机上改为窗口高，见报告）；左贴窗口左缘（left:0），
    顶部与主面板顶边对齐（top:0，不用预览里 Math.max(8,…) 的 8px）。
    入场：从主面板后方横向滑出（translateX(16px)+淡入 250ms，只动 transform/opacity）。
@@ -1350,7 +1460,7 @@ body.no-manual-sort .grip{ opacity:0 !important; pointer-events:none; }
   /* 高度链修复：max-height:inherit 对 height:auto 的父级按 none 算，
      卡片会无限撑高、把底部操作栏推出窗外（截图 2 的截断根因）。
      改为 flex 子项 + min-height:0，高度受 .detail-side 的 max-height:100%
-     （= 窗口高 342）约束，超出部分由 .d-body 内部滚动。 */
+     （= 窗口高 400）约束，超出部分由 .d-body 内部滚动。 */
   flex: 1 1 auto; min-height:0;
   display:flex; flex-direction:column;
   background: transparent;
@@ -1413,7 +1523,7 @@ html[data-material="liquid"] .detail-side{
 .d-body{
   flex:0 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
   display:flex; flex-direction:column; gap:12px;
-  padding: 12px 12px 12px;
+  padding: 8px 12px 12px; /* token detail.pad：上 8、左右 12、下 12 */
   scrollbar-width:none; -ms-overflow-style:none;
   transition: opacity 120ms var(--ease-out);
 }
@@ -1528,28 +1638,8 @@ html[data-material="liquid"] .detail-side{
   color: var(--c-ink-2); padding:0;
 }
 .d-step-dot{ width:5px; height:5px; border-radius:50%; background: var(--c-ink-3); margin-top:6px; flex:0 0 5px; }
-/* 底部操作栏：钉死在面板底部（flex:none，高 44px，顶部发丝线），
-   不在滚动内容区里，备注/附件展开再长也顶不动它 */
-.d-foot{
-  flex:0 0 44px; display:flex; align-items:center; gap:8px;
-  padding:0 12px; box-shadow: inset 0 .5px 0 var(--c-line);
-}
-/* 主按钮占满剩余宽，文案定宽居中不换行，“标记完成/重新打开”切换只换字不换宽 */
-.d-foot .mini-btn{
-  flex:1 1 auto; min-width:0; height:32px;
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:center;
-}
-/* 底部删除：小文字按钮；定宽 76px 钉死不动 */
-.d-del-text{
-  flex:0 0 76px; width:76px; height:32px; padding:0; border-radius:7px;
-  background:none; color: var(--c-pending); text-align:center;
-  font-size: var(--fs-label); font-weight:600;
-  white-space:nowrap; overflow:hidden;
-  transition: background var(--d-1), color var(--d-1), transform var(--d-1) var(--ease-spring);
-}
-.d-del-text:hover{ background: var(--c-pending-fill); }
-.d-del-text:active{ transform: scale(.97); }
-/* 详情删除的两步确认已删：改用删除确认小浮层（见 openConfirmPop） */
+/* 底部操作栏已删（0.4.0）：详情面板不再有“标记完成 / 删除”；
+   状态改列表圆圈，删除改行悬停（行悬停删除保留）。 */
 
 /* ============================================================
    11. 减少动效偏好
@@ -1564,11 +1654,7 @@ html[data-material="liquid"] .detail-side{
 
 
 <div class="dock" id="dock">
-  <div class="rail" id="rail" title="点击展开">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M14 6l-6 6 6 6"/>
-    </svg>
-  </div>
+  <div class="rail" id="rail" title="点击展开"></div>
 
   <div class="panel" id="panel">
     <div class="rz rz-l" data-rz="left" title="拖动调整宽度"></div>
@@ -1577,9 +1663,10 @@ html[data-material="liquid"] .detail-side{
     <div class="head" data-tauri-drag-region>
       <div class="head-title">
         <h1 class="brand">Ne<span class="brand-x">x</span>y</h1>
-        <span class="count" id="headCount">0</span>
       </div>
-      <div class="groups" id="groups"></div>
+      <button class="view-capsule" id="viewCapsule" title="切换视图" data-tauri-drag-region="false">
+        <span class="cap-name" id="capName">智能</span><span class="n num" id="capCount">0</span><span class="arr">⌄</span>
+      </button>
       <div class="head-actions">
         <button class="icon-btn" id="settingsBtn" title="详细设置" data-tauri-drag-region="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1590,7 +1677,13 @@ html[data-material="liquid"] .detail-side{
       </div>
     </div>
 
+    <div class="list-wrap" id="listWrap">
+      <div class="list" id="list"></div>
+      <div class="sb" id="sb"></div>
+    </div>
+
     <div class="composer" id="composer">
+      <div class="cand-pop" id="candPop" hidden></div>
       <div class="composer-inner">
         <span class="composer-plus">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -1609,11 +1702,9 @@ html[data-material="liquid"] .detail-side{
       </div>
     </div>
 
-    <div class="list-wrap" id="listWrap">
-      <div class="list" id="list"></div>
-      <div class="sb" id="sb"></div>
-    </div>
 
+    <div class="view-menu" id="viewMenu" hidden></div>
+    <div class="group-sub" id="groupSub" hidden></div>
     <div class="settings-view" id="settingsView">
       <div class="set-head">
         <button class="icon-btn" id="backBtn" title="返回">
@@ -1636,15 +1727,10 @@ html[data-material="liquid"] .detail-side{
             <button class="sw" data-set="grid" role="switch" aria-checked="false"><span class="knob"></span></button>
           </div>
           <div class="set-row">
-            <div class="set-label"><span class="set-t">面板宽度</span><span class="set-d">260–320px，当前 <b class="num" id="panelWVal">284</b>px</span></div>
-            <input type="range" class="slider" data-range="panelW" min="260" max="320" step="2" value="284">
+            <div class="set-label"><span class="set-t">面板宽度</span><span class="set-d">260–320px，当前 <b class="num" id="panelWVal">260</b>px</span></div>
+            <input type="range" class="slider" data-range="panelW" min="260" max="320" step="2" value="260">
           </div>
-          <div class="set-row">
-            <div class="set-label"><span class="set-t">窄条宽度</span><span class="set-d">22–30px，当前 <b class="num" id="railWVal">28</b>px</span></div>
-            <input type="range" class="slider" data-range="railW" min="22" max="30" step="1" value="28">
-          </div>
-          <div class="set-row">
-            <div class="set-label"><span class="set-t">动画强度</span><span class="set-d">关闭后全部动画 1ms</span></div>
+          <!-- 窄条宽度滑杆已删（0.4.0）：收起条固定为 4px 可见条 + 20px 命中区，旧存值忽略 -->
             <div class="seg2" data-seg="anim">
               <button data-val="full">流畅</button><button data-val="reduced">减弱</button><button data-val="off">关闭</button>
             </div>
@@ -1659,9 +1745,9 @@ html[data-material="liquid"] .detail-side{
 
         <div class="set-group"><h2>待办</h2><div class="set-card">
           <div class="set-row">
-            <div class="set-label"><span class="set-t">默认视图</span><span class="set-d">打开面板时列表的筛选 · 今天 / 逾期按截止日期算</span></div>
+            <div class="set-label"><span class="set-t">默认视图</span><span class="set-d">打开面板时列表的筛选 · 智能按高优先级 / 逾期 / 今天 / 进行中排</span></div>
             <div class="seg2" data-seg="view">
-              <button data-val="all">全部</button><button data-val="today">今天</button><button data-val="overdue">逾期</button>
+              <button data-val="smart">智能</button><button data-val="all">全部</button><button data-val="today">今天</button><button data-val="overdue">逾期</button>
             </div>
           </div>
           <div class="set-row">
@@ -1669,7 +1755,7 @@ html[data-material="liquid"] .detail-side{
             <button class="sw" data-set="prioShow" role="switch" aria-checked="false"><span class="knob"></span></button>
           </div>
           <div class="set-row">
-            <div class="set-label"><span class="set-t">子任务</span><span class="set-d">展开区一层清单，不做嵌套</span><span class="set-d">已保存，功能随后上线</span></div>
+            <div class="set-label"><span class="set-t">子任务</span><span class="set-d">详情里添加，一层清单；可按顺序做</span></div>
             <button class="sw" data-set="subtasks" role="switch" aria-checked="false"><span class="knob"></span></button>
           </div>
           <div class="set-row">
@@ -1781,7 +1867,7 @@ html[data-material="liquid"] .detail-side{
 
         <div class="set-group"><h2>版本</h2><div class="set-card">
           <div class="set-row">
-            <div class="set-label"><span class="set-t">构建标记</span><span class="set-d" id="buildMark">Nexy 0.3.0 · 构建 2026-12-10 · —</span></div>
+            <div class="set-label"><span class="set-t">构建标记</span><span class="set-d" id="buildMark">Nexy 0.4.0 · 构建 2026-12-11 · —</span></div>
           </div>
           <div class="set-row">
             <div class="set-label"><span class="set-t">验证方法</span><span class="set-d">看到这行标记 = 新构建在跑；旧构建没有这行字。标记里的短 SHA 是上一笔推送的提交，每次推送更新。</span></div>
@@ -1800,11 +1886,7 @@ html[data-material="liquid"] .detail-side{
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>
       </button>
       <div class="d-body" id="detailBody"></div>
-      <!-- 底部操作栏钉死在面板底部，不在滚动内容区里 -->
-      <div class="d-foot">
-        <button class="mini-btn" data-d-toggle-done>标记完成</button>
-        <button class="d-del-text" data-d-del>删除</button>
-      </div>
+      <!-- 底部操作栏已删（0.4.0）：状态改列表圆圈，删除改行悬停 -->
     </div>
   </div>
 </div>
@@ -1869,8 +1951,15 @@ const seed = () => ([
 let groups = seedGroups();
 let tasks = seed();
 let archiveOpen = false;
+let recentOpen = false;  /* “最近查看”折叠分区是否展开 */
 let detailId = null;   /* 当前打开详情的任务 id（行内展开已移除） */
-let activeGid = 'g0';   /* 当前筛选的组 */
+let activeGid = 'g0';   /* 当前筛选的组（group 视图时用；新任务默认进后台组 g0） */
+/* 视图模型（0.4.0）：smart 智能 | group 某组 | all 全部 | today 今天 | overdue 逾期。
+   默认 smart；收件箱 g0 不再是视图，只作为新任务的后台默认组。 */
+let currentView = { type:'smart' };
+let recentViewed = [];   /* 最近打开过详情的任务 id，最多 5 条，存 settings.recentViewed */
+let expandedSubs = new Set(); /* 行内展开的子任务清单（任务 id） */
+let lastTypingAt = 0;    /* 最近一次打字时间戳：3 秒内才挡自动收起，焦点本身不挡 */
 
 /* 给种子数据分配组，让筛选效果一眼可见 */
 tasks.forEach((t, i) => { t.gid = ['g0','g1','g0','g2','g1','g0'][i] || 'g0'; });
@@ -1885,6 +1974,8 @@ tasks.forEach((t, i) => {
   t.agentSession = t.agentSession || '';
   t.due = t.due || _seedDue[i] || '';
   t.priority = t.priority == null ? _seedPrio[i] : t.priority;
+  t.subtasks = Array.isArray(t.subtasks) ? t.subtasks : [];
+  t.sequential = !!t.sequential;
   t.completedAt = t.done ? (t.createdAt || Date.now()) : 0;
   t.files = t.files || [];
 });
@@ -1892,6 +1983,9 @@ tasks.forEach((t, i) => {
 const groupOf = id => groups.find(g => g.id === id);
 const inGroup = t => t.gid === activeGid;
 const visibleTasks = () => tasks.filter(inGroup);
+/* 子任务归一化：旧数据 / 外部写入缺字段时兜底 */
+const subtasksOf = t => Array.isArray(t.subtasks) ? t.subtasks : [];
+const subDoneCount = t => subtasksOf(t).filter(x => x.done).length;
 
 /* ============================================================
    Icons（统一 24 网格、1.8~2.6 线宽、round 圆角）
@@ -1940,6 +2034,96 @@ function taskOrder(a, b){
   return 0;
 }
 /* ============================================================
+   智能列表（0.4.0）：只 4 类，按此顺序——高优先级 → 已逾期 →
+   今天快要逾期 → 进行中。每条任务只出现一次，归入它匹配到的最高一类；
+   类别内按现有排序（优先级高→低、到期早→晚）。已完成不进智能列表。
+   紧急子任务可以把父任务顶上来：子任务未完成且 due < 今天或 due = 今天
+   即算紧急；被顶上来的父任务行上有一行小标记，写明是哪个子任务。
+   ============================================================ */
+function urgentSub(t){
+  const todayStr = localISO(new Date());
+  const subs = subtasksOf(t).filter(x => !x.done && x.due && x.due <= todayStr);
+  if (!subs.length) return null;
+  subs.sort((a, b) => a.due < b.due ? -1 : 1);
+  return subs[0];
+}
+function smartCat(t){
+  if (t.done) return null;
+  const todayStr = localISO(new Date());
+  let cat = null;
+  if (t.priority === 1) cat = 0;                 /* 高优先级 */
+  else if (t.due && t.due < todayStr) cat = 1;   /* 已逾期 */
+  else if (t.due === todayStr) cat = 2;          /* 今天快要逾期 */
+  else if (t.status === 'ongoing') cat = 3;      /* 进行中 */
+  const u = urgentSub(t);
+  if (u){
+    const ucat = u.due < todayStr ? 1 : 2;
+    if (cat === null || ucat < cat){
+      return { cat: ucat, boost: { sub: u, dueLabel: u.due < todayStr ? '已逾期' : '今天到期' } };
+    }
+  }
+  if (cat === null) return null;
+  return { cat, boost: null };
+}
+function smartTasks(){
+  const arr = [];
+  for (const t of tasks){
+    const c = smartCat(t);
+    if (c) arr.push({ t, cat: c.cat });
+  }
+  arr.sort((a, b) => a.cat - b.cat || taskOrder(a.t, b.t));
+  return arr.map(x => x.t);
+}
+/* 当前视图是否包含该任务（完成当前任务等用） */
+function scopeIncludes(t){
+  if (t.done) return false;
+  if (currentView.type === 'smart') return !!smartCat(t);
+  if (currentView.type === 'group') return t.gid === currentView.gid;
+  if (currentView.type === 'today') return t.due === localISO(new Date());
+  if (currentView.type === 'overdue') return t.due && t.due < localISO(new Date());
+  return true; /* all */
+}
+function scopeTasks(){
+  const todayStr = localISO(new Date());
+  const sortIfManualOff = a => { if (!settings.manualSort) a.sort(taskOrder); return a; };
+  if (currentView.type === 'smart'){
+    return { active: smartTasks(), arch: tasks.filter(t => t.done), label: '智能' };
+  }
+  if (currentView.type === 'group'){
+    const gid = currentView.gid;
+    return {
+      active: sortIfManualOff(tasks.filter(t => !t.done && t.gid === gid)),
+      arch: tasks.filter(t => t.done && t.gid === gid),
+      label: (groupOf(gid) || {}).name || '分组'
+    };
+  }
+  if (currentView.type === 'today'){
+    return { active: sortIfManualOff(tasks.filter(t => !t.done && t.due === todayStr)),
+             arch: tasks.filter(t => t.done && t.due === todayStr), label: '今天' };
+  }
+  if (currentView.type === 'overdue'){
+    return { active: sortIfManualOff(tasks.filter(t => !t.done && t.due && t.due < todayStr)),
+             arch: tasks.filter(t => t.done && t.due && t.due < todayStr), label: '逾期' };
+  }
+  return { active: sortIfManualOff(tasks.filter(t => !t.done)),
+           arch: tasks.filter(t => t.done), label: '全部' };
+}
+/* 预测三角（menu-aim）：顶点 = 子菜单打开时的鼠标位置，
+   底边 = 子菜单近侧上下角。triSign 是叉积 (P-R)x(Q-R) 的 z 分量；
+   点在三角形内当且仅当三条边的叉积同号（边上算在内）。
+   注意叉积的减法顺序：(px-rx)*(qy-ry) - (qx-rx)*(py-ry)，写反会把
+   三角形内外判反（之前修过的 _triSign bug 就是这个）。 */
+function triSign(px, py, qx, qy, rx, ry){ return (px - rx) * (qy - ry) - (qx - rx) * (py - ry); }
+function pointInTri(px, py, ax, ay, bx, by, cx, cy){
+  const d1 = triSign(px, py, ax, ay, bx, by);
+  const d2 = triSign(px, py, bx, by, cx, cy);
+  const d3 = triSign(px, py, cx, cy, ax, ay);
+  const neg = (d1 < 0) || (d2 < 0) || (d3 < 0);
+  const pos = (d1 > 0) || (d2 > 0) || (d3 > 0);
+  return !(neg && pos);
+}
+
+/* ============================================================
    Template
    ============================================================ */
 function taskHTML(t){
@@ -1951,16 +2135,24 @@ function taskHTML(t){
     ? Math.floor((new Date(todayStr + 'T00:00:00') - new Date(t.due + 'T00:00:00')) / 86400000) : 0;
   const marker = overdueDays > 0
     ? `<span class="overdue-tag">逾期 ${overdueDays} 天</span>` : '';
+  /* 智能列表里被子任务顶上来的父任务：行上写明是哪个子任务让它上来的 */
+  const _sc = currentView.type === 'smart' ? smartCat(t) : null;
+  const boost = _sc && _sc.boost ? _sc.boost : null;
+  const subs = subtasksOf(t);
+  const subMark = (subs.length && settings.subtasks)
+    ? `<button class="sub-mark" data-subtoggle title="子任务：点一下行内展开">✓${subDoneCount(t)}/${subs.length}</button>` : '';
 
   return `
   <div class="task${t.done?' done':''}" data-id="${t.id}">
     <div class="task-row" data-row>
       <span class="grip" data-grip draggable="true" title="拖动排序">${I.grip}</span>
 
-      <div class="task-main">
+      <div class="task-main${boost ? ' has-boost' : ''}">
         <span class="task-title" data-title>${esc(t.title)}</span>
+        ${boost ? `<span class="boost-line">↳ 子任务「${esc(boost.sub.title)}」${boost.dueLabel}</span>` : ''}
       </div>
       ${marker}
+      ${subMark}
       ${(settings.agentBadge && t.source === 'agent') ? `<span class="agent-badge" title="Agent 创建的任务">AI</span>` : ''}
 
       <!-- 合并圆圈：圆心=优先级，环=状态；点开弹出状态+优先级两组选项 -->
@@ -1971,7 +2163,41 @@ function taskHTML(t){
 
       <button class="task-del" data-del title="删除">${I.x}</button>
     </div>
+    ${expandedSubs.has(t.id) ? subInlineHTML(t) : ''}
   </div>`;
+}
+/* 行内展开的子任务清单（一层）：直接勾选；“按顺序做”开启时，未轮到的灰掉、标“等前一项完成” */
+function subInlineHTML(t){
+  const subs = subtasksOf(t);
+  const firstOpen = subs.findIndex(x => !x.done);
+  return `<div class="sub-inline">${subs.map((s, i) => {
+    const blocked = t.sequential && firstOpen !== -1 && i > firstOpen;
+    return `<div class="sub-row${s.done ? ' done' : ''}${blocked ? ' blocked' : ''}">
+      <button class="sub-check" data-sub-check="${i}" ${blocked ? 'disabled' : ''} title="${blocked ? '等前一项完成' : ''}">${s.done ? I.checkSmall : ''}</button>
+      <span class="sub-title">${esc(s.title)}</span>
+      ${blocked ? '<span class="sub-wait">等前一项完成</span>' : ''}
+      ${s.due ? `<span class="sub-due">${fmtDue(s.due)}</span>` : ''}
+    </div>`;
+  }).join('')}</div>`;
+}
+/* 勾选/取消子任务：顺序模式下未轮到的点不动；做完一个自动解锁下一个（重绘即解锁） */
+function toggleSub(t, i){
+  const subs = subtasksOf(t);
+  const s = subs[i];
+  if (!s) return;
+  if (t.sequential){
+    const firstOpen = subs.findIndex(x => !x.done);
+    if (i > firstOpen) return;
+  }
+  s.done = !s.done;
+  persist();
+  rerenderKeepScroll();
+  if (detailId === t.id) renderDetail();
+}
+function rerenderKeepScroll(){
+  const st = listEl.scrollTop;
+  render();
+  listEl.scrollTop = st;
 }
 
 /* ============================================================
@@ -1980,45 +2206,53 @@ function taskHTML(t){
 const listEl = document.getElementById('list');
 const listWrap = document.getElementById('listWrap');
 
-function renderGroups(){
-  const el = document.getElementById('groups');
-  const total = tasks.length;
-
-  let h = groups.map(g => {
-    const n = tasks.filter(t => t.gid === g.id && !t.done).length;
-    return `<button class="gchip${g.id===activeGid?' on':''}" data-gid="${g.id}" data-tauri-drag-region="false">
-      <span>${esc(g.name)}</span><span class="n">${n}</span></button>`;
-  }).join('');
-
-  h += `<button class="gchip add" id="gAdd" title="新建组" data-tauri-drag-region="false">${I.plus}</button>`;
-  el.innerHTML = h;
+/* 胶囊：当前视图名 + 数量，样式克制；数量 = 当前视图的未完成条数 */
+function renderCapsule(){
+  const nameEl = document.getElementById('capName');
+  const countEl = document.getElementById('capCount');
+  if (!nameEl || !countEl) return;
+  const todayStr = localISO(new Date());
+  let name = '智能', n = smartTasks().length;
+  if (currentView.type === 'group'){
+    const g = groupOf(currentView.gid);
+    name = g ? g.name : '分组';
+    n = tasks.filter(t => t.gid === currentView.gid && !t.done).length;
+  } else if (currentView.type === 'all'){
+    name = '全部'; n = tasks.filter(t => !t.done).length;
+  } else if (currentView.type === 'today'){
+    name = '今天'; n = tasks.filter(t => !t.done && t.due === todayStr).length;
+  } else if (currentView.type === 'overdue'){
+    name = '逾期'; n = tasks.filter(t => !t.done && t.due && t.due < todayStr).length;
+  }
+  nameEl.textContent = name;
+  countEl.textContent = n;
 }
 
 function render(){
-  let active = tasks.filter(t => !t.done && inGroup(t));
-  const arch = tasks.filter(t => t.done && inGroup(t));
-  /* 默认视图按真实 due 筛选：今天 = due 为当天本地日期；
-     逾期 = due 早于当天且未完成 */
-  const _view = (settings && settings.view) || 'all';
-  const _today = localISO(new Date());
-  if (_view === 'today') active = active.filter(t => t.due === _today);
-  else if (_view === 'overdue') active = active.filter(t => t.due && t.due < _today);
-  /* 手动排序关时不按拖拽顺序，按优先级高→低、再按截止日期早→晚 */
-  if (!settings.manualSort) active.sort(taskOrder);
-
+  const { active, arch, label } = scopeTasks();
   let html = '';
   if (active.length){
-    const _secName = _view === 'today' ? '今天' : _view === 'overdue' ? '逾期' : '进行中';
-    html += `<div class="sec"><span class="t">${_secName}</span><span class="n num">${active.length}</span><span class="rule"></span></div>`;
+    html += `<div class="sec"><span class="t">${label}</span><span class="n num">${active.length}</span><span class="rule"></span></div>`;
     html += active.map(taskHTML).join('');
   } else {
-    const _emptyText = _view === 'today' ? '今天没有待办' : _view === 'overdue' ? '没有逾期任务' : '还没有待办';
+    const _emptyText = currentView.type === 'smart' ? '没有需要关注的任务'
+      : currentView.type === 'today' ? '今天没有待办'
+      : currentView.type === 'overdue' ? '没有逾期任务' : '还没有待办';
     html += `<div class="empty">${I.inbox}<span>${_emptyText}</span></div>`;
   }
+  /* 智能首页的“最近查看”小分区：样式与“已归档”折叠行一样，可折叠 */
+  if (currentView.type === 'smart'){
+    const recents = recentViewed.map(id => tasks.find(t => t.id === id)).filter(Boolean);
+    if (recents.length){
+      html += `<button class="archive-btn${recentOpen ? ' open' : ''}" id="recentBtn">
+        ${I.chev}<span>最近查看</span><b>${recents.length}</b></button>
+        <div class="archive-list${recentOpen ? ' open' : ''}">${recents.map(taskHTML).join('')}</div>`;
+    }
+  }
   if (arch.length){
-    html += `<button class="archive-btn${archiveOpen?' open':''}" id="archBtn">
+    html += `<button class="archive-btn${archiveOpen ? ' open' : ''}" id="archBtn">
       ${I.chev}<span>已归档</span><b>${arch.length}</b></button>
-      <div class="archive-list${archiveOpen?' open':''}">${arch.map(taskHTML).join('')}</div>`;
+      <div class="archive-list${archiveOpen ? ' open' : ''}">${arch.map(taskHTML).join('')}</div>`;
   }
   listEl.innerHTML = html;
 
@@ -2027,15 +2261,8 @@ function render(){
     el.style.setProperty('--i', Math.min(i, 6));
   });
 
-  document.getElementById('headCount').textContent =
-    tasks.filter(t => !t.done).length;
-
-  renderGroups();
+  renderCapsule();
   fitPanel();
-  requestAnimationFrame(() => {
-    const on = document.querySelector('.gchip.on');
-    if (on) on.scrollIntoView({ block:'nearest', inline:'nearest' });
-  });
 }
 
 /* 尺寸锁死：面板高度是常量，任何内容变化都不改外框尺寸。
@@ -2134,7 +2361,10 @@ async function setOpen(v){
     void dock.offsetWidth;              // 强制重排，确保 animation 重播
     dock.classList.add('enter');
     enterTimer = setTimeout(() => dock.classList.remove('enter'), 620);
-    requestAnimationFrame(() => document.getElementById('addInput').focus({preventScroll:true}));
+    /* 添加栏收起态是圆钮、输入框不可见：只在栏已打开时才聚焦 */
+    if (composerEl.classList.contains('open')){
+      requestAnimationFrame(() => document.getElementById('addInput').focus({preventScroll:true}));
+    }
   } else {
     dock.classList.remove('enter');
     cancelAutoCollapse();
@@ -2143,6 +2373,8 @@ async function setOpen(v){
        与 .panel 的收起曲线（250ms ease-in，无过冲）同步。窗口尺寸不变、只移 X；
        旧的 win.collapse() 是瞬间跳到收起位，会把滑出动画截断。 */
     await closeDetail();
+    closeViewMenu();
+    closeCandPop();
     if (openState) return; /* 等待期间又展开了，不再滑走 */
     const collapseStartedAt = Date.now();
     if (window.LiteNote && window.LiteNote.IS_TAURI){
@@ -2160,47 +2392,65 @@ async function setOpen(v){
     }
   }
 }
-document.getElementById('rail').addEventListener('click', () => setOpen(true));
+/* 窄条：悬停 120ms 或点击展开 */
+let railTimer = 0;
+const railEl = document.getElementById('rail');
+railEl.addEventListener('mouseenter', () => {
+  clearTimeout(railTimer);
+  railTimer = setTimeout(() => setOpen(true), 120);
+});
+railEl.addEventListener('mouseleave', () => clearTimeout(railTimer));
+railEl.addEventListener('click', () => { clearTimeout(railTimer); setOpen(true); });
 /* ============================================================
-   自动收起：鼠标离开整个窗口 900ms 后收起，移回则取消。
-   保护：编辑中（输入框/备注/标题有焦点）、有弹窗打开
+   自动收起：鼠标离开整个窗口 500ms 后收起，移回则取消。
+   保护：编辑中、3 秒内刚打过字、有弹窗打开
    （状态小弹窗/日历/删除确认/组菜单）、拖拽/按下鼠标时不收起。
    Esc 与托盘菜单仍可收起（备用）。
    ============================================================ */
-let autoCollapseTimer = 0, autoCollapseRetries = 0, mouseOutside = false, pointerDown = false;
+let autoCollapseTimer = 0, mouseOutside = false, pointerDown = false;
 let lastMouseEnterAt = 0; /* 最近一次 mouseenter 的时间戳，供收起复核判断“鼠标是否在滑块期间回来” */
 document.addEventListener('mousedown', () => { pointerDown = true; }, true);
 document.addEventListener('mouseup', () => { pointerDown = false; }, true);
 function cancelAutoCollapse(){ if (autoCollapseTimer){ clearTimeout(autoCollapseTimer); autoCollapseTimer = 0; } }
 function autoCollapseBlocked(){
   if (detailNoteEditing || detailTitleEditing) return true;
-  const ae = document.activeElement;
-  if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return true;
+  /* 焦点本身不再挡收起（鼠标离开时输入框已失焦，见 armAutoCollapse）；
+     只有 3 秒内刚打过字才挡：刚输完就收起会打断连续输入 */
+  if (Date.now() - lastTypingAt < 3000) return true;
   if (popEl || calPopEl || confirmPopEl) return true;
+  if (document.querySelector('.view-menu.show') || document.querySelector('.cand-pop.show')) return true;
   if (document.getElementById('panel').classList.contains('show-settings')) return true;
   if (pointerDown) return true; /* 正在拖窗口/拖排序/框选文字 */
   if (document.querySelector('.gmenu.show')) return true;
   return false;
 }
+/* 打字计时：任何输入框/备注的输入都刷新 lastTypingAt */
+document.addEventListener('input', e => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) lastTypingAt = Date.now();
+}, true);
 function scheduleAutoCollapse(delay){
   cancelAutoCollapse();
   autoCollapseTimer = setTimeout(() => {
     autoCollapseTimer = 0;
     if (!mouseOutside || !openState) return;
     if (autoCollapseBlocked()){
-      /* 仍在编辑/弹窗/拖拽：1.5s 后再检，最多 10 次（约 15s），避免无限重检 */
-      if (autoCollapseRetries++ < 10) scheduleAutoCollapse(1500);
+      /* 仍在编辑/弹窗/拖拽：1.5s 后再检，不设上限——鼠标在外就一直挂着，
+         修掉“10 次后彻底放弃”的 bug */
+      scheduleAutoCollapse(1500);
       return;
     }
     setOpen(false);
-  }, delay || 900);
+  }, delay || 500);
 }
 function armAutoCollapse(){
   if (mouseOutside) return;
-  mouseOutside = true; autoCollapseRetries = 0;
-  if (openState) scheduleAutoCollapse(900);
+  mouseOutside = true;
+  /* 鼠标离开时让输入框失焦：焦点本身不再挡收起 */
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) ae.blur();
+  if (openState) scheduleAutoCollapse(500);
 }
-function disarmAutoCollapse(){ mouseOutside = false; autoCollapseRetries = 0; lastMouseEnterAt = Date.now(); cancelAutoCollapse(); }
+function disarmAutoCollapse(){ mouseOutside = false; lastMouseEnterAt = Date.now(); cancelAutoCollapse(); }
 document.documentElement.addEventListener('mouseleave', armAutoCollapse);
 document.documentElement.addEventListener('mouseenter', disarmAutoCollapse);
 document.addEventListener('mouseout', e => { if (!e.relatedTarget) armAutoCollapse(); });
@@ -2208,14 +2458,18 @@ document.addEventListener('mouseout', e => { if (!e.relatedTarget) armAutoCollap
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape'){
-    /* Esc 优先级：状态小弹窗 → 日历 → 删除确认 → 详情 → 设置页 → 收起。
+    /* Esc 优先级：状态小弹窗 → 日历 → 删除确认 → 候选浮层 → 视图菜单 → 详情 → 设置页 → 添加栏收起 → 收起。
        状态弹窗的处理器在后注册：这里先关弹窗并 return，后面的处理器
        见 popEl 已空会直接返回，一次 Esc 只关一层。 */
     if (popEl){ closeStatusPop(); return; }
     if (calPopEl){ closeCalPop(); return; }
     if (confirmPopEl){ closeConfirmPop(); return; }
+    if (candPopEl && candPopEl.classList.contains('show')){ closeCandPop(); return; }
+    if (viewMenuEl && viewMenuEl.classList.contains('show')){ closeViewMenu(); return; }
     if (detailId){ closeDetail(); return; }
     if (document.getElementById('panel').classList.contains('show-settings')){ closeSettings(); return; }
+    /* 添加栏开着：先缩回圆钮，再按 Esc 才收起面板 */
+    if (composerEl.classList.contains('open')){ setComposerOpen(false); return; }
     setOpen(false);
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g'){
@@ -2312,20 +2566,107 @@ document.addEventListener('keydown', e => {
    ============================================================ */
 const input = document.getElementById('addInput');
 const composer = document.getElementById('composer');
+const composerEl = composer; /* FAB 变形的状态挂在 #composer 的 .open 类上 */
+const candPopEl = document.getElementById('candPop');
+
+/* FAB 变形：圆钮 ⇄ 完整添加栏（约 300ms，见 CSS .composer-inner）。
+   收起态在左下角；展开后“＋”转 45° 变“×”，再点缩回。 */
+function setComposerOpen(v){
+  composerEl.classList.toggle('open', v);
+  if (v) requestAnimationFrame(() => input.focus({ preventScroll:true }));
+  else { closeCandPop(); input.blur(); }
+}
+document.querySelector('.composer-plus').addEventListener('click', e => {
+  e.stopPropagation();
+  setComposerOpen(!composerEl.classList.contains('open'));
+});
+composerEl.addEventListener('click', () => {
+  if (!composerEl.classList.contains('open')) setComposerOpen(true);
+});
 
 function syncComposer(){ composer.classList.toggle('active', !!input.value.trim()); }
-input.addEventListener('input', syncComposer);
+input.addEventListener('input', () => { syncComposer(); renderCandPop(); });
+
+/* ---------- 候选浮层：输入自然语言时在输入框上方弹出 ----------
+   只做简单规则，不做语义理解、不加向量：
+   关键词匹配（标题 + 备注，含整串子串）；“今天”= 今天全部待办；
+   “11号”= 11 号全部待办。固定显示 4 条（CSS max-height），超出滚轮滚动。 */
+function candMatches(q){
+  const s = (q || '').trim();
+  if (!s) return [];
+  const todayStr = localISO(new Date());
+  if (s.includes('今天')) return tasks.filter(t => !t.done && t.due === todayStr);
+  const mDay = s.match(/(\d{1,2})号/);
+  if (mDay){
+    const d = +mDay[1];
+    return tasks.filter(t => !t.done && t.due && +t.due.split('-')[2] === d);
+  }
+  const lower = s.toLowerCase();
+  const keys = s.split(/[\s,，。；;]+/).filter(Boolean);
+  return tasks.filter(t => {
+    if (t.done) return false;
+    const hay = (t.title + ' ' + (t.note || '')).toLowerCase();
+    return hay.includes(lower) || keys.some(k => k && hay.includes(k.toLowerCase()));
+  });
+}
+function candMeta(t){
+  const g = groupOf(t.gid);
+  if (t.due) return fmtDue(t.due);
+  return g ? g.name : '';
+}
+function renderCandPop(){
+  if (!composerEl.classList.contains('open')){ closeCandPop(); return; }
+  const list = candMatches(input.value);
+  if (!list.length){ closeCandPop(); return; }
+  candPopEl.innerHTML = list.map(t =>
+    `<button data-cand="${t.id}"><span class="cand-title">${esc(t.title)}</span><span class="cand-meta">${esc(candMeta(t))}</span></button>`).join('');
+  candPopEl.hidden = false;
+  requestAnimationFrame(() => candPopEl.classList.add('show'));
+}
+function closeCandPop(){
+  if (!candPopEl) return;
+  candPopEl.classList.remove('show');
+  candPopEl.hidden = true;
+}
+candPopEl.addEventListener('click', e => {
+  const b = e.target.closest('[data-cand]');
+  if (!b) return;
+  const t = tasks.find(x => x.id === b.dataset.cand);
+  closeCandPop();
+  if (t) jumpToTask(t);
+});
+document.addEventListener('pointerdown', e => {
+  if (candPopEl && candPopEl.classList.contains('show')
+      && !candPopEl.contains(e.target) && !composerEl.contains(e.target)) closeCandPop();
+});
+/* 跳转 + 高亮，不开详情：列表切到任务所在的组、滚动到那一行、标题短暂高亮约 600ms */
+function jumpToTask(t){
+  closeViewMenu();
+  closeCandPop();
+  if (t.done) archiveOpen = true;
+  currentView = { type:'group', gid: t.gid };
+  render();
+  requestAnimationFrame(() => {
+    const el = listEl.querySelector(`.task[data-id="${t.id}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block:'center' });
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 650);
+  });
+}
 
 function addTask(){
   const v = input.value.trim();
   if (!v) return;
   tasks.unshift({ id:nid(), title:v, note:'', status:'pending', done:false, files:[],
     gid: targetGid(), createdAt: Date.now(), due:'', priority:2, completedAt:0,
-    source:'user', preview:'', agentSession:'' });
+    source:'user', preview:'', agentSession:'', subtasks:[], sequential:false });
   persist();
   input.value = '';
   syncComposer();
+  closeCandPop();
   render();
+  /* 聊天式发送动画：新任务从输入框升进列表顶部；栏保持打开 */
   input.focus();
   listEl.scrollTo({ top:0, behavior:'smooth' });
   // 新行高亮一下，给出"加进去了"的反馈
@@ -2338,11 +2679,12 @@ function addTask(){
 }
 document.getElementById('addBtn').addEventListener('click', addTask);
 
-/* ---------- 拆分按钮右半边：选择“添加到哪个组” ---------- */
-let addGid = null;        /* null = 用当前筛选组 */
+/* ---------- 拆分按钮右半边：选择“添加到哪个组” ----------
+   不选 = 进后台默认组 g0，智能规则决定它什么时候冒出来；选组是可选操作。 */
+let addGid = null;        /* null = 默认组（后台） */
 let gmenuEl = null;
 
-function targetGid(){ return addGid || activeGid; }
+function targetGid(){ return addGid || 'g0'; }
 
 function closeGmenu(){
   if (gmenuEl){ gmenuEl.remove(); gmenuEl = null; }
@@ -2366,7 +2708,7 @@ document.getElementById('addGroupBtn').addEventListener('click', e => {
   const br = e.currentTarget.getBoundingClientRect();
   const pr = panel.getBoundingClientRect();
   menu.style.right = (pr.right - br.right) + 'px';
-  menu.style.top = (br.bottom - pr.top + 6) + 'px';
+  menu.style.bottom = (pr.bottom - br.top + 6) + 'px'; /* 添加栏在底部，菜单向上展开 */
   gmenuEl = menu;
   requestAnimationFrame(() => menu.classList.add('show'));
 
@@ -2388,80 +2730,93 @@ input.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefaul
 /* ============================================================
    List delegation
    ============================================================ */
-/* ---------- 组栏：接受待办拖入 ---------- */
-const groupsEl = document.getElementById('groups');
+/* ============================================================
+   视图下拉栏（胶囊入口）+ 组悬浮子菜单（0.4.0）
+   下拉栏：首行“智能”（回默认视图，带数量），然后全部组（带数量），
+   最下一行“新建组”。点组名 = 切换列表到该组；点子菜单里一条任务 =
+   跳到它（列表切到它所在的组、滚动到那一行、标题高亮约 600ms），不开详情。
+   悬停组 → 左侧浮出子菜单（固定 6 条，超出鼠标滚轮滚动，无“查看全部”行），
+   用预测三角防误触：顶点 = 子菜单打开时的鼠标位置，底边 = 子菜单近侧上下角；
+   三角内停留 300ms 再切换，离开三角立即切换。
+   位置：面板只有 260px 宽、窗口同宽，子菜单开在面板内贴下拉栏左侧
+   （盖住列表，不撞详情面板、不出屏）；纵向空间不够时向上翻转。
+   ============================================================ */
+const viewMenuEl = document.getElementById('viewMenu');
+const groupSubEl = document.getElementById('groupSub');
+let hoverGid = null;      /* 子菜单当前对应的组 */
+let aimTri = null;        /* {ax,ay,bx,by,cx,cy} 预测三角（面板内坐标） */
+let aimTimer = 0;
 
-groupsEl.addEventListener('dragover', e => {
-  if (!dragId) return;
-  const chip = e.target.closest('[data-gid]');
-  if (!chip) return;
-  e.preventDefault();
-  e.dataTransfer.dropEffect = 'move';
-  groupsEl.querySelectorAll('.gchip.drop-hover')
-    .forEach(el => el.classList.remove('drop-hover'));
-  chip.classList.add('drop-hover');
-});
-
-groupsEl.addEventListener('dragleave', e => {
-  if (e.target === groupsEl) return;
-  const chip = e.target.closest('[data-gid]');
-  if (chip) chip.classList.remove('drop-hover');
-});
-
-groupsEl.addEventListener('drop', e => {
-  if (!dragId) return;
-  const chip = e.target.closest('[data-gid]');
-  if (!chip) return;
-  e.preventDefault();
-
-  const t = tasks.find(x => x.id === dragId);
-  const gid = chip.dataset.gid;
-  if (!t || t.gid === gid) return;
-
-  t.gid = gid;
-  cleanup();
+function openViewMenu(){
+  const smartN = smartTasks().length;
+  let h = `<div class="vm-hd">视图</div>`;
+  h += `<button data-view="smart" aria-selected="${currentView.type === 'smart'}"><span class="dotmark"></span>智能<span class="cnt">${smartN}</span></button>`;
+  h += groups.map(g => {
+    const n = tasks.filter(t => t.gid === g.id && !t.done).length;
+    const sel = currentView.type === 'group' && currentView.gid === g.id;
+    return `<button data-gid="${g.id}" data-group-row aria-selected="${sel}"><span class="dotmark"></span>${esc(g.name)}<span class="cnt">${n}</span></button>`;
+  }).join('');
+  h += `<div class="vm-sep"></div><button data-act="new-group">＋ 新建组</button>`;
+  viewMenuEl.innerHTML = h;
+  viewMenuEl.hidden = false;
+  requestAnimationFrame(() => viewMenuEl.classList.add('show'));
+  document.getElementById('viewCapsule').classList.add('open');
+}
+function closeViewMenu(){
+  if (!viewMenuEl) return;
+  viewMenuEl.classList.remove('show');
+  viewMenuEl.hidden = true;
+  closeGroupSub();
+  document.getElementById('viewCapsule').classList.remove('open');
+}
+function closeGroupSub(){
+  if (!groupSubEl) return;
+  groupSubEl.hidden = true;
+  groupSubEl.innerHTML = '';
+  hoverGid = null; aimTri = null;
+  clearTimeout(aimTimer); aimTimer = 0;
+}
+function switchView(v){
+  closeDetail();
+  currentView = v;
+  if (v.type === 'group') activeGid = v.gid;
   render();
-  persist();
-
-  /* 提示：已移动到 XX */
-  toast(`已移到「${groups.find(g => g.id === gid).name}」`);
+}
+document.getElementById('viewCapsule').addEventListener('click', e => {
+  e.stopPropagation();
+  if (viewMenuEl.classList.contains('show')) closeViewMenu();
+  else openViewMenu();
 });
-
-/* ---------- 组栏交互 ---------- */
-groupsEl.addEventListener('click', e => {
-  const add = e.target.closest('#gAdd');
-  if (add){ startNewGroup(); return; }
-
-  const chip = e.target.closest('[data-gid]');
-  if (!chip) return;
-  if (chip.dataset.gid === activeGid) return;   // 点当前组无动作
-  activeGid = chip.dataset.gid;
-  closeDetail();   /* 换组即关闭详情：详情里的任务可能已不在当前组 */
-  render();
+viewMenuEl.addEventListener('click', e => {
+  const smartBtn = e.target.closest('[data-view="smart"]');
+  if (smartBtn){ switchView({ type:'smart' }); closeViewMenu(); return; }
+  const row = e.target.closest('[data-gid]');
+  if (row){ switchView({ type:'group', gid: row.dataset.gid }); closeViewMenu(); return; }
+  if (e.target.closest('[data-act="new-group"]')){ startNewGroupInMenu(); return; }
 });
-
-function startNewGroup(){
-  const el = document.getElementById('groups');
-  const addBtn = el.querySelector('#gAdd');
-  if (el.querySelector('.gchip-input')) return;
-
+/* 下拉栏里新建组：就地输入框，回车/失焦提交并切到新组 */
+function startNewGroupInMenu(){
+  if (viewMenuEl.querySelector('.gchip-input')) return;
+  const btn = viewMenuEl.querySelector('[data-act="new-group"]');
   const inp = document.createElement('input');
   inp.className = 'gchip-input';
-  inp.setAttribute('data-tauri-drag-region', 'false'); /* 在标题栏拖拽区内，输入框必须显式退出拖拽 */
+  inp.setAttribute('data-tauri-drag-region', 'false');
   inp.placeholder = '组名';
   inp.maxLength = 12;
-  addBtn.replaceWith(inp);
+  btn.replaceWith(inp);
   inp.focus();
-
-  const done = (commit) => {
+  const done = commit => {
     const name = inp.value.trim();
     if (commit && name){
       const g = { id:'g' + Date.now(), name };
       groups.push(g);
-      activeGid = g.id;
       persist();
+      closeViewMenu();
+      switchView({ type:'group', gid: g.id });
+      toast(`已新建组「${name}」`);
+      return;
     }
-    render();
+    openViewMenu();
   };
   inp.addEventListener('blur', () => done(true), { once:true });
   inp.addEventListener('keydown', ev => {
@@ -2469,9 +2824,86 @@ function startNewGroup(){
     if (ev.key === 'Escape'){ ev.preventDefault(); inp.value = ''; inp.blur(); }
   });
 }
+/* 子菜单：渲染某组的任务（固定 6 条，超出滚轮滚动） */
+function showGroupSub(gid, mouseClient){
+  const g = groupOf(gid);
+  if (!g) return;
+  hoverGid = gid;
+  const list = tasks.filter(t => t.gid === gid && !t.done);
+  groupSubEl.innerHTML = list.length
+    ? list.slice(0, 6).map(t =>
+        `<button data-jump="${t.id}"><span class="gs-title">${esc(t.title)}</span>${t.due ? `<span class="gs-due">${fmtDue(t.due)}</span>` : ''}</button>`).join('')
+    : `<div class="gs-empty">这个组里还没有待办</div>`;
+  groupSubEl.hidden = false;
+  /* 定位：面板内、贴下拉栏左侧；纵向空间不够时向上翻转 */
+  const panel = document.getElementById('panel');
+  const pr = panel.getBoundingClientRect();
+  const row = viewMenuEl.querySelector(`[data-gid="${gid}"]`);
+  const rr = row ? row.getBoundingClientRect() : { top: mouseClient.y, height: 28 };
+  let top = rr.top - pr.top;
+  const subH = groupSubEl.offsetHeight || 184;
+  if (top + subH > pr.height - 8) top = Math.max(44, pr.height - 8 - subH);
+  groupSubEl.style.left = '12px';
+  groupSubEl.style.top = top + 'px';
+  /* 预测三角：顶点 = 子菜单打开时的鼠标位置（面板内坐标），
+     底边 = 子菜单近侧（左侧）上下角 */
+  const subLeft = 12, subTop = top;
+  aimTri = {
+    ax: mouseClient.x - pr.left, ay: mouseClient.y - pr.top,
+    bx: subLeft, by: subTop,
+    cx: subLeft, cy: subTop + subH
+  };
+}
+viewMenuEl.addEventListener('mousemove', e => {
+  const row = e.target.closest('[data-group-row]');
+  if (!row) return;
+  const gid = row.dataset.gid;
+  if (gid === hoverGid) return;
+  viewMenuEl.querySelectorAll('[data-group-row].hover').forEach(el => el.classList.remove('hover'));
+  row.classList.add('hover');
+  clearTimeout(aimTimer);
+  /* 在预测三角内：鼠标正斜向移向子菜单，等 300ms 再切换；
+     离开三角：立即切换（防误触的核心） */
+  const panel = document.getElementById('panel');
+  const pr = panel.getBoundingClientRect();
+  const px = e.clientX - pr.left, py = e.clientY - pr.top;
+  if (aimTri && pointInTri(px, py, aimTri.ax, aimTri.ay, aimTri.bx, aimTri.by, aimTri.cx, aimTri.cy)){
+    aimTimer = setTimeout(() => showGroupSub(gid, { x: e.clientX, y: e.clientY }), 300);
+  } else {
+    showGroupSub(gid, { x: e.clientX, y: e.clientY });
+  }
+});
+viewMenuEl.addEventListener('mouseleave', e => {
+  if (groupSubEl.contains(e.relatedTarget)) return;
+  closeGroupSub();
+});
+groupSubEl.addEventListener('mouseleave', e => {
+  if (viewMenuEl.contains(e.relatedTarget)) return;
+  closeGroupSub();
+});
+groupSubEl.addEventListener('click', e => {
+  const b = e.target.closest('[data-jump]');
+  if (!b) return;
+  const t = tasks.find(x => x.id === b.dataset.jump);
+  closeViewMenu();
+  if (t) jumpToTask(t);
+});
+document.addEventListener('pointerdown', e => {
+  if (viewMenuEl.classList.contains('show')
+      && !viewMenuEl.contains(e.target) && !groupSubEl.contains(e.target)
+      && !e.target.closest('#viewCapsule')) closeViewMenu();
+});
+
+/* ---------- 旧组栏（标题行 chips）已随 0.4.0 移除：拖到组 chip 换组、
+   点 chip 切换的入口改为胶囊下拉栏；新建组入口在下拉栏最下一行。 */
+function startNewGroup(){
+  openViewMenu();
+  startNewGroupInMenu();
+}
 
 listEl.addEventListener('click', e => {
   if (e.target.closest('#archBtn')){ archiveOpen = !archiveOpen; render(); return; }
+  if (e.target.closest('#recentBtn')){ recentOpen = !recentOpen; render(); return; }
 
   const taskEl = e.target.closest('.task');
   if (!taskEl){
@@ -2481,6 +2913,23 @@ listEl.addEventListener('click', e => {
   }
   const t = tasks.find(x => x.id === taskEl.dataset.id);
   if (!t) return;
+
+  /* 子任务小标记：点一下行内展开、直接勾选（不打开详情） */
+  const subT = e.target.closest('[data-subtoggle]');
+  if (subT){
+    e.stopPropagation();
+    if (expandedSubs.has(t.id)) expandedSubs.delete(t.id);
+    else expandedSubs.add(t.id);
+    rerenderKeepScroll();
+    return;
+  }
+  /* 行内展开的子任务勾选 */
+  const subC = e.target.closest('[data-sub-check]');
+  if (subC){
+    e.stopPropagation();
+    toggleSub(t, +subC.dataset.subCheck);
+    return;
+  }
 
   /* 行尾悬停删除：小浮层确认（删除/取消），不再让按钮原地变“确认？” */
   const delBtn = e.target.closest('[data-del]');
@@ -2639,7 +3088,7 @@ function openConfirmPop(opts){
    纯函数 calCells(year, month) 返回 42 格，周一起始；
    点某天 / 今天 / 清除 → setDue 落盘并关闭。
    ============================================================ */
-let calPopEl = null, calYear = 0, calMonth = 0, calTaskId = null;
+let calPopEl = null, calYear = 0, calMonth = 0, calTaskId = null, calSubIdx = -1; /* calSubIdx>=0 时改的是子任务的 due */
 function calCells(year, month){
   const first = new Date(year, month, 1);
   const startOffset = (first.getDay() + 6) % 7; /* 周一为首：周日(0)→6 */
@@ -2655,16 +3104,22 @@ function fmtDue(iso){
   const p = iso.split('-');
   return `${+p[1]}月${+p[2]}日`;
 }
-function closeCalPop(){ if (calPopEl){ calPopEl.remove(); calPopEl = null; calTaskId = null; } }
+function closeCalPop(){ if (calPopEl){ calPopEl.remove(); calPopEl = null; calTaskId = null; calSubIdx = -1; } }
 function setDue(id, iso){
   const t = tasks.find(x => x.id === id); if (!t) return;
-  t.due = iso;
+  if (calSubIdx >= 0){
+    const s = subtasksOf(t)[calSubIdx];
+    if (s) s.due = iso;
+  } else {
+    t.due = iso;
+  }
   persist(); renderDetail(); render();
   closeCalPop();
 }
 function renderCalPop(){
   const pop = calPopEl; if (!pop) return;
-  const t = tasks.find(x => x.id === calTaskId) || null;
+  const _t = tasks.find(x => x.id === calTaskId) || null;
+  const t = calSubIdx >= 0 ? { due: (_t && subtasksOf(_t)[calSubIdx] || {}).due || '' } : _t;
   const today = new Date();
   const cells = calCells(calYear, calMonth);
   pop.innerHTML = `
@@ -2685,10 +3140,12 @@ function renderCalPop(){
     }).join('')}</div>
     <div class="cal-foot"><button type="button" data-cal-clear>清除</button><button type="button" data-cal-today>今天</button></div>`;
 }
-function openCalPop(triggerBtn, t){
+function openCalPop(triggerBtn, t, subIdx){
   closeCalPop();
   calTaskId = t.id;
-  const base = t.due ? new Date(t.due + 'T00:00:00') : new Date();
+  calSubIdx = (typeof subIdx === 'number') ? subIdx : -1;
+  const _due = calSubIdx >= 0 ? (subtasksOf(t)[calSubIdx] || {}).due : t.due;
+  const base = _due ? new Date(_due + 'T00:00:00') : new Date();
   calYear = base.getFullYear(); calMonth = base.getMonth();
   const card = document.querySelector('.detail-card');
   const pop = document.createElement('div');
@@ -2726,7 +3183,7 @@ function openCalPop(triggerBtn, t){
    交互：点行打开；点另一行只换内容（120ms 淡入，不关重开）；
    点同一行收起；右上角 × / Esc / 点列表空白关闭；
    打开时焦点进面板标题，关闭后回原任务行。
-   位置固定：left:0、top:0（顶对齐），窗口只有 342 高，
+   位置固定：left:0、top:0（顶对齐），窗口只有 400 高，
    详情 max-height:100% 即窗口高（预览的 360 上限在此改为 100%）。
    打开时窗口加宽到 panelW+248（240 详情 + 8px 缝），关闭时恢复；
    closeDetail 先淡出详情、再调 resize_panel 并 await、最后去类清 detailId：
@@ -2760,6 +3217,10 @@ function restorePanelWidth(){
 
 function openDetail(t){
   closeStatusPop();
+  /* 最近查看：打开详情时记录，最多 5 条，持久化到 settings.recentViewed */
+  recentViewed = [t.id, ...recentViewed.filter(id => id !== t.id)].slice(0, 5);
+  settings.recentViewed = recentViewed;
+  saveSettings();
   if (detailId === t.id){ closeDetail(); return; } /* 点同一行收起 */
   const switching = !!detailId && detailView.classList.contains('open');
   detailGen++;
@@ -2807,6 +3268,9 @@ async function closeDetail(){
 
 function deleteTask(t){
   closeConfirmPop();
+  recentViewed = recentViewed.filter(id => id !== t.id);
+  settings.recentViewed = recentViewed;
+  saveSettings();
   tasks = tasks.filter(x => x.id !== t.id);
   if (detailId === t.id) closeDetail();
   persist();
@@ -2824,6 +3288,50 @@ function parsePreviewSteps(t){
     if (obj && Array.isArray(obj.steps)) return obj.steps.map(x => String(x).trim()).filter(Boolean);
   } catch (_) {}
   return raw.split('\n').map(x => x.trim()).filter(Boolean);
+}
+
+/* 详情面板里的子任务区（一层）：添加、勾选、设日期、删除；
+   “按顺序做”开关（OmniFocus 做法，默认关）：开启后未轮到的子任务灰掉、
+   标“等前一项完成”，做完一个自动解锁下一个。 */
+function subDetailHTML(t){
+  if (!settings.subtasks) return ''; /* 设置里关掉子任务时，详情不显示子任务区 */
+  const subs = subtasksOf(t);
+  const doneN = subDoneCount(t);
+  const firstOpen = subs.findIndex(x => !x.done);
+  const rows = subs.map((s, i) => {
+    const blocked = t.sequential && firstOpen !== -1 && i > firstOpen;
+    return `<div class="d-sub${s.done ? ' done' : ''}${blocked ? ' blocked' : ''}">
+      <button class="d-sub-check" data-d-sub-check="${i}" ${blocked ? 'disabled' : ''} title="${blocked ? '等前一项完成' : ''}">${s.done ? I.checkSmall : ''}</button>
+      <span class="d-sub-title">${esc(s.title)}</span>
+      ${blocked ? '<span class="sub-wait">等前一项完成</span>' : ''}
+      <button class="d-sub-due" data-d-sub-due="${i}" title="点击选择截止日期">${s.due ? fmtDue(s.due) : '＋日期'}</button>
+      <button class="d-sub-del" data-d-sub-del="${i}" title="删除子任务">${I.x}</button>
+    </div>`;
+  }).join('');
+  return `<div class="d-subs-block">
+    <div class="d-files-head"><span class="d-files-title">子任务 · ${doneN}/${subs.length}</span><button class="d-seq${t.sequential ? ' on' : ''}" data-d-seq title="按顺序做：做完一个解锁下一个">${t.sequential ? '按顺序做 · 开' : '按顺序做'}</button></div>
+    ${subs.length ? `<div class="d-subs">${rows}</div>` : `<div class="d-files-empty"><span>暂无子任务</span></div>`}
+    <div class="d-sub-add"><input class="d-sub-input" data-d-sub-input placeholder="添加子任务，回车确认"><button class="d-addfile" data-d-sub-add>${I.plus}</button></div>
+  </div>`;
+}
+function toggleDetailSub(t, i){
+  const subs = subtasksOf(t);
+  const s = subs[i];
+  if (!s) return;
+  if (t.sequential){
+    const firstOpen = subs.findIndex(x => !x.done);
+    if (i > firstOpen) return;
+  }
+  s.done = !s.done;
+  persist(); renderDetail(); render();
+}
+function addDetailSub(t){
+  const inp = detailBody.querySelector('[data-d-sub-input]');
+  if (!inp) return;
+  const v = inp.value.trim();
+  if (!v) return;
+  subtasksOf(t).push({ id: nid(), title: v, done: false, due: '' });
+  persist(); renderDetail(); render();
 }
 
 function renderDetail(){
@@ -2856,15 +3364,13 @@ function renderDetail(){
     <div class="d-files-head"><span class="d-files-title">关联文件</span><button class="d-addfile" data-d-addfile>${I.plus}添加附件</button></div>
     ${t.files.length ? `<div class="d-files">${fileItems}</div>` : `<div class="d-files-empty"><span>暂无附件</span></div>`}
   </div>
+  ${subDetailHTML(t)}
   ${t.source === 'agent' && steps.length ? `
   <button class="d-fold-sum${detailPreviewOpen ? ' open' : ''}" data-d-preview-toggle>
     <span>AI 步骤 · ${steps.length} 步</span>${I.chev}
   </button>
   ${detailPreviewOpen ? `<div class="d-preview">${steps.map(x => `<div class="d-step"><span class="d-step-dot"></span><span>${esc(x)}</span></div>`).join('')}</div>` : ''}` : ''}
 `;
-  /* 底部主按钮文案随状态同步（删除改走确认浮层，不再有 armed 状态） */
-  const footBtn = detailView.querySelector('[data-d-toggle-done]');
-  if (footBtn) footBtn.textContent = t.done ? '重新打开' : '标记完成';
   /* 优先级指示条就地滑动：先按旧位置渲染，再 rAF 滑到新位置（首开无旧位置则直接到位） */
   const prioPill = detailBody.querySelector('[data-prio-pill]');
   if (prioPill && prevPrioIdx !== null && prevPrioIdx !== prioIdx){
@@ -2876,23 +3382,7 @@ function renderDetail(){
 
 document.getElementById('detailClose').addEventListener('click', closeDetail);
 
-/* 底部操作栏委托：它在 .d-body 之外（钉死在面板底部），故单独委托 */
-detailView.addEventListener('click', e => {
-  if (e.target.closest('#detailBody')) return; /* 内容区内的点击走另一路委托 */
-  const t = detailTask(); if (!t) return;
-  if (e.target.closest('[data-d-toggle-done]')){ setState(t, t.done ? 'pending' : 'done'); return; }
-  const delBtn = e.target.closest('[data-d-del]');
-  if (delBtn){
-    openConfirmPop({
-      container: document.querySelector('.detail-card'),
-      title: '删除这个任务？',
-      onConfirm: () => deleteTask(t)
-    });
-    return;
-  }
-});
-
-/* 详情页内委托：日期 / 优先级 / 附件 / AI 步骤 / 备注点击编辑 */
+/* 底部操作栏已删（0.4.0）：状态改列表圆圈，删除改行悬停；本委托随之删除。 */
 detailBody.addEventListener('click', async e => {
   const t = detailTask(); if (!t) return;
   const dueBtn = e.target.closest('[data-d-due]');
@@ -2900,6 +3390,16 @@ detailBody.addEventListener('click', async e => {
   const prioBtn = e.target.closest('[data-d-prio]');
   if (prioBtn){ t.priority = +prioBtn.dataset.dPrio; persist(); renderDetail(); render(); return; }
   if (e.target.closest('[data-d-preview-toggle]')){ detailPreviewOpen = !detailPreviewOpen; renderDetail(); return; }
+  const seqBtn = e.target.closest('[data-d-seq]');
+  if (seqBtn){ t.sequential = !t.sequential; persist(); renderDetail(); render(); return; }
+  const dSubCheck = e.target.closest('[data-d-sub-check]');
+  if (dSubCheck){ toggleDetailSub(t, +dSubCheck.dataset.dSubCheck); return; }
+  const dSubDue = e.target.closest('[data-d-sub-due]');
+  if (dSubDue){ openCalPop(dSubDue, t, +dSubDue.dataset.dSubDue); return; }
+  const dSubDel = e.target.closest('[data-d-sub-del]');
+  if (dSubDel){ subtasksOf(t).splice(+dSubDel.dataset.dSubDel, 1); persist(); renderDetail(); render(); return; }
+  const dSubAdd = e.target.closest('[data-d-sub-add]');
+  if (dSubAdd){ addDetailSub(t); return; }
   const rm = e.target.closest('[data-rmfile]');
   if (rm){ t.files.splice(+rm.dataset.rmfile, 1); persist(); renderDetail(); return; }
   if (e.target.closest('[data-d-addfile]')){
@@ -2922,6 +3422,14 @@ detailBody.addEventListener('click', async e => {
   }
   const noteEl = e.target.closest('[data-d-note]');
   if (noteEl){ startDetailNoteEdit(noteEl, t); return; }
+});
+
+/* 子任务输入框回车即添加 */
+detailBody.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.closest('[data-d-sub-input]')){
+    e.preventDefault();
+    const t = detailTask(); if (t) addDetailSub(t);
+  }
 });
 
 /* 原生 date input 的 change 处理已删：截止日期改走自定义日历（openCalPop / setDue） */
@@ -3190,7 +3698,7 @@ function cleanup(){
    commit 在每次推送时更新为上一笔提交的短 SHA：标记值必须在推送
    前写死，无法自指当前提交，所以永远落后一笔，见 UNDERSTANDING.md。
    ============================================================ */
-const BUILD = { version:'0.3.0', date:'2026-12-10', commit:'a041e81' };
+const BUILD = { version:'0.4.0', date:'2026-12-11', commit:'4e3a698' };
 window.__BUILD = BUILD;
 console.log('[Nexy build]', BUILD.version, BUILD.date, BUILD.commit);
 function renderBuildMark(){
@@ -3199,8 +3707,9 @@ function renderBuildMark(){
 }
 
 const SET_DEFAULTS = {
-  theme:'day', grid:false, panelW:284, railW:28, anim:'full', material:'glass',
-  view:'all', prioShow:true, subtasks:false, tags:false, manualSort:true, archiveDays:30,
+  theme:'day', grid:false, panelW:260, anim:'full', material:'glass',
+  view:'smart', prioShow:true, subtasks:true, tags:false, manualSort:true, archiveDays:30,
+  recentViewed:[],
   remind:false, remindLead:15, recurring:false, winNotify:false, multiRemind:false,
   hotkeys:{ global:'Alt+Space', add:'Ctrl+K', complete:'Ctrl+Enter', search:'Ctrl+F' },
   autoBackup:false, mcp:false, mcpTier:'standard', mcpConfirm:true, agentBadge:true
@@ -3210,6 +3719,10 @@ let settings = JSON.parse(JSON.stringify(SET_DEFAULTS));
 function mergeSettings(saved){
   const m = Object.assign({}, SET_DEFAULTS, saved || {});
   m.hotkeys = Object.assign({}, SET_DEFAULTS.hotkeys, (saved && saved.hotkeys) || {});
+  /* railW 已废弃（0.4.0 收起条固定 4px + 20px 命中区）：旧存值忽略，不再读 */
+  delete m.railW;
+  if (!Array.isArray(m.recentViewed)) m.recentViewed = [];
+  m.recentViewed = m.recentViewed.filter(id => typeof id === 'string').slice(0, 5);
   return m;
 }
 /* 启动时先 loadSettings 再渲染；SQLite 为主，缺失读 localStorage 兜底并迁移 */
@@ -3270,8 +3783,7 @@ function applySettings(){
   document.body.classList.toggle('anim-reduced', settings.anim === 'reduced');
   document.body.classList.toggle('anim-off', settings.anim === 'off');
   document.body.classList.toggle('no-manual-sort', !settings.manualSort);
-  document.documentElement.style.setProperty('--rail-w', settings.railW + 'px');
-  document.documentElement.dataset.material = settings.material || 'glass';
+  document.documentElement.dataset.material = settings.material || 'glass'; /* --rail-w 固定 20px（CSS 默认值），不再跟设置走 */
   document.documentElement.style.setProperty('--panel-w', settings.panelW + 'px');
   applyMaterial();
   renderBuildMark();
@@ -3405,7 +3917,7 @@ async function exportFile(kind){
 
 /* ---------- 设置页事件委托：开关 / 分段 / 按键行 / 操作行 ---------- */
 const settingsView = document.getElementById('settingsView');
-const PREF_ONLY = { subtasks:1, tags:1, recurring:1, multiRemind:1, winNotify:1, autoBackup:1 };
+const PREF_ONLY = { tags:1, recurring:1, multiRemind:1, winNotify:1, autoBackup:1 }; /* 子任务已上线，不再是 pref-only */
 settingsView.addEventListener('click', e => {
   const sw = e.target.closest('[data-set]');
   if (sw){
@@ -3415,6 +3927,7 @@ settingsView.addEventListener('click', e => {
     applySettings();
     syncSettingsUI();
     if (key === 'manualSort' || key === 'prioShow' || key === 'agentBadge') render();
+    if (key === 'subtasks') render(); /* 子任务开关控制行上标记/详情子任务区的显示 */
     if (PREF_ONLY[key]) toast(settings[key] ? '已保存，功能随后上线' : '已关闭');
     if (key === 'remind') toast(settings.remind ? '已保存，功能随后上线' : '已关闭');
     if (key === 'mcp') toast(settings.mcp ? '已保存，MCP 服务随 MCP 落地上线' : '已关闭');
@@ -3428,7 +3941,12 @@ settingsView.addEventListener('click', e => {
     saveSettings();
     applySettings();
     syncSettingsUI();
-    if (key === 'view') render();
+    if (key === 'view'){
+      /* 默认视图改的是“打开面板时的视图”：同时切当前视图 */
+      currentView = { type: settings.view };
+      closeDetail();
+      render();
+    }
     if (key === 'archiveDays'){
       const n = pruneArchived();
       if (detailId && !detailTask()) closeDetail();
@@ -3482,7 +4000,6 @@ settingsView.addEventListener('input', e => {
     document.documentElement.style.setProperty('--panel-w', r.value + 'px');
     applyPanelWidth(+r.value);
   }
-  if (key === 'railW'){ document.documentElement.style.setProperty('--rail-w', r.value + 'px'); }
 });
 settingsView.addEventListener('change', e => {
   const r = e.target.closest('[data-range]');
@@ -3547,7 +4064,7 @@ function comboMatches(e, combo){
 }
 function completeCurrent(){
   const t = (detailId && tasks.find(x => x.id === detailId && !x.done))
-    || tasks.find(x => !x.done && inGroup(x));
+    || tasks.find(x => scopeIncludes(x));
   if (!t){ toast('没有可完成的任务'); return; }
   const title = t.title;
   setState(t, 'done');
@@ -3567,7 +4084,8 @@ document.addEventListener('keydown', e => {
     completeCurrent();
   } else if (comboMatches(e, hk.search)){
     e.preventDefault();
-    toast('搜索随搜索功能上线，当前用组筛选查看');
+    setOpen(true);
+    setComposerOpen(true); /* 搜索 = 添加栏候选浮层：输入即出候选 */
   }
 });
 
@@ -3578,6 +4096,9 @@ document.addEventListener('keydown', e => {
   /* 0. 设置：先 loadSettings 再渲染（SQLite 为主，localStorage 兜底） */
   await loadStoredSettings();
   applySettings();
+  /* 默认视图与最近查看从设置恢复 */
+  currentView = { type: ['smart', 'all', 'today', 'overdue'].includes(settings.view) ? settings.view : 'smart' };
+  recentViewed = Array.isArray(settings.recentViewed) ? settings.recentViewed.slice(0, 5) : [];
   if (window.LiteNote && window.LiteNote.IS_TAURI) applyPanelWidth(settings.panelW);
 
   /* 1. 数据 */
@@ -3609,15 +4130,16 @@ document.addEventListener('keydown', e => {
      这里只处理 URL 参数覆盖（URL 参数优先，不落盘） */
   if (QP.get('theme') === 'night' || QP.get('theme') === 'day') document.documentElement.dataset.theme = QP.get('theme');
   if (QP.get('grid') === '1') document.body.classList.add('show-grid');
-  if (QP.has('gid')) activeGid = QP.get('gid');
+  if (QP.has('gid')){ activeGid = QP.get('gid'); currentView = { type:'group', gid: QP.get('gid') }; }
   let qpTask = null;
   if (QP.has('task')){
-    qpTask = tasks.filter(x => !x.done && inGroup(x))[+QP.get('task')] || null;
+    qpTask = tasks.filter(x => !x.done)[+QP.get('task')] || null;
   }
   if (QP.get('fill') === '1'){
     const ai = document.getElementById('addInput');
     ai.value = '写一下拖放分组的交互说明';
     composer.classList.add('active');
+    composer.classList.add('open');
   }
 
   /* 3. 首次渲染 */
@@ -3645,7 +4167,7 @@ document.addEventListener('keydown', e => {
   }
 
   /* QP 指定任务：先展开面板，再打开同级详情 */
-  if (qpTask){ setOpen(true); openDetail(qpTask); }
+  if (qpTask){ setOpen(true); currentView = { type:'group', gid: qpTask.gid }; render(); openDetail(qpTask); }
 })();
 
 </script>

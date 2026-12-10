@@ -3,7 +3,10 @@
    表结构：
      groups(id, name, sort, fixed)
      tasks(id, gid, title, note, status, done, sort, created_at,
-           due, priority, completed_at, source, preview, agent_session)
+           due, priority, completed_at, source, preview, agent_session,
+           subtasks, sequential)
+   子任务只做一层：subtasks TEXT 存 JSON 数组 [{id,title,done,due}]，
+   sequential INTEGER 0/1（“按顺序做”，默认关）。
      files(id, task_id, name, size, abs_path, checked_at, missing)
    优先级口径：0=无、1=高、2=中、3=低（与融合预览一致，1 最高）；
    due 为本地日期 YYYY-MM-DD 或 ''；completed_at 为完成时刻毫秒戳。
@@ -33,7 +36,9 @@
       completed_at INTEGER NOT NULL DEFAULT 0,
       source TEXT NOT NULL DEFAULT 'user',
       preview TEXT NOT NULL DEFAULT '',
-      agent_session TEXT NOT NULL DEFAULT ''
+      agent_session TEXT NOT NULL DEFAULT '',
+      subtasks TEXT NOT NULL DEFAULT '[]',
+      sequential INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS files (
       id TEXT PRIMARY KEY,
@@ -70,6 +75,9 @@
     if (!names.has('due')) await d.execute("ALTER TABLE tasks ADD COLUMN due TEXT NOT NULL DEFAULT ''");
     if (!names.has('priority')) await d.execute('ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 2');
     if (!names.has('completed_at')) await d.execute('ALTER TABLE tasks ADD COLUMN completed_at INTEGER NOT NULL DEFAULT 0');
+    /* 0.4.0 子任务：照抄 due/priority 的迁移方式，PRAGMA 查列后 ALTER TABLE，幂等 */
+    if (!names.has('subtasks')) await d.execute("ALTER TABLE tasks ADD COLUMN subtasks TEXT NOT NULL DEFAULT '[]'");
+    if (!names.has('sequential')) await d.execute('ALTER TABLE tasks ADD COLUMN sequential INTEGER NOT NULL DEFAULT 0');
   }
 
   async function loadAll() {
@@ -102,6 +110,19 @@
       source: t.source || 'user',
       preview: t.preview || '',          // JSON 字符串：{ steps: [...] }
       agentSession: t.agent_session || '',
+      // 子任务：JSON 数组往返；坏 JSON 兜底为空数组，字段缺失兜底齐全
+      subtasks: (() => {
+        try {
+          const arr = JSON.parse(t.subtasks || '[]');
+          return Array.isArray(arr) ? arr.map(x => ({
+            id: String(x.id || ''),
+            title: String(x.title || ''),
+            done: !!x.done,
+            due: x.due || '',
+          })).filter(x => x.id && x.title) : [];
+        } catch (_) { return []; }
+      })(),
+      sequential: !!t.sequential,
       files: frows
         .filter(f => f.task_id === t.id)
         .map(f => ({
@@ -190,12 +211,14 @@
       const t = tasks[i];
       taskIds.push(t.id);
       await d.execute(
-        `INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        `INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
         [t.id, t.gid, t.title, t.note || '', t.status, t.done ? 1 : 0, i,
          Number(t.createdAt) || now,
          t.due || '', +t.priority, Number(t.completedAt) || 0,
-         t.source || 'user', t.preview || '', t.agentSession || '']
+         t.source || 'user', t.preview || '', t.agentSession || '',
+         JSON.stringify(Array.isArray(t.subtasks) ? t.subtasks : []),
+         t.sequential ? 1 : 0]
       );
       const files = t.files || [];
       for (let fi = 0; fi < files.length; fi++) {

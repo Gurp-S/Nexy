@@ -27,9 +27,9 @@ fn log_line(msg: &str) {
 /* ============================================================
    窗口几何常量 —— 与前端 DOM 尺寸一一对应
    ============================================================ */
-const RAIL_W: u32 = 28;                      // 收起态宽度
-const PANEL_W: u32 = 320;                    // 展开态宽度
-const PANEL_H: u32 = 342;                    // 展开态高度（与前端面板总高一致：40+28+36+228+10）
+const RAIL_W: u32 = 20;                      // 收起态宽度 = 不可见命中区 20px（可见条另为窗口内 4px 实心条）
+const PANEL_W: u32 = 260;                    // 展开态宽度（0.4.0：260）
+const PANEL_H: u32 = 400;                    // 展开态高度（与前端面板总高一致：40+列表+36）
 
 /* ============================================================
    文件系统命令
@@ -207,8 +207,8 @@ fn apply_collapsed(window: &WebviewWindow) {
 
 fn apply_expanded(window: &WebviewWindow) {
     // 不能用 PANEL_W 常量算 x：前端启动后会把窗口改成
-    // settings.panelW（默认 284），用常量 320 算 x 会让窗口右缘
-    // 离屏幕右缘 36px。改用窗口当前实际宽度贴右缘；
+    // settings.panelW（默认 260），用常量算 x 会让窗口右缘
+    // 离屏幕右缘。改用窗口当前实际宽度贴右缘；
     // y 仍按 PANEL_H 垂直居中（不用 dock_position，避免它按
     // 常量打一条错的 x 日志）。
     let scale = window.scale_factor().unwrap_or(1.0);
@@ -280,8 +280,8 @@ fn collapse_slide(window: WebviewWindow) -> Result<(), String> {
 
 /* ---------- 窗口缩放：固定最小/最大，右边缘锁定 ---------- */
 
-const MIN_W: u32 = 280;
-const MAX_W: u32 = 600; // 详情面板打开时总宽可达 panelW(≤320)+8+240=568，560 会截断
+const MIN_W: u32 = 240; // 必须 ≤260，否则 260 宽的窗口会被截住
+const MAX_W: u32 = 600; // 详情面板打开时总宽可达 panelW(≤320)+8+240=568，默认 260+248=508
 const MIN_H: u32 = 260;
 const MAX_H: u32 = 900;
 
