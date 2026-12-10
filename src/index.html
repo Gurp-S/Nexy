@@ -47,13 +47,15 @@
 
   /* --- 动效：统一时长/曲线，Q 弹但不吵 --- */
   --ease-out: cubic-bezier(.22,1,.36,1);      /* 出场：快进慢停 */
-  --ease-spring: cubic-bezier(.34,1.56,.5,1); /* 轻微过冲，只用于小元素 */
-  --ease-jelly: cubic-bezier(.28,1.45,.42,1); /* 果冻弹簧：单次过冲，vivo 橘子七手感的近似 */
+  --ease-spring: cubic-bezier(.34,1.56,.64,1); /* iOS 弹簧近似：ζ≈0.7–0.85，单次柔和过冲 */
+  --ease-jelly: cubic-bezier(.34,1.56,.64,1); /* 面板展开弹簧，同上；收起不用过冲，见 .panel 收起态 */
+  --ease-in: cubic-bezier(.4,0,1,1);         /* 收起：快、无过冲 */
   --d-1: 120ms;   /* 颜色 */
   --d-2: 200ms;   /* 小位移 */
   --d-3: 300ms;   /* 展开 */
   --d-4: 420ms;   /* 面板进出 */
-  --d-5: 480ms; /* 面板果冻弹簧 */
+  --d-5: 450ms; /* 面板展开弹簧：约 0.5s 回应，单次过冲 */
+  --d-collapse: 250ms; /* 收起：250ms ease-in，无过冲，与 Rust collapse_slide 同步 */
 
   /* --- 固定几何：一切"不变形"的保证 --- */
   --h-row: 42px;       /* 单行标题 20 + 上下留白 */
@@ -278,8 +280,11 @@ body.show-grid .grid-guide{ opacity:1; }
   grid-template-rows: var(--h-head) var(--h-add) minmax(0, 1fr); /* 组行已并入标题行，列表多 28px */
   border-radius: var(--r-panel) 0 0 var(--r-panel);
   background: var(--c-surface);
-  backdrop-filter: blur(36px) saturate(1.8);
-  -webkit-backdrop-filter: blur(36px) saturate(1.8);
+  /* 毛玻璃默认：原生 Acrylic 在窗口级做真正的桌面模糊（见 tauri.conf.json
+     windowEffects），这里的 blur 只模糊页内内容（面板后方页内无内容，
+     所以 blur 不宜再放大，16px 足够）+ 饱和与着色做质感。 */
+  backdrop-filter: blur(16px) saturate(1.6);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
   /* 不用 border：0.5px 发丝线在非整数缩放下会糊掉或消失
      改用 spread 为 0.5px 的 ring，跟着圆角走，也不会影响盒模型 */
   /* 贴边：只留 0.5px 发丝 ring 做边缘区分，不留大面积投影（截图 1 的“浮着”感主因） */
@@ -291,13 +296,20 @@ body.show-grid .grid-guide{ opacity:1; }
   opacity:0;
   transform: translateX(calc(100% - var(--rail-w)));
   pointer-events:none;
-  transition: opacity var(--d-2) var(--ease-out),
-              transform var(--d-5) var(--ease-jelly),
+  /* 收起态（.open 移除后）用这组：250ms ease-in，无过冲。
+     展开时 .dock.open .panel 的 transition 接管，见下。 */
+  transition: opacity var(--d-collapse) var(--ease-in),
+              transform var(--d-collapse) var(--ease-in),
               height var(--d-3) var(--ease-out),
               background var(--d-3);
   will-change: transform, opacity, height;
 }
-.dock.open .panel{ opacity:1; transform:none; pointer-events:auto; }
+.dock.open .panel{ opacity:1; transform:none; pointer-events:auto;
+  /* 展开：450ms iOS 弹簧（ζ≈0.7–0.85，单次柔和过冲），只动外层容器 */
+  transition: opacity var(--d-2) var(--ease-out),
+              transform var(--d-5) var(--ease-jelly),
+              height var(--d-3) var(--ease-out),
+              background var(--d-3); }
 .dock.open .rail{
   opacity:0; pointer-events:none;
   transform: translateY(-50%) translateX(8px) scale(.9);
@@ -1218,6 +1230,8 @@ body.show-grid .grid-guide{ opacity:1; }
   color: var(--c-done); opacity:0; transition: opacity var(--d-2);
 }
 .set-saved.show{ opacity:1; }
+/* 构建标记：设置页底部小字，等宽字体，验证新构建是否在跑 */
+#buildMark{ font-family: var(--fnum); font-size: 10.5px; }
 .set-body{
   flex:1; min-height:0; overflow-y:auto;
   padding: 0 var(--pad) 12px;
@@ -1318,8 +1332,9 @@ body.no-manual-sort .grip{ opacity:0 !important; pointer-events:none; }
   display:flex; flex-direction:column;
   border-radius: var(--r-panel);
   background: var(--c-surface);
-  backdrop-filter: blur(36px) saturate(1.8);
-  -webkit-backdrop-filter: blur(36px) saturate(1.8);
+  /* 与主面板同款：Acrylic 打底 + 小幅页内 blur + 饱和 */
+  backdrop-filter: blur(16px) saturate(1.6);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
   box-shadow: 0 0 0.5px var(--c-bd); /* 贴边：只留发丝 ring，不留投影 */
   overflow:hidden;
   opacity:0; pointer-events:none;
@@ -1344,24 +1359,47 @@ body.no-manual-sort .grip{ opacity:0 !important; pointer-events:none; }
 }
 /* ============================================================
    面板材质 — html[data-material] 切换，作用于主面板与详情面板
-   solid：实心不透明底色，无 backdrop-filter；
-   glass：默认毛玻璃（blur 36px + saturate 1.8 + 半透明）；
-   liquid：液态玻璃近似 — 更强 blur + 高饱和 + 提亮 + 上缘内侧高光
-   + 顶部淡淡光泽渐变。纯 CSS 做不出真正的折射，这只是近似效果。
+   真正的桌面模糊在窗口级：tauri.conf.json 的 windowEffects acrylic
+   （DWM 实时模糊壁纸与身后窗口）。CSS backdrop-filter 永远模糊不了
+   桌面壁纸（Tauri 维护者原话），所以这里的 blur 只做页内质感，不再放大。
+   solid：实心不透明底色，无 backdrop-filter（把 Acrylic 盖住）；
+   glass：Acrylic 打底 + 半透明着色 / 饱和 / 内侧高光；
+   liquid：Acrylic 打底 + SVG 折射层（JS 用 vendored liquid-glass.js
+     挂 feDisplacementMap，内联 backdrop-filter；切离时 destroy 清掉，
+     回退到下面这组 CSS）+ 高光。折射只放在面板上，不放大 blur，
+     不给全屏元素加位移滤镜。
+   Windows 关闭透明度时 Acrylic 失效，面板靠这层半透明底色 + 发丝 ring
+   兜底，始终可读；系统要求降低透明度时直接走实心。
    ============================================================ */
 html[data-material="solid"] .panel,
 html[data-material="solid"] .detail-side{
   background: var(--c-surface-solid);
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
+html[data-material="glass"] .panel,
+html[data-material="glass"] .detail-side{
+  background: var(--c-surface);
+  box-shadow: 0 0 0.5px var(--c-bd),
+              inset 0 1px 0 var(--c-liquid-line);
+}
 html[data-material="liquid"] .panel,
 html[data-material="liquid"] .detail-side{
   background: linear-gradient(180deg, var(--c-liquid-hi), var(--c-liquid-lo));
-  backdrop-filter: blur(48px) saturate(2.4) brightness(1.14);
-  -webkit-backdrop-filter: blur(48px) saturate(2.4) brightness(1.14);
+  /* JS 未加载 / 不支持折射时的回退：与 glass 同级的小幅 blur，不放大 */
+  backdrop-filter: blur(16px) saturate(1.8) brightness(1.08);
+  -webkit-backdrop-filter: blur(16px) saturate(1.8) brightness(1.08);
   box-shadow: 0 0 0.5px var(--c-bd),
               inset 0 1px 0 var(--c-liquid-line),
               inset 0 -1px 0 rgba(255,255,255,.10);
+}
+@media (prefers-reduced-transparency: reduce){
+  html[data-material="glass"] .panel,
+  html[data-material="glass"] .detail-side,
+  html[data-material="liquid"] .panel,
+  html[data-material="liquid"] .detail-side{
+    background: var(--c-surface-solid);
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
 }
 
 /* 切换任务时内容 120ms 淡入 */
@@ -1543,7 +1581,7 @@ html[data-material="liquid"] .detail-side{
       </div>
       <div class="groups" id="groups"></div>
       <div class="head-actions">
-        <button class="icon-btn" id="settingsBtn" title="详细设置">
+        <button class="icon-btn" id="settingsBtn" title="详细设置" data-tauri-drag-region="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3.2"/>
             <path d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.7 1.7 0 00-1.87-.34 1.7 1.7 0 00-1 1.55V21a2 2 0 11-4 0v-.09a1.7 1.7 0 00-1-1.55 1.7 1.7 0 00-1.87.34l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.7 1.7 0 004.6 15a1.7 1.7 0 00-1.55-1H3a2 2 0 110-4h.09A1.7 1.7 0 004.6 9a1.7 1.7 0 00-.34-1.87l-.06-.06a2 2 0 112.83-2.83l.06.06A1.7 1.7 0 009 4.6a1.7 1.7 0 001-1.55V3a2 2 0 114 0v.09a1.7 1.7 0 001 1.55 1.7 1.7 0 001.87-.34l.06-.06a2 2 0 112.83 2.83l-.06.06A1.7 1.7 0 0019.4 9c.23.6.83 1 1.55 1H21a2 2 0 110 4h-.09a1.7 1.7 0 00-1.51 1z"/>
@@ -1612,7 +1650,7 @@ html[data-material="liquid"] .detail-side{
             </div>
           </div>
           <div class="set-row">
-            <div class="set-label"><span class="set-t">面板材质</span><span class="set-d">液态玻璃为纯 CSS 近似效果，无真实折射</span></div>
+            <div class="set-label"><span class="set-t">面板材质</span><span class="set-d">毛玻璃 / 液态玻璃走系统 Acrylic 实时模糊；液态玻璃另加边缘折射</span></div>
             <div class="seg2" data-seg="material">
               <button data-val="solid">实心</button><button data-val="glass">毛玻璃</button><button data-val="liquid">液态玻璃</button>
             </div>
@@ -1741,6 +1779,15 @@ html[data-material="liquid"] .detail-side{
           </div>
         </div></div>
 
+        <div class="set-group"><h2>版本</h2><div class="set-card">
+          <div class="set-row">
+            <div class="set-label"><span class="set-t">构建标记</span><span class="set-d" id="buildMark">Nexy 0.3.0 · 构建 2026-12-10 · —</span></div>
+          </div>
+          <div class="set-row">
+            <div class="set-label"><span class="set-t">验证方法</span><span class="set-d">看到这行标记 = 新构建在跑；旧构建没有这行字。标记里的短 SHA 是上一笔推送的提交，每次推送更新。</span></div>
+          </div>
+        </div></div>
+
       </div>
     </div>
 
@@ -1777,6 +1824,7 @@ window.addEventListener('unhandledrejection', e => {
 });
 </script>
 <script src="tauri-bridge.js"></script>
+<script src="liquid-glass.js"></script>
 <script src="store.js"></script>
 <script>
 /* ============================================================
@@ -1938,11 +1986,11 @@ function renderGroups(){
 
   let h = groups.map(g => {
     const n = tasks.filter(t => t.gid === g.id && !t.done).length;
-    return `<button class="gchip${g.id===activeGid?' on':''}" data-gid="${g.id}">
+    return `<button class="gchip${g.id===activeGid?' on':''}" data-gid="${g.id}" data-tauri-drag-region="false">
       <span>${esc(g.name)}</span><span class="n">${n}</span></button>`;
   }).join('');
 
-  h += `<button class="gchip add" id="gAdd" title="新建组">${I.plus}</button>`;
+  h += `<button class="gchip add" id="gAdd" title="新建组" data-tauri-drag-region="false">${I.plus}</button>`;
   el.innerHTML = h;
 }
 
@@ -2091,15 +2139,24 @@ async function setOpen(v){
     dock.classList.remove('enter');
     cancelAutoCollapse();
     /* 收起：先让详情淡出/隐藏再恢复窗口宽度（closeDetail 内部已按此顺序），
-       再调 Rust 的 collapse_slide：窗口在 480ms 内水平滑到收起位，
-       与 .panel 的果冻弹簧（480ms）同步。窗口尺寸不变、只移 X；
-       旧的 win.collapse() 是瞬间跳到收起位，会把 480ms 的滑出动画截断。 */
+       再调 Rust 的 collapse_slide：窗口在 250ms 内水平滑到收起位，
+       与 .panel 的收起曲线（250ms ease-in，无过冲）同步。窗口尺寸不变、只移 X；
+       旧的 win.collapse() 是瞬间跳到收起位，会把滑出动画截断。 */
     await closeDetail();
     if (openState) return; /* 等待期间又展开了，不再滑走 */
+    const collapseStartedAt = Date.now();
     if (window.LiteNote && window.LiteNote.IS_TAURI){
       window.LiteNote.win.slideCollapse().catch(err => {
         window.__err.push('setOpen failed: ' + err);
       });
+      /* 收起滑块 250ms 内鼠标又回到窗口上（窗口在静止光标下滑走时
+         mouseenter 会迟到，只靠 mouseleave 判断会在缩放/动画期间误判，
+         见报告 §3.4）：600ms 后复核一次。只认滑块开始之后才发生的
+         mouseenter（lastMouseEnterAt 时间戳），Esc 收起时鼠标一直停在
+         面板上也不会被误判为“回来了”而弹开。 */
+      setTimeout(() => {
+        if (!openState && lastMouseEnterAt > collapseStartedAt) setOpen(true);
+      }, 600);
     }
   }
 }
@@ -2111,6 +2168,7 @@ document.getElementById('rail').addEventListener('click', () => setOpen(true));
    Esc 与托盘菜单仍可收起（备用）。
    ============================================================ */
 let autoCollapseTimer = 0, autoCollapseRetries = 0, mouseOutside = false, pointerDown = false;
+let lastMouseEnterAt = 0; /* 最近一次 mouseenter 的时间戳，供收起复核判断“鼠标是否在滑块期间回来” */
 document.addEventListener('mousedown', () => { pointerDown = true; }, true);
 document.addEventListener('mouseup', () => { pointerDown = false; }, true);
 function cancelAutoCollapse(){ if (autoCollapseTimer){ clearTimeout(autoCollapseTimer); autoCollapseTimer = 0; } }
@@ -2142,7 +2200,7 @@ function armAutoCollapse(){
   mouseOutside = true; autoCollapseRetries = 0;
   if (openState) scheduleAutoCollapse(900);
 }
-function disarmAutoCollapse(){ mouseOutside = false; autoCollapseRetries = 0; cancelAutoCollapse(); }
+function disarmAutoCollapse(){ mouseOutside = false; autoCollapseRetries = 0; lastMouseEnterAt = Date.now(); cancelAutoCollapse(); }
 document.documentElement.addEventListener('mouseleave', armAutoCollapse);
 document.documentElement.addEventListener('mouseenter', disarmAutoCollapse);
 document.addEventListener('mouseout', e => { if (!e.relatedTarget) armAutoCollapse(); });
@@ -2389,6 +2447,7 @@ function startNewGroup(){
 
   const inp = document.createElement('input');
   inp.className = 'gchip-input';
+  inp.setAttribute('data-tauri-drag-region', 'false'); /* 在标题栏拖拽区内，输入框必须显式退出拖拽 */
   inp.placeholder = '组名';
   inp.maxLength = 12;
   addBtn.replaceWith(inp);
@@ -3125,6 +3184,20 @@ function cleanup(){
    Windows 通知/自动备份/全局唤出/MCP 服务本身/截止日期提醒）
    只保存偏好并 Toast 说明，不伪装功能已实现。
    ============================================================ */
+/* ============================================================
+   P0 构建标记 — 判断“新构建是否真的在跑”的唯一可靠依据。
+   旧构建没有这行字；设置页底部看到它 = 新代码在跑。
+   commit 在每次推送时更新为上一笔提交的短 SHA：标记值必须在推送
+   前写死，无法自指当前提交，所以永远落后一笔，见 UNDERSTANDING.md。
+   ============================================================ */
+const BUILD = { version:'0.3.0', date:'2026-12-10', commit:'5cb87be' };
+window.__BUILD = BUILD;
+console.log('[Nexy build]', BUILD.version, BUILD.date, BUILD.commit);
+function renderBuildMark(){
+  const el = document.getElementById('buildMark');
+  if (el) el.textContent = 'Nexy ' + BUILD.version + ' · 构建 ' + BUILD.date + ' · ' + BUILD.commit;
+}
+
 const SET_DEFAULTS = {
   theme:'day', grid:false, panelW:284, railW:28, anim:'full', material:'glass',
   view:'all', prioShow:true, subtasks:false, tags:false, manualSort:true, archiveDays:30,
@@ -3200,7 +3273,31 @@ function applySettings(){
   document.documentElement.style.setProperty('--rail-w', settings.railW + 'px');
   document.documentElement.dataset.material = settings.material || 'glass';
   document.documentElement.style.setProperty('--panel-w', settings.panelW + 'px');
+  applyMaterial();
+  renderBuildMark();
   syncSettingsUI();
+}
+
+/* P1 液态玻璃：材质三档的真实分工。
+   solid：不透明底色盖住原生 Acrylic（CSS 已处理），无折射。
+   glass：Acrylic 打底 + CSS 半透明着色/饱和/内侧高光。
+   liquid：Acrylic 打底 + deepika-builds SVG 折射层（内联 backdrop-filter，
+     小面板参数 scale -80 / mapBlur 12 / blur 3）+ 高光。
+   折射只挂主面板与详情面板；尺寸变化时模块内部 ResizeObserver 去抖
+   120ms 重建位移图。切离 liquid 时 destroy() 清掉内联 filter，
+   让 CSS 重新接管；切到 solid 时 CSS 的 backdrop-filter:none 生效。 */
+let _lgInstances = [];
+function applyMaterial(){
+  const m = settings.material || 'glass';
+  _lgInstances.forEach(g => { try { g.destroy(); } catch (_) {} });
+  _lgInstances = [];
+  if (m !== 'liquid') return;
+  if (typeof window.liquidGlass !== 'function') return; /* 文件缺失时静默回退到 CSS */
+  const opts = { scale:-80, chroma:6, border:0.07, mapBlur:12, blur:3, saturate:1.6, fallbackBlur:16 };
+  const panel = document.getElementById('panel');
+  const detail = document.getElementById('detailView');
+  if (panel) _lgInstances.push(window.liquidGlass(panel, opts));
+  if (detail) _lgInstances.push(window.liquidGlass(detail, opts));
 }
 function syncSettingsUI(){
   const view = document.getElementById('settingsView');

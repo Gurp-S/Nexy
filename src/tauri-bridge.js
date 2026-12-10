@@ -15,7 +15,7 @@
   const win = {
     expand: () => invoke('set_collapsed', { state: { collapsed: false } }),
     collapse: () => invoke('set_collapsed', { state: { collapsed: true } }),
-    slideCollapse: () => invoke('collapse_slide', {}), /* 收起滑出动画：窗口 480ms 滑到收起位，与面板弹簧同步 */
+    slideCollapse: () => invoke('collapse_slide', {}), /* 收起滑出动画：窗口 250ms 滑到收起位，与面板收起曲线同步 */
   };
 
   /* ---------- 文件系统 ---------- */

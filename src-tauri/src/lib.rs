@@ -232,8 +232,14 @@ fn apply_expanded(window: &WebviewWindow) {
 }
 
 
-/* 收起滑出动画：窗口在 480ms 内从当前位置水平滑到收起位，
-   与前端 .panel 的果冻弹簧（480ms）同步。窗口尺寸不变、只移 X。 */
+/* 收起滑出动画：窗口在 250ms 内从当前位置水平滑到收起位，
+   与前端 .panel 的收起曲线（250ms ease-in，无过冲）同步。
+   窗口尺寸不变、只移 X。TaskX 配方复核（报告 §3.4）：
+   每帧一次原子 SetWindowPos（move_to 内单次调用，位移+尺寸一起，
+   本命令只移位所以是 SWP_NOSIZE 的单次调用）；SLIDE_GEN 代际计数器
+   取消旧补间；结束后 apply_collapsed 重申最终 bounds；展开/再收起
+   会递增 SLIDE_GEN，旧滑块立即退出。缩放期间的光标判断不在 Rust 做
+   轮询，前端在滑块结束后 600ms 用 mouseenter 时间戳复核一次。 */
 #[tauri::command]
 fn collapse_slide(window: WebviewWindow) -> Result<(), String> {
     let gen = SLIDE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
@@ -244,14 +250,14 @@ fn collapse_slide(window: WebviewWindow) -> Result<(), String> {
     }
     let w = window.clone();
     std::thread::spawn(move || {
-        let dur_ms: u128 = 480;
+        let dur_ms: u128 = 250;
         let t0 = std::time::Instant::now();
         loop {
             if SLIDE_GEN.load(Ordering::SeqCst) != gen {
                 return;
             }
             let p = (t0.elapsed().as_millis() as f64 / dur_ms as f64).min(1.0);
-            let e = 1.0 - (1.0 - p).powi(3); // easeOutCubic：与前端弹簧的收尾同步
+            let e = p.powi(3); // easeInCubic：与 CSS 收起曲线 cubic-bezier(.4,0,1,1) 对齐的 ease-in，无过冲
             let x = start.x + ((target.x - start.x) as f64 * e).round() as i32;
             let y = start.y + ((target.y - start.y) as f64 * e).round() as i32;
             move_to(&w, x, y);

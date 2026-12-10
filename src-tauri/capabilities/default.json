@@ -15,6 +15,7 @@
     "core:window:allow-is-visible",
     "core:window:allow-set-always-on-top",
     "core:window:allow-start-dragging",
+    "core:window:allow-set-effects",
     "core:window:allow-start-resize-dragging",
     "core:event:default",
     "dialog:default",
