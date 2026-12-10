@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -151,7 +151,12 @@ fn dock_position(window: &WebviewWindow, collapsed: bool) -> PhysicalPosition<i3
     } else {
         mx + mw - pw
     };
-    let y = my + (mh - ph) / 2;
+    // 首次定位垂直居中；之后保留用户拖过的纵向位置（标题栏拖动）
+    let y = if POSITIONED.load(Ordering::SeqCst) {
+        window.outer_position().map(|p| p.y).unwrap_or(my + (mh - ph) / 2)
+    } else {
+        my + (mh - ph) / 2
+    };
 
     log_line(&format!(
         "[geom] scale={} monitor=({},{}) {}x{} panel={}x{} collapsed={} -> ({},{})",
@@ -197,6 +202,7 @@ fn apply_collapsed(window: &WebviewWindow) {
        与前端 setOpen 形成"设尺寸→事件→再设尺寸"的振荡循环（实测死循环）。 */
     let pos = dock_position(window, true);
     move_to(window, pos.x, pos.y);
+    POSITIONED.store(true, Ordering::SeqCst);
 }
 
 fn apply_expanded(window: &WebviewWindow) {
@@ -213,10 +219,52 @@ fn apply_expanded(window: &WebviewWindow) {
         .unwrap_or((PANEL_W as f64 * scale).round() as i32);
     let ph = (PANEL_H as f64 * scale).round() as i32;
     let x = mx + mw - pw;
-    let y = my + (mh - ph) / 2;
+    // 首次定位后保留用户拖过的纵向位置（标题栏拖动），不再每次居中
+    let y = if POSITIONED.load(Ordering::SeqCst) {
+        window.outer_position().map(|p| p.y).unwrap_or(my + (mh - ph) / 2)
+    } else {
+        my + (mh - ph) / 2
+    };
     log_line(&format!("[geom] expand cur_w={} -> ({},{})", pw, x, y));
     move_to(window, x, y);
+    POSITIONED.store(true, Ordering::SeqCst);
     // 不抢焦点：贴边工具展开不应打断用户正在打字的窗口
+}
+
+
+/* 收起滑出动画：窗口在 480ms 内从当前位置水平滑到收起位，
+   与前端 .panel 的果冻弹簧（480ms）同步。窗口尺寸不变、只移 X。 */
+#[tauri::command]
+fn collapse_slide(window: WebviewWindow) -> Result<(), String> {
+    let gen = SLIDE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let start = window.outer_position().map_err(|e| e.to_string())?;
+    let target = dock_position(&window, true);
+    if start.x == target.x && start.y == target.y {
+        return Ok(());
+    }
+    let w = window.clone();
+    std::thread::spawn(move || {
+        let dur_ms: u128 = 480;
+        let t0 = std::time::Instant::now();
+        loop {
+            if SLIDE_GEN.load(Ordering::SeqCst) != gen {
+                return;
+            }
+            let p = (t0.elapsed().as_millis() as f64 / dur_ms as f64).min(1.0);
+            let e = 1.0 - (1.0 - p).powi(3); // easeOutCubic：与前端弹簧的收尾同步
+            let x = start.x + ((target.x - start.x) as f64 * e).round() as i32;
+            let y = start.y + ((target.y - start.y) as f64 * e).round() as i32;
+            move_to(&w, x, y);
+            if p >= 1.0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+        if SLIDE_GEN.load(Ordering::SeqCst) == gen {
+            apply_collapsed(&w);
+        }
+    });
+    Ok(())
 }
 
 /* 展开 / 收起统一走 set_collapsed 命令；expand / collapse 已删除（前端从未调用）。 */
@@ -227,7 +275,7 @@ fn apply_expanded(window: &WebviewWindow) {
 /* ---------- 窗口缩放：固定最小/最大，右边缘锁定 ---------- */
 
 const MIN_W: u32 = 280;
-const MAX_W: u32 = 600; // 详情面板打开时总宽可达 panelW(≤320)+12+240=572，560 会截断
+const MAX_W: u32 = 600; // 详情面板打开时总宽可达 panelW(≤320)+8+240=568，560 会截断
 const MIN_H: u32 = 260;
 const MAX_H: u32 = 900;
 
@@ -291,6 +339,8 @@ struct WindowState {
 
 #[tauri::command]
 fn set_collapsed(window: WebviewWindow, state: WindowState) -> Result<(), String> {
+    // 展开或瞬间收起时取消正在跑的收起滑块
+    SLIDE_GEN.fetch_add(1, Ordering::SeqCst);
     if state.collapsed {
         apply_collapsed(&window);
     } else {
@@ -345,6 +395,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 static DOCK_READY: AtomicBool = AtomicBool::new(false);
+static POSITIONED: AtomicBool = AtomicBool::new(false); /* 首次定位后保留用户拖过的纵向位置 */
+static SLIDE_GEN: AtomicU64 = AtomicU64::new(0); /* 收起滑块的代际：展开/再收起会递增，旧滑块立即退出 */
 
 /// 单一初始化路径：置顶 + 去标题栏（WS_POPUP）+ 贴边 + 建托盘。
 /// app.run 循环“首次拿到窗口”时和前端 init_dock 都走这里，
@@ -416,6 +468,7 @@ pub fn run() {
             reveal_in_folder,
             open_parent_folder,
             set_collapsed,
+            collapse_slide,
             toggle_visible,
             resize_panel,
             get_panel_size,
