@@ -102,6 +102,7 @@ html[data-theme="day"]{
   --c-sb-h: rgba(0,0,0,.3);
   --c-pending-fill: rgba(184,92,92,.10);
   --c-ongoing-fill: rgba(91,127,166,.10);
+  --c-ongoing-glow: rgba(91,127,166,.30); /* 进行中静态泛光：低不透明度，不闪烁 */
   --c-done-fill:    rgba(111,143,114,.10);
 }
 
@@ -141,6 +142,7 @@ html[data-theme="night"]{
   --c-sb-h: rgba(255,255,255,.34);
   --c-pending-fill: rgba(201,131,131,.13);
   --c-ongoing-fill: rgba(138,169,201,.13);
+  --c-ongoing-glow: rgba(138,169,201,.38);
   --c-done-fill:    rgba(149,179,152,.13);
 }
 
@@ -745,6 +747,7 @@ body.show-grid .grid-guide{ opacity:1; }
 .st-dot .ring{
   /* 合并圆圈：外环 = 状态，内芯实心填充 = 优先级（高红/中蓝/低灰/无为空心） */
   width:16px; height:16px; border-radius:50%;
+  position:relative; /* 半弧 ::before 的定位参照 */
   display:grid; place-items:center;
   background: var(--c-prio-fill, transparent);
   box-shadow: inset 0 0 0 1.5px var(--c-ring, var(--c-ink-3));
@@ -765,8 +768,22 @@ body.show-grid .grid-guide{ opacity:1; }
 .st-dot.no-prio .ring{ --c-prio-fill: transparent; }
 /* 未开始：灰色外环（默认态不加色，避免整屏红） */
 .st-dot.pending .ring{ --c-ring: var(--c-ink-3); }
-/* 进行中：最常规的蓝色环，不加动画/脉冲/旋转/渐变（用户待定方案后再调） */
-.st-dot.ongoing .ring{ --c-ring: var(--c-ongoing); }
+/* 进行中：半弧进度环（50%）— 灰色底环 + 顶部起的半圈雾蓝弧，配一圈静态泛光；
+   与未开始（0%，空心灰环）和已完成（100%，满绿环 + 对勾）排成 progression。
+   泛光是静态的 box-shadow，不闪烁、不呼吸、不脉冲、不旋转，与软件安静的气质一致。
+   半弧与泛光只属于进行中；圆心仍是优先级颜色。 */
+.st-dot.ongoing .ring{
+  /* 底环仍是灰色（与未开始同款），蓝色只来自半弧 */
+  box-shadow: inset 0 0 0 1.5px var(--c-ink-3), 0 0 6px var(--c-ongoing-glow);
+}
+.st-dot.ongoing .ring::before{
+  content:"";
+  position:absolute; inset:0; border-radius:50%;
+  background: conic-gradient(from -90deg, var(--c-ongoing) 0deg 180deg, transparent 180deg 360deg);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 81%, #000 82%);
+  mask: radial-gradient(circle closest-side, transparent 81%, #000 82%);
+  pointer-events:none;
+}
 /* 已完成：以绿色对勾为主，优先级填充隐藏 */
 .st-dot.done .ring{
   background: var(--c-done);
