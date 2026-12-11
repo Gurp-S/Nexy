@@ -94,12 +94,12 @@ html[data-theme="day"]{
   --c-bd: rgba(0,0,0,.07);
   --c-sh: 0 0 0 .5px rgba(0,0,0,.04), 0 1px 2px rgba(0,0,0,.04),
           0 12px 28px -10px rgba(0,0,0,.13), 0 40px 72px -28px rgba(0,0,0,.16);
-  --c-rail: #e4e4e8; /* 实心浅灰：窄条是唯一入口，必须一眼看见 */
+  --c-rail: #dbdbdf; /* 0.4.4：比原来略深，亮壁纸上也看得见；窄条是唯一入口，必须一眼看见 */
   --c-surface-solid: #ffffff;
   --c-liquid-hi: rgba(255,255,255,.50);
   --c-liquid-lo: rgba(255,255,255,.22);
   --c-liquid-line: rgba(255,255,255,.70);
-  --c-rail-h: #d6d6db;
+  --c-rail-h: #c6c6cc;
 
   /* 三态语义色：低饱和，落在中性灰底上不抢标题 */
   --c-pending: #b85c5c;    /* 未开始 · 陶土红 */
@@ -134,12 +134,12 @@ html[data-theme="night"]{
   --c-bd: rgba(255,255,255,.085);
   --c-sh: 0 0 0 .5px rgba(0,0,0,.6), 0 12px 28px -10px rgba(0,0,0,.7),
           0 40px 72px -28px rgba(0,0,0,.85);
-  --c-rail: #2b2b2f;
+  --c-rail: #3a3a40; /* 0.4.4：提亮，暗壁纸上也看得见 */
   --c-surface-solid: #1d1d20;
   --c-liquid-hi: rgba(255,255,255,.16);
   --c-liquid-lo: rgba(255,255,255,.05);
   --c-liquid-line: rgba(255,255,255,.30);
-  --c-rail-h: #36363b;
+  --c-rail-h: #48484f;
 
   /* 夜间：同色相提亮，降饱和，避免发光感 */
   --c-pending: #c98383;
@@ -265,8 +265,8 @@ body.show-grid .grid-guide{ opacity:1; }
   width: var(--rail-bar-w);
   border-radius: 0 2px 2px 0;
   background: var(--c-rail); /* 实心不透明，不靠 backdrop-filter 显形 */
-  /* 高光：左缘一道亮线，条子才有“实心 + 质感” */
-  box-shadow: inset .5px 0 0 rgba(255,255,255,.55), 0 0 0 .5px var(--c-line-2);
+  /* 高光：左缘一道亮线，条子才有“实心 + 质感”（0.4.4：亮线加粗提亮，杂乱壁纸上也能一眼看见） */
+  box-shadow: inset 1px 0 0 rgba(255,255,255,.7), 0 0 0 .5px var(--c-line-2);
   transition: background var(--d-1);
 }
 .rail:hover::before{ background: var(--c-rail-h); }
@@ -1335,6 +1335,11 @@ body.show-grid .grid-guide{ opacity:1; }
 .set-d{ font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--c-ink-3); }
 .set-row.disabled{ opacity:.45; }
 .set-row.disabled .sw, .set-row.disabled .seg2{ pointer-events:none; }
+/* 0.4.4：260px 窄面板下分段控件（3–4 个按钮）太宽，会把说明文字挤成
+   只有几十 px 的细条（默认视图行已在真机上截断）；带分段控件的行改上
+   下分行：标题 + 说明占满整行，控件另起一行左对齐。 */
+.set-row--stack{ flex-direction:column; align-items:stretch; gap:6px; }
+.set-row--stack .seg2{ align-self:flex-start; }
 .sw{
   width:34px; height:20px; flex:0 0 34px;
   border-radius:999px; background: var(--c-line-2);
@@ -1450,10 +1455,29 @@ body.no-manual-sort .grip{ opacity:0 !important; pointer-events:none; }
      不给全屏元素加位移滤镜。
    Windows 关闭透明度时 Acrylic 失效，面板靠这层半透明底色 + 发丝 ring
    兜底，始终可读；系统要求降低透明度时直接走实心。
+   0.4.4 起默认 solid：实测 Acrylic 在该机上未生效，半透明会让壁纸透
+   进来冲淡文字；实心是唯一在任何机器上都可读的默认。材质选项保留，
+   用户仍可在设置里切回玻璃 / 液态。已存 glass/liquid 由 JS 一次性迁
+   移为 solid（见 mergeSettings）。
    ============================================================ */
 html[data-material="solid"] .panel,
 html[data-material="solid"] .detail-side{
   background: var(--c-surface-solid);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+/* 0.4.4：solid 下 --c-surface 直接取实心底色，于是所有用 --c-surface 的
+   面（设置页、全部弹出层、分段选中态、开关钮、添加栏聚焦底）都不透明；
+   再把各弹出层的 backdrop-filter 一并关掉，桌面壁纸彻底透不进来。
+   （toast 例外：深色小 pill，浮在已不透明的面板上，白字深底，本身可读。） */
+html[data-material="solid"]{ --c-surface: var(--c-surface-solid); }
+html[data-material="solid"] .settings-view,
+html[data-material="solid"] .gmenu,
+html[data-material="solid"] .st-pop,
+html[data-material="solid"] .confirm-pop,
+html[data-material="solid"] .cal-pop,
+html[data-material="solid"] .ctx,
+html[data-material="solid"] .view-menu,
+html[data-material="solid"] .cand-pop{
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 html[data-material="glass"] .panel,
@@ -1685,7 +1709,7 @@ html[data-material="liquid"] .detail-side{
       <div class="set-body" id="setBody">
 
         <div class="set-group"><h2>外观</h2><div class="set-card">
-          <div class="set-row">
+          <div class="set-row set-row--stack">
             <div class="set-label"><span class="set-t">主题</span><span class="set-d">跟随系统时自动切换日夜</span></div>
             <div class="seg2" data-seg="theme">
               <button data-val="system">跟随系统</button><button data-val="day">日间</button><button data-val="night">夜间</button>
@@ -1700,12 +1724,14 @@ html[data-material="liquid"] .detail-side{
             <input type="range" class="slider" data-range="panelW" min="260" max="320" step="2" value="260">
           </div>
           <!-- 窄条宽度滑杆已删（0.4.0）：收起条固定为 4px 可见条 + 20px 命中区，旧存值忽略 -->
+          <div class="set-row set-row--stack">
+            <div class="set-label"><span class="set-t">动画强度</span><span class="set-d">减弱 = 时长减半、去过冲；关闭 = 全部 1ms</span></div>
             <div class="seg2" data-seg="anim">
               <button data-val="full">流畅</button><button data-val="reduced">减弱</button><button data-val="off">关闭</button>
             </div>
           </div>
-          <div class="set-row">
-            <div class="set-label"><span class="set-t">面板材质</span><span class="set-d">毛玻璃 / 液态玻璃走系统 Acrylic 实时模糊；液态玻璃另加边缘折射</span></div>
+          <div class="set-row set-row--stack">
+            <div class="set-label"><span class="set-t">面板材质</span><span class="set-d">实心完全不透光；毛玻璃 / 液态玻璃走系统 Acrylic 实时模糊，液态玻璃另加边缘折射</span></div>
             <div class="seg2" data-seg="material">
               <button data-val="solid">实心</button><button data-val="glass">毛玻璃</button><button data-val="liquid">液态玻璃</button>
             </div>
@@ -1713,7 +1739,7 @@ html[data-material="liquid"] .detail-side{
         </div></div>
 
         <div class="set-group"><h2>待办</h2><div class="set-card">
-          <div class="set-row">
+          <div class="set-row set-row--stack">
             <div class="set-label"><span class="set-t">默认视图</span><span class="set-d">打开面板时列表的筛选 · 智能按评分排序（见下方“智能列表”）</span></div>
             <div class="seg2" data-seg="view">
               <button data-val="smart">智能</button><button data-val="all">全部</button><button data-val="today">今天</button><button data-val="overdue">逾期</button>
@@ -1735,7 +1761,7 @@ html[data-material="liquid"] .detail-side{
             <div class="set-label"><span class="set-t">手动排序</span><span class="set-d">关后拖拽 grip 失效，列表按优先级与截止日期排序</span></div>
             <button class="sw" data-set="manualSort" role="switch" aria-checked="true"><span class="knob"></span></button>
           </div>
-          <div class="set-row">
+          <div class="set-row set-row--stack">
             <div class="set-label"><span class="set-t">已归档保留</span><span class="set-d">超期自动清理已归档（按完成时间算）</span></div>
             <div class="seg2" data-seg="archiveDays">
               <button data-val="7">7 天</button><button data-val="30">30 天</button><button data-val="90">90 天</button>
@@ -1757,7 +1783,7 @@ html[data-material="liquid"] .detail-side{
             <button class="mini-btn" data-act="reset-smart-score">恢复默认</button>
           </div>
           <div class="set-row">
-            <div class="set-label"><span class="set-t">晚间加成说明</span><span class="set-d">晚间窗口（20:00–21:00）上限 20 是按“越晚加的越多”推断的（中午 10、下午 15），不是定死的数；如需改，在设置存储里改 smartScore 权重 JSON，或等完整权重编辑 UI 上线。</span></div>
+            <div class="set-label"><span class="set-t">晚间加成说明</span><span class="set-d">晚间窗口（20:00–21:00）上限 20 已确认（中午 10、下午 15、晚间 20）；如需改，在设置存储里改 smartScore 权重 JSON，或等完整权重编辑 UI 上线。</span></div>
           </div>
         </div></div>
 
@@ -1766,7 +1792,7 @@ html[data-material="liquid"] .detail-side{
             <div class="set-label"><span class="set-t">截止日期提醒</span><span class="set-d">到点提醒有截止日期的任务</span><span class="set-d">已保存，功能随后上线</span></div>
             <button class="sw" data-set="remind" role="switch" aria-checked="false"><span class="knob"></span></button>
           </div>
-          <div class="set-row" id="remindLeadRow">
+          <div class="set-row set-row--stack" id="remindLeadRow">
             <div class="set-label"><span class="set-t">提前多久</span><span class="set-d">只在提醒开启时可用</span><span class="set-d">已保存，功能随后上线</span></div>
             <div class="seg2" data-seg="remindLead">
               <button data-val="10">10 分钟</button><button data-val="15">15 分钟</button><button data-val="30">30 分钟</button><button data-val="60">60 分钟</button>
@@ -1829,7 +1855,7 @@ html[data-material="liquid"] .detail-side{
             <div class="set-label"><span class="set-t">MCP 服务</span><span class="set-d">本程序以 mcp 子命令、stdio 提供服务</span><span class="set-d">已保存，MCP 服务本身随 MCP 落地上线</span></div>
             <button class="sw" data-set="mcp" role="switch" aria-checked="false"><span class="knob"></span></button>
           </div>
-          <div class="set-row" id="mcpTierRow">
+          <div class="set-row set-row--stack" id="mcpTierRow">
             <div class="set-label"><span class="set-t">权限档</span><span class="set-d">不在档内的工具不注册</span></div>
             <div class="seg2" data-seg="mcpTier">
               <button data-val="read">只读</button><button data-val="standard">标准</button><button data-val="full">完整</button>
@@ -3786,7 +3812,7 @@ function cleanup(){
    commit 在每次推送时更新为上一笔提交的短 SHA：标记值必须在推送
    前写死，无法自指当前提交，所以永远落后一笔，见 UNDERSTANDING.md。
    ============================================================ */
-const BUILD = { version:'0.4.3', date:'2026-12-11', commit:'afffb9d' };
+const BUILD = { version:'0.4.4', date:'2026-12-11', commit:'b8e0b90' };
 window.__BUILD = BUILD;
 console.log('[Nexy build]', BUILD.version, BUILD.date, BUILD.commit);
 function renderBuildMark(){
@@ -3795,7 +3821,7 @@ function renderBuildMark(){
 }
 
 const SET_DEFAULTS = {
-  theme:'day', grid:false, panelW:260, anim:'full', material:'glass',
+  theme:'day', grid:false, panelW:260, anim:'full', material:'solid',
   view:'smart', prioShow:true, subtasks:true, tags:false, manualSort:true, archiveDays:30,
   recentViewed:[],
   /* 0.4.1 智能评分配置：默认值见 SMART_SCORE_DEFAULTS；threshold / maxShown
@@ -3812,6 +3838,16 @@ function mergeSettings(saved){
   m.hotkeys = Object.assign({}, SET_DEFAULTS.hotkeys, (saved && saved.hotkeys) || {});
   /* railW 已废弃（0.4.0 收起条固定 4px + 20px 命中区）：旧存值忽略，不再读 */
   delete m.railW;
+  /* 0.4.4 材质迁移（一次性）：默认改实心。旧存值是 glass/liquid 时改 solid——
+     只改默认值不够，老用户存里还是毛玻璃，拉下新版也不会变实心。
+     原因：透明窗口下 CSS backdrop-filter 无法模糊桌面壁纸，Acrylic 在
+     该机上未生效，半透明会让壁纸透进来冲淡文字。_materialMigrated044
+     标记做过之后不再动，用户仍可在设置里随时切回玻璃/液态。 */
+  if (!m._materialMigrated044){
+    if (m.material === 'glass' || m.material === 'liquid') m.material = 'solid';
+    m._materialMigrated044 = true;
+  }
+  if (m.material !== 'solid' && m.material !== 'glass' && m.material !== 'liquid') m.material = 'solid';
   if (!Array.isArray(m.recentViewed)) m.recentViewed = [];
   m.recentViewed = m.recentViewed.filter(id => typeof id === 'string').slice(0, 5);
   /* 0.4.1 智能评分配置深合并：旧存值缺字段时补默认；非法值回退默认。
@@ -3876,6 +3912,8 @@ async function loadStoredSettings(){
   } catch (e) { console.warn('loadSettings failed', e); }
   if (stored && typeof stored === 'object'){
     settings = mergeSettings(stored);
+    /* 0.4.4：材质迁移（或首次打标记）需回写进库，否则下次启动还会再迁一次 */
+    if (!stored._materialMigrated044) saveSettings();
     if (!stored.theme){
       try { const t = localStorage.getItem('litenote-theme'); if (t === 'day' || t === 'night') settings.theme = t; } catch (_) {}
     }
@@ -3927,7 +3965,7 @@ function applySettings(){
   document.body.classList.toggle('anim-reduced', settings.anim === 'reduced');
   document.body.classList.toggle('anim-off', settings.anim === 'off');
   document.body.classList.toggle('no-manual-sort', !settings.manualSort);
-  document.documentElement.dataset.material = settings.material || 'glass'; /* --rail-w 固定 20px（CSS 默认值），不再跟设置走 */
+  document.documentElement.dataset.material = settings.material || 'solid'; /* --rail-w 固定 20px（CSS 默认值），不再跟设置走 */
   document.documentElement.style.setProperty('--panel-w', settings.panelW + 'px');
   applyMaterial();
   renderBuildMark();
@@ -3944,7 +3982,7 @@ function applySettings(){
    让 CSS 重新接管；切到 solid 时 CSS 的 backdrop-filter:none 生效。 */
 let _lgInstances = [];
 function applyMaterial(){
-  const m = settings.material || 'glass';
+  const m = settings.material || 'solid';
   _lgInstances.forEach(g => { try { g.destroy(); } catch (_) {} });
   _lgInstances = [];
   if (m !== 'liquid') return;
