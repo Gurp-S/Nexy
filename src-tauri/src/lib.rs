@@ -231,6 +231,71 @@ fn apply_expanded(window: &WebviewWindow) {
 }
 
 
+/// cubic-bezier(.4,0,1,1) 求值：与前端 .panel 收起曲线完全一致。
+/// 旧代码用 p^3（easeInCubic），实测与 CSS 曲线差很多：
+/// 进度 50% 时 CSS 已到 0.325，p^3 只有 0.125（240px 行程差 48px），
+/// 面板内容相对窗口边缘中途滞后、收尾才赶上，看着像脱节/橡皮筋。
+/// 牛顿迭代解 x(t)=p 再算 y(t)，10 次内收敛到 1e-7（node 复核过数值表）。
+fn bezier_ease_in(p: f64) -> f64 {
+    // 控制点 P1=(0.4,0)，P2=(1,1)
+    let (x1, y1, x2, y2) = (0.4f64, 0.0f64, 1.0f64, 1.0f64);
+    let mut t = p;
+    for _ in 0..10 {
+        let mt = 1.0 - t;
+        let x = 3.0 * mt * mt * t * x1 + 3.0 * mt * t * t * x2 + t * t * t;
+        // dx/dt = 3(1-t)^2 x1 + 6(1-t)t (x2-x1) + 3t^2 (1-x2)
+        let dx = 3.0 * mt * mt * x1 + 6.0 * mt * t * (x2 - x1) + 3.0 * t * t * (1.0 - x2);
+        let err = x - p;
+        if err.abs() < 1e-7 {
+            break;
+        }
+        if dx.abs() < 1e-7 {
+            break;
+        }
+        t = (t - err / dx).clamp(0.0, 1.0);
+    }
+    let mt = 1.0 - t;
+    3.0 * mt * mt * t * y1 + 3.0 * mt * t * t * y2 + t * t * t
+}
+
+/// 原子改尺寸+移位：一次 SetWindowPos 同时改尺寸与位置（TaskX 配方）。
+/// resize_panel 用它替代 set_size + move_to 两步，避免右缘错位闪烁。
+/// 非 Windows 回退到 Tauri set_size + set_position。
+fn move_resize_to(window: &WebviewWindow, x: i32, y: i32, w: u32, h: u32) {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER,
+        };
+        if let Ok(hwnd) = window.hwnd() {
+            let h_w = hwnd.0 as *mut core::ffi::c_void;
+            let ok = SetWindowPos(
+                h_w,
+                std::ptr::null_mut(),
+                x,
+                y,
+                w as i32,
+                h as i32,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            );
+            log_line(&format!(
+                "[move_resize] -> ({},{}) {}x{} ok={} err={}",
+                x,
+                y,
+                w,
+                h,
+                ok,
+                std::io::Error::last_os_error()
+            ));
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = window.set_size(tauri::PhysicalSize::new(w, h));
+        let _ = window.set_position(tauri::Position::Physical(PhysicalPosition::new(x, y)));
+    }
+}
+
 /* 收起滑出动画：窗口在 250ms 内从当前位置水平滑到收起位，
    与前端 .panel 的收起曲线（250ms ease-in，无过冲）同步。
    窗口尺寸不变、只移 X。TaskX 配方复核（报告 §3.4）：
@@ -256,7 +321,7 @@ fn collapse_slide(window: WebviewWindow) -> Result<(), String> {
                 return;
             }
             let p = (t0.elapsed().as_millis() as f64 / dur_ms as f64).min(1.0);
-            let e = p.powi(3); // easeInCubic：与 CSS 收起曲线 cubic-bezier(.4,0,1,1) 对齐的 ease-in，无过冲
+            let e = bezier_ease_in(p); // 与 CSS 收起曲线 cubic-bezier(.4,0,1,1) 完全一致，无过冲
             let x = start.x + ((target.x - start.x) as f64 * e).round() as i32;
             let y = start.y + ((target.y - start.y) as f64 * e).round() as i32;
             move_to(&w, x, y);
@@ -298,16 +363,15 @@ fn resize_panel(window: WebviewWindow, width: u32, height: u32) -> Result<(), St
     // 右边缘对齐：x = 屏幕右边界 - 窗口宽
     let x = mx + mw - pw;
 
-    let size = tauri::PhysicalSize::new(
-        (w as f64 * scale).round() as u32,
-        (h as f64 * scale).round() as u32,
-    );
-    window.set_size(size).map_err(|e| e.to_string())?;
+    let pw2 = (w as f64 * scale).round() as u32;
+    let ph2 = (h as f64 * scale).round() as u32;
 
-    // 只改 X，保留当前 Y（用户可能拖过纵向位置）
-    if let Ok(pos) = window.outer_position() {
-        move_to(&window, x, pos.y);
-    }
+    // 只改 X，保留当前 Y（用户可能拖过纵向位置）。
+    // 尺寸+位置一次 SetWindowPos（原子）：旧代码是 Tauri set_size（异步排队）
+    // + 直接 move_to（同步），两步之间窗口先以新宽停在旧 x（右缘出屏）
+    // 或先移到新 x 仍是旧宽（右缘留缝），拖拽缩放与详情加宽/恢复时每帧都闪。
+    let y = window.outer_position().map(|p| p.y).unwrap_or(0);
+    move_resize_to(window, x, y, pw2, ph2);
     Ok(())
 }
 

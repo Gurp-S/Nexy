@@ -54,7 +54,7 @@
      新曲线实测最大 y=1.0064，过冲约 1.5px，右缘基本贴住屏幕边缘，
      仍保留一次柔和过冲的手感。--ease-spring 已删（无任何引用）。 */
   --ease-jelly: cubic-bezier(.34,1.15,.64,1); /* 面板展开弹簧；收起不用过冲，见 .panel 收起态 */
-  --ease-morph: cubic-bezier(.34,1.18,.64,1); /* FAB 变形：过冲收得很小 */
+  --ease-morph: cubic-bezier(.34,1,.64,1);   /* FAB 变形：与面板弹簧同形、无过冲（弹簧只给面板容器） */
   --ease-in: cubic-bezier(.4,0,1,1);         /* 收起：快、无过冲 */
   --d-1: 120ms;   /* 颜色 */
   --d-2: 200ms;   /* 小位移 */
@@ -1121,7 +1121,7 @@ body.show-grid .grid-guide{ opacity:1; }
    面板打开时行逐条淡入上移；用 CSS 变量 --i 控制延迟，
    最多延后 6 行，再多的行不再错开，避免长列表拖慢
    ============================================================ */
-.head, .composer{ opacity:0; transform: translateX(6px); }
+.head, .composer{ opacity:0; }
 /* 收起态窄条必须可见：它之前被上面这组错开入场规则连带设成 opacity:0，
    且没有任何规则把它恢复成 1，导致收起时屏幕右缘什么都看不到。 */
 .dock:not(.open) .rail{ opacity:1; transform: translateY(-50%); }
@@ -1947,6 +1947,7 @@ let currentView = { type:'smart' };
 let recentViewed = [];   /* 最近打开过详情的任务 id，最多 5 条，存 settings.recentViewed */
 let expandedSubs = new Set(); /* 行内展开的子任务清单（任务 id） */
 let lastTypingAt = 0;    /* 最近一次打字时间戳：3 秒内才挡自动收起，焦点本身不挡 */
+let lastSendAt = 0;      /* 最近一次发送（回车/点添加）时间戳：700ms 内挡自动收起，别把 600ms 发送高亮截断 */
 
 /* 给种子数据分配组，让筛选效果一眼可见 */
 tasks.forEach((t, i) => { t.gid = ['g0','g1','g0','g2','g1','g0'][i] || 'g0'; });
@@ -2509,6 +2510,16 @@ function autoCollapseBlocked(){
   /* 焦点本身不再挡收起（鼠标离开时输入框已失焦，见 armAutoCollapse）；
      只有 3 秒内刚打过字才挡：刚输完就收起会打断连续输入 */
   if (Date.now() - lastTypingAt < 3000) return true;
+  /* 发送高亮 600ms 内不收起：键盘添加时鼠标可能已在窗外（lastTypingAt 已超 3 秒），
+     没这道 guard，500ms 收起会把高亮截断、用户看不到发送反馈 */
+  if (Date.now() - lastSendAt < 700) return true;
+  /* 浮层若已被重绘销毁（元素已脱离文档），视为已关闭：
+     状态弹窗挂在任务行里、日历挂在详情卡片里、删除确认挂在行/详情里，
+     列表或详情一重绘（innerHTML 重建）就会销毁元素、但变量还指着它，
+     不清掉会自动收起被永久挡住。 */
+  if (popEl && !popEl.isConnected) popEl = null;
+  if (calPopEl && !calPopEl.isConnected){ calPopEl = null; calTaskId = null; calSubIdx = -1; }
+  if (confirmPopEl && !confirmPopEl.isConnected) confirmPopEl = null;
   if (popEl || calPopEl || confirmPopEl) return true;
   if (document.querySelector('.view-menu.show') || document.querySelector('.cand-pop.show')) return true;
   if (document.getElementById('panel').classList.contains('show-settings')) return true;
@@ -2719,7 +2730,9 @@ function renderCandPop(){
 function closeCandPop(){
   if (!candPopEl) return;
   candPopEl.classList.remove('show');
-  candPopEl.hidden = true;
+  /* 让 160ms 淡出播完再 hidden，否则关闭动画会被立刻截断；
+     170ms 内若又打开（.show 回来了），不隐藏。 */
+  setTimeout(() => { if (!candPopEl.classList.contains('show')) candPopEl.hidden = true; }, 170);
 }
 candPopEl.addEventListener('click', e => {
   const b = e.target.closest('[data-cand]');
@@ -2743,7 +2756,7 @@ function jumpToTask(t){
   requestAnimationFrame(() => {
     const el = listEl.querySelector(`.task[data-id="${t.id}"]`);
     if (!el) return;
-    el.scrollIntoView({ block:'center' });
+    el.scrollIntoView({ block:'center', behavior:'smooth' });
     el.classList.add('flash');
     setTimeout(() => el.classList.remove('flash'), 650);
   });
@@ -2753,6 +2766,7 @@ function addTask(){
   const v = input.value.trim();
   if (!v) return;
   const now = Date.now();
+  lastSendAt = now; /* 发送高亮期间挡自动收起（见 autoCollapseBlocked） */
   /* 0.4.1 新鲜度加成：看最近一个已有任务的 createdAt（最大值）。
      间隔 >7 天存 25，>48 小时存 15，没有已有任务不加；
      只在创建当天计入分数（scoreTask 里随“今天创建”一起过期）。 */
@@ -2783,10 +2797,11 @@ function addTask(){
   requestAnimationFrame(() => {
     const row = listEl.querySelector(`.task[data-id="${newId}"]`);
     if (!row) return;
-    row.scrollIntoView({ block:'nearest' });
-    row.animate(
-      [{ background:'var(--c-fill-2)' }, { background:'transparent' }],
-      { duration: 520, easing:'cubic-bezier(.22,1,.36,1)' });
+    row.scrollIntoView({ block:'nearest', behavior:'smooth' });
+    /* 与 jumpToTask 同款高亮：CSS .task.flash（600ms），不用 WAAPI，
+       颜色与时长统一，动画结束由 timeout 去类（与 jumpToTask 一致）。 */
+    row.classList.add('flash');
+    setTimeout(() => row.classList.remove('flash'), 650);
   });
 }
 document.getElementById('addBtn').addEventListener('click', addTask);
@@ -2799,7 +2814,11 @@ let gmenuEl = null;
 function targetGid(){ return addGid || 'g0'; }
 
 function closeGmenu(){
-  if (gmenuEl){ gmenuEl.remove(); gmenuEl = null; }
+  if (!gmenuEl) return;
+  const el = gmenuEl; gmenuEl = null;
+  el.classList.remove('show');
+  /* 淡出（opacity 200ms）播完再移除，否则关闭是瞬消。 */
+  setTimeout(() => el.remove(), 210);
 }
 
 document.getElementById('addGroupBtn').addEventListener('click', e => {
@@ -2870,8 +2889,9 @@ function openViewMenu(){
 function closeViewMenu(){
   if (!viewMenuEl) return;
   viewMenuEl.classList.remove('show');
-  viewMenuEl.hidden = true;
   document.getElementById('viewCapsule').classList.remove('open');
+  /* 同 closeCandPop：淡出播完再 hidden，170ms 内重开不隐藏。 */
+  setTimeout(() => { if (!viewMenuEl.classList.contains('show')) viewMenuEl.hidden = true; }, 170);
 }
 function switchView(v){
   closeDetail();
@@ -3000,7 +3020,11 @@ listEl.addEventListener('click', e => {
 let popEl = null;
 
 function closeStatusPop(){
-  if (popEl){ popEl.remove(); popEl = null; }
+  if (!popEl) return;
+  const el = popEl; popEl = null;
+  el.classList.remove('show');
+  /* 淡出播完再从 DOM 移除，否则关闭动画会被立刻截断（打开是淡入、关闭是瞬消，不对称）。 */
+  setTimeout(() => el.remove(), 170);
 }
 
 function openStatusPop(anchor, t){
@@ -3100,7 +3124,12 @@ document.addEventListener('keydown', e => {
    不再让删除按钮原地变成光秃秃的“确认？”。
    ============================================================ */
 let confirmPopEl = null;
-function closeConfirmPop(){ if (confirmPopEl){ confirmPopEl.remove(); confirmPopEl = null; } }
+function closeConfirmPop(){
+  if (!confirmPopEl) return;
+  const el = confirmPopEl; confirmPopEl = null;
+  el.classList.remove('show');
+  setTimeout(() => el.remove(), 170);
+}
 function openConfirmPop(opts){
   closeConfirmPop();
   const pop = document.createElement('div');
@@ -3140,7 +3169,12 @@ function fmtDue(iso){
   const p = iso.split('-');
   return `${+p[1]}月${+p[2]}日`;
 }
-function closeCalPop(){ if (calPopEl){ calPopEl.remove(); calPopEl = null; calTaskId = null; calSubIdx = -1; } }
+function closeCalPop(){
+  if (!calPopEl) return;
+  const el = calPopEl; calPopEl = null; calTaskId = null; calSubIdx = -1;
+  el.classList.remove('show');
+  setTimeout(() => el.remove(), 170);
+}
 function setDue(id, iso){
   const t = tasks.find(x => x.id === id); if (!t) return;
   if (calSubIdx >= 0){
@@ -3752,7 +3786,7 @@ function cleanup(){
    commit 在每次推送时更新为上一笔提交的短 SHA：标记值必须在推送
    前写死，无法自指当前提交，所以永远落后一笔，见 UNDERSTANDING.md。
    ============================================================ */
-const BUILD = { version:'0.4.1', date:'2026-12-11', commit:'ad9bd71' };
+const BUILD = { version:'0.4.2', date:'2026-12-11', commit:'dd77967' };
 window.__BUILD = BUILD;
 console.log('[Nexy build]', BUILD.version, BUILD.date, BUILD.commit);
 function renderBuildMark(){
