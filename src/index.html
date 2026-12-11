@@ -68,7 +68,10 @@
   --rail-w: 20px;       /* 收起窗口宽 = 不可见命中区 20px，必须与 Rust RAIL_W 一致 */
   --rail-bar-w: 4px;    /* 可见实心条宽（窗口右缘内侧 4px，带高光） */
   --h-head: 40px;       /* 标题行高（高度预算：40 + 列表 + 36 = 400） */
-  --h-add: 36px;        /* 底部添加栏高；列表占剩余 400-40-36=324px */
+  --h-add: 36px;        /* 底部添加栏高；第三行 = 36 + 12（底边距）= 48，
+                           列表占剩余 400-40-48=312px。0.4.5：FAB 曾贴底（底边距 0、
+                           左边距 12）显得偏移且被底部 resize 条遮住下沿；
+                           统一留 12px 底边距，与左右 --pad 对齐 */
   /* --h-list/--h-panel/--h-status/--h-files 已删：无任何引用，
      其中 --h-list 的 228px 还是 342 高时代的旧值，与 324px 的实际预算冲突。 */
 }
@@ -280,7 +283,7 @@ body.show-grid .grid-guide{ opacity:1; }
   display:grid;
   /* 前三行固定，列表行弹性占满剩余空间：
      用户把窗口拉高就多显示几行，拉矮就少显示，绝不溢出 */
-  grid-template-rows: var(--h-head) minmax(0, 1fr) var(--h-add); /* 标题 40 / 列表占满剩余 / 底部添加栏 36（钉死） */
+  grid-template-rows: var(--h-head) minmax(0, 1fr) calc(var(--h-add) + var(--pad)); /* 标题 40 / 列表占满剩余 / 底部添加栏 36 + 12px 底边距（FAB 不贴底） */
   border-radius: var(--r-panel) 0 0 var(--r-panel);
   background: var(--c-surface);
   /* 毛玻璃默认：原生 Acrylic 在窗口级做真正的桌面模糊（见 tauri.conf.json
@@ -1880,7 +1883,7 @@ html[data-material="liquid"] .detail-side{
 
         <div class="set-group"><h2>版本</h2><div class="set-card">
           <div class="set-row">
-            <div class="set-label"><span class="set-t">构建标记</span><span class="set-d" id="buildMark">Nexy 0.4.1 · 构建 2026-12-11 · ad9bd71</span></div>
+            <div class="set-label"><span class="set-t">构建标记</span><span class="set-d" id="buildMark">Nexy 0.4.5 · 构建 2026-12-11 · 7d89c77</span></div>
           </div>
           <div class="set-row">
             <div class="set-label"><span class="set-t">验证方法</span><span class="set-d">看到这行标记 = 新构建在跑；旧构建没有这行字。标记里的短 SHA 是上一笔推送的提交，每次推送更新。</span></div>
@@ -3354,6 +3357,7 @@ async function openDetail(t){
 
 async function closeDetail(){
   if (!detailId && !detailView.classList.contains('open')) return;
+  detailBody.classList.remove('fading'); /* 0.4.5：关闭即清淡入类，不给残留留机会 */
   const gen = detailGen;
   /* 收起卡顿的根因：旧顺序是“先 resize_panel 改窗口宽（触发重排+重绘），
      详情还亮着”，resize 与淡出同时发生，软件渲染下尤其卡。
@@ -3443,6 +3447,8 @@ function addDetailSub(t){
 
 function renderDetail(){
   if (detailNoteEditing || detailTitleEditing) return;  /* 编辑中的 textarea/input 不被重绘覆盖 */
+  detailBody.classList.remove('fading'); /* 0.4.5：重绘即清掉可能残留的淡入类，
+    防止内容已渲染却仍透明（切换任务后 120ms 内关闭详情、再打开时旧 .fading 可能残留）。 */
   const t = detailTask();
   if (!t){ closeDetail(); return; }
   const g = groupOf(t.gid);
@@ -3812,7 +3818,7 @@ function cleanup(){
    commit 在每次推送时更新为上一笔提交的短 SHA：标记值必须在推送
    前写死，无法自指当前提交，所以永远落后一笔，见 UNDERSTANDING.md。
    ============================================================ */
-const BUILD = { version:'0.4.4', date:'2026-12-11', commit:'b8e0b90' };
+const BUILD = { version:'0.4.5', date:'2026-12-11', commit:'7d89c77' };
 window.__BUILD = BUILD;
 console.log('[Nexy build]', BUILD.version, BUILD.date, BUILD.commit);
 function renderBuildMark(){
@@ -3985,6 +3991,18 @@ function applyMaterial(){
   const m = settings.material || 'solid';
   _lgInstances.forEach(g => { try { g.destroy(); } catch (_) {} });
   _lgInstances = [];
+  /* 0.4.5：防御清理——若某次 liquid 实例的 destroy 未生效（WebView2 下
+     SVG filter 已被移除、实例未登记等），内联 backdrop-filter 会残留
+     在面板上，使实心/玻璃模式仍透出壁纸。每次切材质都显式清掉两个
+     面板的内联滤镜与回退类，保证非 liquid 时绝不透光（用户 0.4.4
+     实测：主面板已实心、详情面板仍透蓝）。liquid 重挂前也先清旧值。 */
+  for (const id of ['panel', 'detailView']){
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.style.backdropFilter = '';
+    el.style.webkitBackdropFilter = '';
+    el.classList.remove('lg-fallback');
+  }
   if (m !== 'liquid') return;
   if (typeof window.liquidGlass !== 'function') return; /* 文件缺失时静默回退到 CSS */
   const opts = { scale:-80, chroma:6, border:0.07, mapBlur:12, blur:3, saturate:1.6, fallbackBlur:16 };

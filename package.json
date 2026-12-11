@@ -1,7 +1,7 @@
 {
   "name": "litenote",
   "private": true,
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "贴边待办 · 屏幕右边缘吸附的桌面待办小部件",
   "scripts": {
     "dev": "tauri dev",
