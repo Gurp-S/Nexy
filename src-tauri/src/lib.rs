@@ -208,9 +208,9 @@ fn apply_collapsed(window: &WebviewWindow) {
 fn apply_expanded(window: &WebviewWindow) {
     // 不能用 PANEL_W 常量算 x：前端启动后会把窗口改成
     // settings.panelW（默认 260），用常量算 x 会让窗口右缘
-    // 离屏幕右缘。改用窗口当前实际宽度贴右缘；
-    // y 仍按 PANEL_H 垂直居中（不用 dock_position，避免它按
-    // 常量打一条错的 x 日志）。
+    // 离屏幕右缘。改用窗口当前实际宽度贴右缘（不用 dock_position，
+    // 避免它按常量打一条错的 x 日志）。
+    // y 首次居中、之后保留用户拖过的纵向位置，不再每次居中。
     let scale = window.scale_factor().unwrap_or(1.0);
     let (mx, my, mw, mh) = monitor_rect(window);
     let pw = window
@@ -219,7 +219,6 @@ fn apply_expanded(window: &WebviewWindow) {
         .unwrap_or((PANEL_W as f64 * scale).round() as i32);
     let ph = (PANEL_H as f64 * scale).round() as i32;
     let x = mx + mw - pw;
-    // 首次定位后保留用户拖过的纵向位置（标题栏拖动），不再每次居中
     let y = if POSITIONED.load(Ordering::SeqCst) {
         window.outer_position().map(|p| p.y).unwrap_or(my + (mh - ph) / 2)
     } else {

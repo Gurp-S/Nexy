@@ -47,14 +47,19 @@
 
   /* --- 动效：统一时长/曲线，Q 弹但不吵 --- */
   --ease-out: cubic-bezier(.22,1,.36,1);      /* 出场：快进慢停 */
-  --ease-spring: cubic-bezier(.34,1.28,.64,1); /* 弹簧：约 5% 过冲（260px 面板 ≈ 12px 上限），只给面板容器 */
-  --ease-jelly: cubic-bezier(.34,1.28,.64,1); /* 面板展开弹簧，同上；收起不用过冲，见 .panel 收起态 */
+  /* 面板展开弹簧：cubic-bezier(.34,1.15,.64,1)，450ms。
+     旧曲线 (.34,1.28,.64,1) 实测过冲 2.6%（行程 240px → 约 6px）：
+     .panel 宽 = 窗口宽、右缘贴屏幕边缘，translateX 过冲为负时右缘会
+     脱开屏幕边缘 6px、整块面板像跳出屏幕（用户反馈）。
+     新曲线实测最大 y=1.0064，过冲约 1.5px，右缘基本贴住屏幕边缘，
+     仍保留一次柔和过冲的手感。--ease-spring 已删（无任何引用）。 */
+  --ease-jelly: cubic-bezier(.34,1.15,.64,1); /* 面板展开弹簧；收起不用过冲，见 .panel 收起态 */
   --ease-morph: cubic-bezier(.34,1.18,.64,1); /* FAB 变形：过冲收得很小 */
   --ease-in: cubic-bezier(.4,0,1,1);         /* 收起：快、无过冲 */
   --d-1: 120ms;   /* 颜色 */
   --d-2: 200ms;   /* 小位移 */
   --d-3: 300ms;   /* 展开 */
-  --d-4: 420ms;   /* 面板进出 */
+  /* --d-4 已删：无任何引用（旧 420ms 面板进出时长）。 */
   --d-5: 450ms; /* 面板展开弹簧：约 0.5s 回应，单次过冲 */
   --d-collapse: 250ms; /* 收起：250ms ease-in，无过冲，与 Rust collapse_slide 同步 */
 
@@ -62,12 +67,10 @@
   --h-row: 44px;       /* 任务行高（token 表 row.h） */
   --rail-w: 20px;       /* 收起窗口宽 = 不可见命中区 20px，必须与 Rust RAIL_W 一致 */
   --rail-bar-w: 4px;    /* 可见实心条宽（窗口右缘内侧 4px，带高光） */
-  --h-head: 40px;
-  --h-add: 36px;
-  --h-list: 228px;      /* 固定列表窗口名义值：约 5.4 行 × 42px；实际列表行高由 grid 1fr 决定 */
-  --h-panel: 400px;
-  --h-status: 28px;
-  --h-files: 26px;
+  --h-head: 40px;       /* 标题行高（高度预算：40 + 列表 + 36 = 400） */
+  --h-add: 36px;        /* 底部添加栏高；列表占剩余 400-40-36=324px */
+  /* --h-list/--h-panel/--h-status/--h-files 已删：无任何引用，
+     其中 --h-list 的 228px 还是 342 高时代的旧值，与 324px 的实际预算冲突。 */
 }
 
 html[data-theme="day"]{
@@ -326,7 +329,7 @@ body.show-grid .grid-guide{ opacity:1; }
 }
 .head-title{
   justify-self:start;
-  display:flex; align-items:baseline; gap:6px; min-width:0;
+  display:flex; align-items:baseline; gap:8px; min-width:0;
 }
 /* Nexy wordmark：半粗体 + 紧字距，x 用主题强调色点缀；数量低调跟在后面 */
 .head-title .brand{
@@ -505,7 +508,7 @@ body.show-grid .grid-guide{ opacity:1; }
   letter-spacing:.06em;
 }
 .gmenu button{
-  display:flex; align-items:center; gap:7px;
+  display:flex; align-items:center; gap:8px;
   width:100%; height: 28px; padding: 0 8px;
   border-radius: var(--r-inner);
   font-size: var(--fs-label); color: var(--c-ink-2);
@@ -610,7 +613,7 @@ body.show-grid .grid-guide{ opacity:1; }
   transition: background var(--d-1);
 }
 .task:hover{ background: var(--c-fill); }
-/* 跳转高亮：点候选 / 点子菜单任务后，目标行短暂高亮约 600ms（JS 到时去类） */
+/* 跳转高亮：点候选后，目标行短暂高亮约 600ms（JS 到时去类） */
 .task.flash{ animation: flashBg 600ms var(--ease-out); }
 @keyframes flashBg{ 0%{ background: var(--c-ongoing-fill); } 100%{ background: transparent; } }
 /* 智能列表里被子任务顶上来的父任务：小字写明是哪个子任务让它上来的，父子关系可见 */
@@ -627,9 +630,9 @@ body.show-grid .grid-guide{ opacity:1; }
   transition: background var(--d-1), color var(--d-1);
 }
 .sub-mark:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
-/* 行内展开的子任务清单（一层，不进悬浮子菜单） */
+/* 行内展开的子任务清单（一层） */
 .sub-inline{ padding: 0 4px 4px 30px; display:flex; flex-direction:column; gap:2px; }
-.sub-row{ display:flex; align-items:center; gap:6px; min-height:24px; font-size: var(--fs-label); color: var(--c-ink-2); }
+.sub-row{ display:flex; align-items:center; gap:8px; min-height:24px; font-size: var(--fs-label); color: var(--c-ink-2); }
 .sub-row.done .sub-title{ color: var(--c-ink-3); text-decoration:line-through; }
 .sub-check{
   width:16px; height:16px; flex:0 0 16px; border-radius:50%;
@@ -689,7 +692,7 @@ body.show-grid .grid-guide{ opacity:1; }
 /* 主区：两行固定高度（20 + 14 + gap 2 = 36），永远两行占位 → 无跳动 */
 .task-main{
   flex:1; min-width:0;
-  display:flex; align-items:center; gap:6px;
+  display:flex; align-items:center; gap:8px;
   height: 100%;
 }
 .task-title{
@@ -806,7 +809,7 @@ body.show-grid .grid-guide{ opacity:1; }
   transform: translateY(-50%) scale(1);
 }
 .st-pop button{
-  display:flex; align-items:center; gap:7px;
+  display:flex; align-items:center; gap:8px;
   height: 28px; padding: 0 8px;
   border-radius: var(--r-inner);
   font-size: var(--fs-label); color: var(--c-ink-2);
@@ -866,7 +869,7 @@ body.show-grid .grid-guide{ opacity:1; }
   font-size: var(--fs-micro); color: var(--c-ink-2);
   padding: 2px 4px 8px; white-space:nowrap;
 }
-.confirm-pop .cf-btns{ display:flex; gap:6px; justify-content:flex-end; }
+.confirm-pop .cf-btns{ display:flex; gap:8px; justify-content:flex-end; }
 .confirm-pop .cf-btn{
   height:26px; padding:0 10px; border-radius:8px;
   font-size: var(--fs-micro); font-weight:600; cursor:pointer; border:0;
@@ -1068,7 +1071,7 @@ body.show-grid .grid-guide{ opacity:1; }
    9. Archive + empty + footer
    ============================================================ */
 .archive-btn{
-  display:flex; align-items:center; gap:5px;
+  display:flex; align-items:center; gap:4px;
   width:100%; height:30px; padding: 0 6px;
   border-radius:7px;
   font-size: var(--fs-label); color: var(--c-ink-3); font-weight:500;
@@ -1094,29 +1097,8 @@ body.show-grid .grid-guide{ opacity:1; }
 }
 .empty svg{ width:20px; height:20px; opacity:.45; }
 
-.foot{
-  display:grid;
-  grid-template-columns: repeat(var(--grid-cols), var(--col));
-  gap: var(--gutter);
-  align-items:center;
-  padding: 0 var(--pad);
-  box-shadow: inset 0 .5px 0 var(--c-line);
-  font-size: var(--fs-micro); color: var(--c-ink-3);
-  font-variant-numeric: tabular-nums;
-}
-.foot .stat{
-  grid-column: 1 / span 7;
-  display:flex; align-items:center; gap:4px; white-space:nowrap;
-  overflow:hidden;
-}
-.foot .stat b{ color: var(--c-ink-2); font-weight:600; }
-.foot .stat .sep{ opacity:.4; margin:0 2px; }
-.foot .actions{
-  grid-column: 11 / -1;
-  display:flex; justify-content:flex-end; gap:2px;
-}
-.foot .icon-btn{ width:24px; height:24px; }
-.foot .icon-btn svg{ width:12px; height:12px; }
+/* .foot 已删：底部状态栏随 0.4.0 布局改版移除，DOM 里已无 .foot 元素
+   （只剩日历里的 .cal-foot，那是另一个独立样式，不受影响）。 */
 
 /* ============================================================
    10. 拖拽指示
@@ -1161,21 +1143,20 @@ body.show-grid .grid-guide{ opacity:1; }
 }
 .dock.enter .head{ animation: fadeIn 240ms var(--ease-out) both; }
 .dock.enter .composer{ animation: fadeIn 240ms var(--ease-out) 20ms both; }
-.dock.enter .foot{ animation: fadeIn 240ms var(--ease-out) 40ms both; }
 @keyframes fadeIn{ from{ opacity:0; } to{ opacity:1; } }
 
 
 /* ============================================================
-   11b. 视图下拉栏 + 组悬浮子菜单 + 候选浮层（0.4.0）
-   下拉栏：胶囊下方，智能在首行、组按序、末行新建组。
-   子菜单：面板只有 260px 宽、窗口同宽，字面“向左出窗”会被窗口裁掉，
-   所以子菜单开在面板内、贴下拉栏左侧（盖住列表，不撞详情面板、不出屏）；
-   纵向空间不够时向上翻转。横向翻转的语义由“面板内左开 + 纵向翻转”实现。
-   预测三角见 JS triSign / pointInTri（顶点 = 开菜单时的鼠标位置，
-   底边 = 子菜单近侧上下角；三角内停留 300ms 再切换，离开立即切换）。
+   11b. 视图下拉栏 + 候选浮层（0.4.0；组悬浮子菜单已删，见 2026-12-11 记录）
+   下拉栏：胶囊下方，智能在首行、组按序、末行新建组；点组名 = 切换视图。
+   组悬浮子菜单已删除：不再有悬停组时浮出子菜单显示该组任务的功能，
+   预测三角 / menu-aim 逻辑（triSign / pointInTri）随之一并删除。
+   下拉栏加 max-height + 内部滚动：组多时不再被面板 overflow:hidden 截断。
    ============================================================ */
 .view-menu{
   position:absolute; z-index:40; left:12px; right:12px; top:44px;
+  max-height: calc(100% - 52px); overflow-y:auto; overscroll-behavior:contain;
+  scrollbar-width:none; -ms-overflow-style:none;
   padding:4px; border-radius: var(--r-ctl);
   background: var(--c-surface);
   backdrop-filter: blur(28px) saturate(1.8);
@@ -1187,13 +1168,14 @@ body.show-grid .grid-guide{ opacity:1; }
 }
 .view-menu.show{ opacity:1; transform:none; pointer-events:auto; }
 .view-menu button{
-  display:flex; align-items:center; gap:7px;
+  display:flex; align-items:center; gap:8px;
   width:100%; height:28px; padding:0 8px;
   border-radius: var(--r-inner);
   font-size: var(--fs-label); color: var(--c-ink-2); text-align:left;
   transition: background var(--d-1), color var(--d-1);
 }
-.view-menu button:hover, .view-menu button.hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.view-menu button:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.view-menu::-webkit-scrollbar{ width:0; height:0; }
 .view-menu button .cnt{
   margin-left:auto; font-family: var(--fnum); font-size:9.5px; color: var(--c-ink-3);
 }
@@ -1215,28 +1197,6 @@ body.show-grid .grid-guide{ opacity:1; }
   box-shadow: 0 0 0 .5px var(--c-line-2);
   font-size: var(--fs-label); color: var(--c-ink-1);
 }
-/* 组悬浮子菜单：固定 6 条，超出鼠标滚轮滚动（无“查看全部”行） */
-.group-sub{
-  position:absolute; z-index:41; width:180px; max-height:184px; overflow-y:auto;
-  padding:4px; border-radius: var(--r-ctl);
-  background: var(--c-surface);
-  backdrop-filter: blur(28px) saturate(1.8);
-  -webkit-backdrop-filter: blur(28px) saturate(1.8);
-  box-shadow: 0 0 0 .5px var(--c-bd), 0 8px 20px -6px rgba(0,0,0,.2),
-              0 24px 44px -14px rgba(0,0,0,.24);
-  overscroll-behavior:contain;
-}
-.group-sub button{
-  display:flex; align-items:center; gap:7px;
-  width:100%; height:28px; padding:0 8px;
-  border-radius: var(--r-inner);
-  font-size: var(--fs-label); color: var(--c-ink-2); text-align:left;
-  transition: background var(--d-1), color var(--d-1);
-}
-.group-sub button:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
-.group-sub button .gs-due{ margin-left:auto; font-size: var(--fs-micro); color: var(--c-ink-3); white-space:nowrap; }
-.group-sub button .gs-title{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.group-sub .gs-empty{ padding:8px; font-size: var(--fs-label); color: var(--c-ink-3); }
 /* 候选浮层：输入框上方，固定 4 条，超出滚轮滚动；只动 transform/opacity */
 .cand-pop{
   position:absolute; z-index:45; left:12px; right:12px; bottom: calc(100% + 8px);
@@ -1252,7 +1212,7 @@ body.show-grid .grid-guide{ opacity:1; }
 }
 .cand-pop.show{ opacity:1; transform:none; pointer-events:auto; }
 .cand-pop button{
-  display:flex; align-items:center; gap:7px;
+  display:flex; align-items:center; gap:8px;
   width:100%; height:28px; padding:0 8px;
   border-radius: var(--r-inner);
   font-size: var(--fs-label); color: var(--c-ink-2); text-align:left;
@@ -1284,6 +1244,16 @@ body.show-grid .grid-guide{ opacity:1; }
   padding:2px 6px; border-radius:6px; white-space:nowrap;
 }
 .d-sub-due:hover{ background: var(--c-fill); }
+/* 0.4.1 子任务优先级小切换：高红/中蓝/低灰，点一下循环 高→中→低→高。
+   最小入口，只为让“高优先级子任务”这一紧急判定有数据来源。 */
+.d-sub-prio{
+  flex:0 0 auto; font-size: var(--fs-micro); line-height:1;
+  padding:3px 5px; border-radius:6px; white-space:nowrap; color: var(--c-ink-2);
+}
+.d-sub-prio:hover{ background: var(--c-fill); }
+.d-sub-prio.p1{ color: var(--c-high, #e5484d); }
+.d-sub-prio.p2{ color: var(--c-med, #3e8ef7); }
+.d-sub-prio.p3{ color: var(--c-ink-3); }
 .d-sub-del{
   width:20px; height:20px; flex:0 0 20px; border-radius:6px;
   display:grid; place-items:center; color: var(--c-ink-3); opacity:0;
@@ -1328,7 +1298,7 @@ body.show-grid .grid-guide{ opacity:1; }
 }
 .set-head{
   height: var(--h-head); flex:0 0 var(--h-head);
-  display:flex; align-items:center; gap:6px;
+  display:flex; align-items:center; gap:8px;
   padding: 0 var(--pad);
 }
 .set-head h1{
@@ -1356,7 +1326,7 @@ body.show-grid .grid-guide{ opacity:1; }
 }
 .set-card{ background: var(--c-fill); border-radius: var(--r-card); overflow:hidden; }
 .set-row{
-  display:flex; align-items:center; gap:10px;
+  display:flex; align-items:center; gap:8px;
   min-height:40px; padding:6px 8px;
 }
 .set-row + .set-row{ box-shadow: inset 0 .5px 0 var(--c-line); }
@@ -1421,8 +1391,8 @@ body.show-grid .grid-guide{ opacity:1; }
 }
 .log-list .log-item b{ color: var(--c-ink-1); font-weight:600; }
 .log-list .log-item .num{ color: var(--c-ink-3); }
-body.anim-reduced{ --d-2:100ms; --d-3:140ms; --d-4:180ms; }
-body.anim-off{ --d-1:1ms; --d-2:1ms; --d-3:1ms; --d-4:1ms; }
+body.anim-reduced{ --d-2:100ms; --d-3:140ms; }
+body.anim-off{ --d-1:1ms; --d-2:1ms; --d-3:1ms; }
 body.no-manual-sort .grip{ opacity:0 !important; pointer-events:none; }
 
 /* ============================================================
@@ -1529,7 +1499,7 @@ html[data-material="liquid"] .detail-side{
 }
 .d-body::-webkit-scrollbar{ width:0; height:0; }
 /* 不叠盒子：以下各区只有发丝线 / 间距分隔，无卡片底；标题行右侧留 32px 给浮动的 × */
-.d-title-row{ display:flex; align-items:center; gap:6px; padding:0 32px 0 0; min-width:0; }
+.d-title-row{ display:flex; align-items:center; gap:8px; padding:0 32px 0 0; min-width:0; }
 .d-title{
   flex:1 1 auto; min-width:0;
   font-size: 15px; line-height: 22px;
@@ -1610,7 +1580,7 @@ html[data-material="liquid"] .detail-side{
 }
 /* AI 步骤折叠行：仅 agent 任务有 */
 .d-fold-sum{
-  display:flex; align-items:center; gap:5px;
+  display:flex; align-items:center; gap:4px;
   width:100%; min-height:28px; padding:0;
   font-size: var(--fs-micro); line-height: var(--lh-micro);
   color: var(--c-ink-2); border-radius:6px; text-align:left;
@@ -1631,9 +1601,9 @@ html[data-material="liquid"] .detail-side{
 }
 .d-addfile:hover{ color: var(--c-ink-1); background: var(--c-fill-2); }
 .d-addfile svg{ width:8px; height:8px; }
-.d-preview{ display:flex; flex-direction:column; gap:6px; }
+.d-preview{ display:flex; flex-direction:column; gap:8px; }
 .d-step{
-  display:flex; gap:6px; align-items:flex-start;
+  display:flex; gap:8px; align-items:flex-start;
   font-size: var(--fs-micro); line-height:18px;
   color: var(--c-ink-2); padding:0;
 }
@@ -1704,7 +1674,6 @@ html[data-material="liquid"] .detail-side{
 
 
     <div class="view-menu" id="viewMenu" hidden></div>
-    <div class="group-sub" id="groupSub" hidden></div>
     <div class="settings-view" id="settingsView">
       <div class="set-head">
         <button class="icon-btn" id="backBtn" title="返回">
@@ -1745,7 +1714,7 @@ html[data-material="liquid"] .detail-side{
 
         <div class="set-group"><h2>待办</h2><div class="set-card">
           <div class="set-row">
-            <div class="set-label"><span class="set-t">默认视图</span><span class="set-d">打开面板时列表的筛选 · 智能按高优先级 / 逾期 / 今天 / 进行中排</span></div>
+            <div class="set-label"><span class="set-t">默认视图</span><span class="set-d">打开面板时列表的筛选 · 智能按评分排序（见下方“智能列表”）</span></div>
             <div class="seg2" data-seg="view">
               <button data-val="smart">智能</button><button data-val="all">全部</button><button data-val="today">今天</button><button data-val="overdue">逾期</button>
             </div>
@@ -1771,6 +1740,24 @@ html[data-material="liquid"] .detail-side{
             <div class="seg2" data-seg="archiveDays">
               <button data-val="7">7 天</button><button data-val="30">30 天</button><button data-val="90">90 天</button>
             </div>
+          </div>
+        </div></div>
+
+        <div class="set-group"><h2>智能列表</h2><div class="set-card">
+          <div class="set-row">
+            <div class="set-label"><span class="set-t">进榜分数</span><span class="set-d">分数 ≥ 这个值才进智能列表，当前 <b class="num" id="smartThresholdVal">20</b> 分</span></div>
+            <input type="range" class="slider" data-smart-range="threshold" min="0" max="60" step="5" value="20">
+          </div>
+          <div class="set-row">
+            <div class="set-label"><span class="set-t">最多显示</span><span class="set-d">智能列表最多显示几条，当前 <b class="num" id="smartMaxShownVal">10</b> 条</span></div>
+            <input type="range" class="slider" data-smart-range="maxShown" min="1" max="20" step="1" value="10">
+          </div>
+          <div class="set-row">
+            <div class="set-label"><span class="set-t">评分规则</span><span class="set-d">高优先级 40 · 逾期 35 起每天 +5（封顶 60）· 今天 30 · 明天 20 · 进行中 20 · 今天创建 20 · Agent 待审 25 · 紧急子任务 20；查看超 2 次后每次 +5（封顶 25）；中午/下午/晚间时段另有浮动加成。分数实时计算、不存库。</span></div>
+            <button class="mini-btn" data-act="reset-smart-score">恢复默认</button>
+          </div>
+          <div class="set-row">
+            <div class="set-label"><span class="set-t">晚间加成说明</span><span class="set-d">晚间窗口（20:00–21:00）上限 20 是按“越晚加的越多”推断的（中午 10、下午 15），不是定死的数；如需改，在设置存储里改 smartScore 权重 JSON，或等完整权重编辑 UI 上线。</span></div>
           </div>
         </div></div>
 
@@ -1867,7 +1854,7 @@ html[data-material="liquid"] .detail-side{
 
         <div class="set-group"><h2>版本</h2><div class="set-card">
           <div class="set-row">
-            <div class="set-label"><span class="set-t">构建标记</span><span class="set-d" id="buildMark">Nexy 0.4.0 · 构建 2026-12-11 · —</span></div>
+            <div class="set-label"><span class="set-t">构建标记</span><span class="set-d" id="buildMark">Nexy 0.4.1 · 构建 2026-12-11 · ad9bd71</span></div>
           </div>
           <div class="set-row">
             <div class="set-label"><span class="set-t">验证方法</span><span class="set-d">看到这行标记 = 新构建在跑；旧构建没有这行字。标记里的短 SHA 是上一笔推送的提交，每次推送更新。</span></div>
@@ -1974,8 +1961,12 @@ tasks.forEach((t, i) => {
   t.agentSession = t.agentSession || '';
   t.due = t.due || _seedDue[i] || '';
   t.priority = t.priority == null ? _seedPrio[i] : t.priority;
-  t.subtasks = Array.isArray(t.subtasks) ? t.subtasks : [];
+  t.subtasks = Array.isArray(t.subtasks) ? t.subtasks.map(x => ({
+    id: x.id, title: x.title, done: !!x.done, due: x.due || '',
+    priority: [1, 2, 3].includes(+x.priority) ? +x.priority : 2 })) : [];
   t.sequential = !!t.sequential;
+  t.views = Number(t.views) || 0;              /* 0.4.1：详情查看次数，默认 0 */
+  t.noveltyBonus = Number(t.noveltyBonus) || 0; /* 0.4.1：新鲜度加成，默认 0 */
   t.completedAt = t.done ? (t.createdAt || Date.now()) : 0;
   t.files = t.files || [];
 });
@@ -2034,45 +2025,154 @@ function taskOrder(a, b){
   return 0;
 }
 /* ============================================================
-   智能列表（0.4.0）：只 4 类，按此顺序——高优先级 → 已逾期 →
-   今天快要逾期 → 进行中。每条任务只出现一次，归入它匹配到的最高一类；
-   类别内按现有排序（优先级高→低、到期早→晚）。已完成不进智能列表。
-   紧急子任务可以把父任务顶上来：子任务未完成且 due < 今天或 due = 今天
-   即算紧急；被顶上来的父任务行上有一行小标记，写明是哪个子任务。
+   智能列表（0.4.1）：加权评分，不再是固定四类顺序。
+   分数 = 各分量之和（实时计算，不存分数本身）；分数 >= threshold
+   才进智能列表，最多 maxShown 条，按分数降序。4 类变成主要分量。
+   配置在 settings.smartScore（见 SET_DEFAULTS / SMART_SCORE_DEFAULTS），
+   用户可在设置页调 threshold / maxShown，完整权重 JSON 存着待以后编辑。
+   平局决胜：(createdAt % 1000) / 1000（0–0.99），不用 Math.random()，
+   多次渲染顺序稳定。
+   时段加成只给“有到期分量”的任务（逾期/今天/明天），3 天内那档不享受。
+   注意：晚间窗口 cap 20 是推断值——用户只说了中午 cap 10、下午 cap 15，
+   并说“越晚加的越多”，晚间按 +5 的规律推到 20，需用户确认或改掉。
+   三个窗口是开源默认值（不写死某一个人的作息），可在设置里改 JSON。
    ============================================================ */
+const SMART_SCORE_DEFAULTS = {
+  version: 1,
+  threshold: 20,
+  maxShown: 10,
+  weights: {
+    priority: { high: 40, medium: 15, low: 0, none: 0 },
+    due: { overdueBase: 35, overduePerDay: 5, overdueCap: 60, today: 30, tomorrow: 20, within3Days: 5, none: 0 },
+    status: { ongoing: 20, pending: 0 },
+    views: { perView: 5, freeViews: 2, cap: 25 },
+    createdToday: 20,
+    agentAwaitingReview: 25,
+    urgentSubtask: 20
+  },
+  boostWindows: [
+    { start: '11:30', end: '12:00', cap: 10, floor: 6 },
+    { start: '17:00', end: '18:00', cap: 15, floor: 11 },
+    { start: '20:00', end: '21:00', cap: 20, floor: 16 }
+  ],
+  noveltyBoost: { enabled: true, gap48hBonus: 15, gap7dBonus: 25 },
+  tieBreak: { type: 'createdAtFraction', max: 0.99 }
+};
+/* 深拷贝一份默认配置（JSON 往返即可，配置里只有 plain 数据） */
+const cloneSmartScore = () => JSON.parse(JSON.stringify(SMART_SCORE_DEFAULTS));
+/* 当前生效的评分配置：settings.smartScore，缺失/损坏时回退默认 */
+function smartScoreCfg(){
+  const c = (typeof settings !== 'undefined' && settings.smartScore) || null;
+  return c && typeof c === 'object' ? c : SMART_SCORE_DEFAULTS;
+}
+function _winMinutes(hhmm){
+  const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
+  return m ? (+m[1]) * 60 + (+m[2]) : null;
+}
+/* 到期分量的档位：'overdue' | 'today' | 'tomorrow' | 'within3' | 'none'，
+   overdueDays 仅逾期时有意义 */
+function dueBucket(t, todayStr){
+  if (!t.due) return { kind: 'none', overdueDays: 0 };
+  const diff = Math.floor((new Date(t.due + 'T00:00:00') - new Date(todayStr + 'T00:00:00')) / 86400000);
+  if (diff < 0) return { kind: 'overdue', overdueDays: -diff };
+  if (diff === 0) return { kind: 'today', overdueDays: 0 };
+  if (diff === 1) return { kind: 'tomorrow', overdueDays: 0 };
+  if (diff <= 3) return { kind: 'within3', overdueDays: 0 };
+  return { kind: 'none', overdueDays: 0 };
+}
+/* 紧急子任务：未完成，且高优先级、或已逾期、或今天到期。
+   返回第一个最紧急的（逾期 > 今天 > 高优先级无日期），供行上小标记用。 */
 function urgentSub(t){
   const todayStr = localISO(new Date());
-  const subs = subtasksOf(t).filter(x => !x.done && x.due && x.due <= todayStr);
+  const subs = subtasksOf(t).filter(x => !x.done &&
+    (+x.priority === 1 || (x.due && x.due <= todayStr)));
   if (!subs.length) return null;
-  subs.sort((a, b) => a.due < b.due ? -1 : 1);
-  return subs[0];
+  const rank = s => (s.due && s.due < todayStr) ? 0 : (s.due === todayStr ? 1 : 2);
+  subs.sort((a, b) => rank(a) - rank(b) || (a.due < b.due ? -1 : a.due > b.due ? 1 : 0));
+  const s = subs[0];
+  return { sub: s, dueLabel: s.due && s.due < todayStr ? '已逾期' : s.due === todayStr ? '今天到期' : '高优先级' };
 }
-function smartCat(t){
-  if (t.done) return null;
-  const todayStr = localISO(new Date());
-  let cat = null;
-  if (t.priority === 1) cat = 0;                 /* 高优先级 */
-  else if (t.due && t.due < todayStr) cat = 1;   /* 已逾期 */
-  else if (t.due === todayStr) cat = 2;          /* 今天快要逾期 */
-  else if (t.status === 'ongoing') cat = 3;      /* 进行中 */
-  const u = urgentSub(t);
-  if (u){
-    const ucat = u.due < todayStr ? 1 : 2;
-    if (cat === null || ucat < cat){
-      return { cat: ucat, boost: { sub: u, dueLabel: u.due < todayStr ? '已逾期' : '今天到期' } };
+/* 纯函数：算一个任务的智能分数。cfg 传配置对象，nowMs 传“现在”（默认 Date.now()，
+   传参是为了测试能固定时间）。返回 { score, parts }，parts 是各分量贡献。 */
+function scoreTask(t, cfg, nowMs){
+  const c = cfg || SMART_SCORE_DEFAULTS;
+  const w = c.weights || SMART_SCORE_DEFAULTS.weights;
+  const now = new Date(nowMs == null ? Date.now() : nowMs);
+  const todayStr = localISO(now);
+  const parts = { priority: 0, due: 0, status: 0, views: 0, createdToday: 0, agent: 0, urgentSubtask: 0, boost: 0, novelty: 0, tieBreak: 0 };
+  if (t.done) return { score: 0, parts };
+  /* 优先级：1=高 2=中 3=低 0=无 */
+  parts.priority = t.priority === 1 ? w.priority.high : t.priority === 2 ? w.priority.medium
+    : t.priority === 3 ? w.priority.low : w.priority.none;
+  /* 到期：逾期 = base + 超出第一天后每天 perDay，封顶 cap（逾期 1 天=35，2 天=40…） */
+  const bucket = dueBucket(t, todayStr);
+  if (bucket.kind === 'overdue') parts.due = Math.min(w.due.overdueBase + (bucket.overdueDays - 1) * w.due.overduePerDay, w.due.overdueCap);
+  else if (bucket.kind === 'today') parts.due = w.due.today;
+  else if (bucket.kind === 'tomorrow') parts.due = w.due.tomorrow;
+  else if (bucket.kind === 'within3') parts.due = w.due.within3Days;
+  else parts.due = w.due.none;
+  /* 状态：进行中才加分 */
+  parts.status = t.status === 'ongoing' ? w.status.ongoing : w.status.pending;
+  /* 查看次数：超出 freeViews 后的每次 +perView，封顶 cap（3 次=5，4 次=10…） */
+  const views = Math.max(0, (Number(t.views) || 0) - (w.views.freeViews || 0));
+  parts.views = Math.min(views * w.views.perView, w.views.cap);
+  /* 今天创建 */
+  const createdToday = t.createdAt && localISO(new Date(t.createdAt)) === todayStr;
+  parts.createdToday = createdToday ? w.createdToday : 0;
+  /* Agent 待审：agent 建的、未完成、待办/进行中 */
+  parts.agent = (t.source === 'agent' && (t.status === 'pending' || t.status === 'ongoing')) ? w.agentAwaitingReview : 0;
+  /* 紧急子任务 */
+  parts.urgentSubtask = urgentSub(t) ? w.urgentSubtask : 0;
+  /* 时段加成（浮动）：窗口内从 floor 线性爬升到 cap；只给逾期/今天/明天三档 */
+  if (bucket.kind === 'overdue' || bucket.kind === 'today' || bucket.kind === 'tomorrow'){
+    const nowMin = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+    let best = 0;
+    for (const win of (c.boostWindows || [])){
+      const s = _winMinutes(win.start), e = _winMinutes(win.end);
+      if (s == null || e == null || e <= s) continue;
+      if (nowMin >= s && nowMin < e){
+        best = Math.max(best, win.floor + (win.cap - win.floor) * (nowMin - s) / (e - s));
+      }
     }
+    parts.boost = best;
   }
-  if (cat === null) return null;
-  return { cat, boost: null };
+  /* 新鲜度：只在创建当天计入（随“今天创建”一起过期；存下来的值保留） */
+  parts.novelty = (createdToday && c.noveltyBoost && c.noveltyBoost.enabled) ? (Number(t.noveltyBonus) || 0) : 0;
+  /* 平局决胜：createdAt 派生的 0–0.99 小数，稳定不随机；
+     按配置 tieBreak.max 钳住（(x%1000)/1000 本来能到 0.999） */
+  const tbMax = (c.tieBreak && typeof c.tieBreak.max === 'number') ? c.tieBreak.max : 0.99;
+  parts.tieBreak = Math.min(((Number(t.createdAt) || 0) % 1000) / 1000, tbMax);
+  const score = parts.priority + parts.due + parts.status + parts.views + parts.createdToday
+    + parts.agent + parts.urgentSubtask + parts.boost + parts.novelty + parts.tieBreak;
+  return { score, parts };
 }
 function smartTasks(){
-  const arr = [];
+  const cfg = smartScoreCfg();
+  const threshold = (cfg.threshold == null ? 20 : +cfg.threshold);
+  const maxShown = (cfg.maxShown == null ? 10 : +cfg.maxShown);
+  const scored = [];
   for (const t of tasks){
-    const c = smartCat(t);
-    if (c) arr.push({ t, cat: c.cat });
+    if (t.done) continue;
+    const r = scoreTask(t, cfg);
+    if (r.score >= threshold) scored.push({ t, score: r.score, parts: r.parts });
   }
-  arr.sort((a, b) => a.cat - b.cat || taskOrder(a.t, b.t));
-  return arr.map(x => x.t);
+  scored.sort((a, b) => b.score - a.score);
+  const top = scored.slice(0, maxShown);
+  /* 验证用：只打进榜任务的分数与各分量；UI 上不显示原始分数 */
+  for (const x of top){
+    console.log('[smart]', x.t.title, 'score=' + x.score.toFixed(2), JSON.stringify(x.parts));
+  }
+  return top.map(x => x.t);
+}
+/* 兼容入口：旧 smartCat 被评分取代；调用方（scopeIncludes / 行标记）改走 scoreTask。
+   保留一个同名薄壳只为行标记：返回 { cat:0, boost } 或 null。 */
+function smartCat(t){
+  if (t.done) return null;
+  const r = scoreTask(t, smartScoreCfg());
+  const cfg = smartScoreCfg();
+  if (r.score < (cfg.threshold == null ? 20 : +cfg.threshold)) return null;
+  const u = urgentSub(t);
+  return { cat: 0, boost: u || null };
 }
 /* 当前视图是否包含该任务（完成当前任务等用） */
 function scopeIncludes(t){
@@ -2108,21 +2208,6 @@ function scopeTasks(){
   return { active: sortIfManualOff(tasks.filter(t => !t.done)),
            arch: tasks.filter(t => t.done), label: '全部' };
 }
-/* 预测三角（menu-aim）：顶点 = 子菜单打开时的鼠标位置，
-   底边 = 子菜单近侧上下角。triSign 是叉积 (P-R)x(Q-R) 的 z 分量；
-   点在三角形内当且仅当三条边的叉积同号（边上算在内）。
-   注意叉积的减法顺序：(px-rx)*(qy-ry) - (qx-rx)*(py-ry)，写反会把
-   三角形内外判反（之前修过的 _triSign bug 就是这个）。 */
-function triSign(px, py, qx, qy, rx, ry){ return (px - rx) * (qy - ry) - (qx - rx) * (py - ry); }
-function pointInTri(px, py, ax, ay, bx, by, cx, cy){
-  const d1 = triSign(px, py, ax, ay, bx, by);
-  const d2 = triSign(px, py, bx, by, cx, cy);
-  const d3 = triSign(px, py, cx, cy, ax, ay);
-  const neg = (d1 < 0) || (d2 < 0) || (d3 < 0);
-  const pos = (d1 > 0) || (d2 > 0) || (d3 > 0);
-  return !(neg && pos);
-}
-
 /* ============================================================
    Template
    ============================================================ */
@@ -2375,6 +2460,7 @@ async function setOpen(v){
     await closeDetail();
     closeViewMenu();
     closeCandPop();
+    closeGmenu(); /* 选组小菜单也是 panel 里的浮层：不关的话重开面板时会原样冒出来 */
     if (openState) return; /* 等待期间又展开了，不再滑走 */
     const collapseStartedAt = Date.now();
     if (window.LiteNote && window.LiteNote.IS_TAURI){
@@ -2411,6 +2497,12 @@ let autoCollapseTimer = 0, mouseOutside = false, pointerDown = false;
 let lastMouseEnterAt = 0; /* 最近一次 mouseenter 的时间戳，供收起复核判断“鼠标是否在滑块期间回来” */
 document.addEventListener('mousedown', () => { pointerDown = true; }, true);
 document.addEventListener('mouseup', () => { pointerDown = false; }, true);
+/* pointerDown 卡住的 bug：标题栏拖窗口时在窗外松手，document 收不到 mouseup，
+   pointerDown 永远 true → 自动收起被永久挡住。以下三处兜底清零：
+   pointercancel、窗口失焦、鼠标重新进入窗口（此时旧拖拽必然已结束，
+   新按下会重新经 mousedown 置 true，不会误清正在进行的拖拽）。 */
+document.addEventListener('pointercancel', () => { pointerDown = false; }, true);
+window.addEventListener('blur', () => { pointerDown = false; });
 function cancelAutoCollapse(){ if (autoCollapseTimer){ clearTimeout(autoCollapseTimer); autoCollapseTimer = 0; } }
 function autoCollapseBlocked(){
   if (detailNoteEditing || detailTitleEditing) return true;
@@ -2450,7 +2542,7 @@ function armAutoCollapse(){
   if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) ae.blur();
   if (openState) scheduleAutoCollapse(500);
 }
-function disarmAutoCollapse(){ mouseOutside = false; lastMouseEnterAt = Date.now(); cancelAutoCollapse(); }
+function disarmAutoCollapse(){ mouseOutside = false; lastMouseEnterAt = Date.now(); pointerDown = false; cancelAutoCollapse(); }
 document.documentElement.addEventListener('mouseleave', armAutoCollapse);
 document.documentElement.addEventListener('mouseenter', disarmAutoCollapse);
 document.addEventListener('mouseout', e => { if (!e.relatedTarget) armAutoCollapse(); });
@@ -2465,6 +2557,7 @@ document.addEventListener('keydown', e => {
     if (calPopEl){ closeCalPop(); return; }
     if (confirmPopEl){ closeConfirmPop(); return; }
     if (candPopEl && candPopEl.classList.contains('show')){ closeCandPop(); return; }
+    if (gmenuEl){ closeGmenu(); return; } /* 选组小菜单：之前 Esc 链里漏了它，Esc 会跳过它直接缩添加栏 */
     if (viewMenuEl && viewMenuEl.classList.contains('show')){ closeViewMenu(); return; }
     if (detailId){ closeDetail(); return; }
     if (document.getElementById('panel').classList.contains('show-settings')){ closeSettings(); return; }
@@ -2645,6 +2738,7 @@ function jumpToTask(t){
   closeCandPop();
   if (t.done) archiveOpen = true;
   currentView = { type:'group', gid: t.gid };
+  activeGid = t.gid; /* 与 switchView 保持一致：currentView 切组时 activeGid 必须同步 */
   render();
   requestAnimationFrame(() => {
     const el = listEl.querySelector(`.task[data-id="${t.id}"]`);
@@ -2658,23 +2752,41 @@ function jumpToTask(t){
 function addTask(){
   const v = input.value.trim();
   if (!v) return;
-  tasks.unshift({ id:nid(), title:v, note:'', status:'pending', done:false, files:[],
-    gid: targetGid(), createdAt: Date.now(), due:'', priority:2, completedAt:0,
-    source:'user', preview:'', agentSession:'', subtasks:[], sequential:false });
+  const now = Date.now();
+  /* 0.4.1 新鲜度加成：看最近一个已有任务的 createdAt（最大值）。
+     间隔 >7 天存 25，>48 小时存 15，没有已有任务不加；
+     只在创建当天计入分数（scoreTask 里随“今天创建”一起过期）。 */
+  const cfg = smartScoreCfg();
+  let noveltyBonus = 0;
+  if (cfg.noveltyBoost && cfg.noveltyBoost.enabled && tasks.length){
+    const lastCreated = Math.max(...tasks.map(t => Number(t.createdAt) || 0));
+    if (lastCreated > 0){
+      const gap = now - lastCreated;
+      if (gap > 7 * 86400000) noveltyBonus = cfg.noveltyBoost.gap7dBonus || 25;
+      else if (gap > 48 * 3600000) noveltyBonus = cfg.noveltyBoost.gap48hBonus || 15;
+    }
+  }
+  const newId = nid();
+  tasks.unshift({ id:newId, title:v, note:'', status:'pending', done:false, files:[],
+    gid: targetGid(), createdAt: now, due:'', priority:2, completedAt:0,
+    source:'user', preview:'', agentSession:'', subtasks:[], sequential:false,
+    views:0, noveltyBonus });
   persist();
   input.value = '';
   syncComposer();
   closeCandPop();
   render();
-  /* 聊天式发送动画：新任务从输入框升进列表顶部；栏保持打开 */
+  /* 聊天式发送动画：新任务从输入框升进列表顶部；栏保持打开。
+     只闪新任务自己那一行：智能视图下新任务可能未进榜（分数 < 阈值），
+     旧代码无条件闪列表第一行，会闪到别的任务身上。 */
   input.focus();
-  listEl.scrollTo({ top:0, behavior:'smooth' });
-  // 新行高亮一下，给出"加进去了"的反馈
   requestAnimationFrame(() => {
-    const first = listEl.querySelector('.task');
-    if (first){ first.animate(
+    const row = listEl.querySelector(`.task[data-id="${newId}"]`);
+    if (!row) return;
+    row.scrollIntoView({ block:'nearest' });
+    row.animate(
       [{ background:'var(--c-fill-2)' }, { background:'transparent' }],
-      { duration: 520, easing:'cubic-bezier(.22,1,.36,1)' }); }
+      { duration: 520, easing:'cubic-bezier(.22,1,.36,1)' });
   });
 }
 document.getElementById('addBtn').addEventListener('click', addTask);
@@ -2731,21 +2843,14 @@ input.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefaul
    List delegation
    ============================================================ */
 /* ============================================================
-   视图下拉栏（胶囊入口）+ 组悬浮子菜单（0.4.0）
+   视图下拉栏（胶囊入口）
    下拉栏：首行“智能”（回默认视图，带数量），然后全部组（带数量），
-   最下一行“新建组”。点组名 = 切换列表到该组；点子菜单里一条任务 =
-   跳到它（列表切到它所在的组、滚动到那一行、标题高亮约 600ms），不开详情。
-   悬停组 → 左侧浮出子菜单（固定 6 条，超出鼠标滚轮滚动，无“查看全部”行），
-   用预测三角防误触：顶点 = 子菜单打开时的鼠标位置，底边 = 子菜单近侧上下角；
-   三角内停留 300ms 再切换，离开三角立即切换。
-   位置：面板只有 260px 宽、窗口同宽，子菜单开在面板内贴下拉栏左侧
-   （盖住列表，不撞详情面板、不出屏）；纵向空间不够时向上翻转。
+   最下一行“新建组”。点组名 = 切换列表到该组。
+   组悬浮子菜单已删除（2026-12-11）：悬停组不再浮出子菜单，点组即切换；
+   预测三角 / menu-aim（triSign / pointInTri / hoverGid / aimTri）已一并删除。
+   候选浮层（添加栏上方、点候选跳转高亮）是另一个独立功能，不受影响。
    ============================================================ */
 const viewMenuEl = document.getElementById('viewMenu');
-const groupSubEl = document.getElementById('groupSub');
-let hoverGid = null;      /* 子菜单当前对应的组 */
-let aimTri = null;        /* {ax,ay,bx,by,cx,cy} 预测三角（面板内坐标） */
-let aimTimer = 0;
 
 function openViewMenu(){
   const smartN = smartTasks().length;
@@ -2754,7 +2859,7 @@ function openViewMenu(){
   h += groups.map(g => {
     const n = tasks.filter(t => t.gid === g.id && !t.done).length;
     const sel = currentView.type === 'group' && currentView.gid === g.id;
-    return `<button data-gid="${g.id}" data-group-row aria-selected="${sel}"><span class="dotmark"></span>${esc(g.name)}<span class="cnt">${n}</span></button>`;
+    return `<button data-gid="${g.id}" aria-selected="${sel}"><span class="dotmark"></span>${esc(g.name)}<span class="cnt">${n}</span></button>`;
   }).join('');
   h += `<div class="vm-sep"></div><button data-act="new-group">＋ 新建组</button>`;
   viewMenuEl.innerHTML = h;
@@ -2766,15 +2871,7 @@ function closeViewMenu(){
   if (!viewMenuEl) return;
   viewMenuEl.classList.remove('show');
   viewMenuEl.hidden = true;
-  closeGroupSub();
   document.getElementById('viewCapsule').classList.remove('open');
-}
-function closeGroupSub(){
-  if (!groupSubEl) return;
-  groupSubEl.hidden = true;
-  groupSubEl.innerHTML = '';
-  hoverGid = null; aimTri = null;
-  clearTimeout(aimTimer); aimTimer = 0;
 }
 function switchView(v){
   closeDetail();
@@ -2806,6 +2903,9 @@ function startNewGroupInMenu(){
   btn.replaceWith(inp);
   inp.focus();
   const done = commit => {
+    /* 点外面会先触发 pointerdown 关菜单、随后才触发 blur：菜单已关时
+       不再 reopen（否则空名字也会把菜单弹回来，之前就是这个 bug）。 */
+    if (!viewMenuEl.classList.contains('show')) return;
     const name = inp.value.trim();
     if (commit && name){
       const g = { id:'g' + Date.now(), name };
@@ -2824,73 +2924,9 @@ function startNewGroupInMenu(){
     if (ev.key === 'Escape'){ ev.preventDefault(); inp.value = ''; inp.blur(); }
   });
 }
-/* 子菜单：渲染某组的任务（固定 6 条，超出滚轮滚动） */
-function showGroupSub(gid, mouseClient){
-  const g = groupOf(gid);
-  if (!g) return;
-  hoverGid = gid;
-  const list = tasks.filter(t => t.gid === gid && !t.done);
-  groupSubEl.innerHTML = list.length
-    ? list.slice(0, 6).map(t =>
-        `<button data-jump="${t.id}"><span class="gs-title">${esc(t.title)}</span>${t.due ? `<span class="gs-due">${fmtDue(t.due)}</span>` : ''}</button>`).join('')
-    : `<div class="gs-empty">这个组里还没有待办</div>`;
-  groupSubEl.hidden = false;
-  /* 定位：面板内、贴下拉栏左侧；纵向空间不够时向上翻转 */
-  const panel = document.getElementById('panel');
-  const pr = panel.getBoundingClientRect();
-  const row = viewMenuEl.querySelector(`[data-gid="${gid}"]`);
-  const rr = row ? row.getBoundingClientRect() : { top: mouseClient.y, height: 28 };
-  let top = rr.top - pr.top;
-  const subH = groupSubEl.offsetHeight || 184;
-  if (top + subH > pr.height - 8) top = Math.max(44, pr.height - 8 - subH);
-  groupSubEl.style.left = '12px';
-  groupSubEl.style.top = top + 'px';
-  /* 预测三角：顶点 = 子菜单打开时的鼠标位置（面板内坐标），
-     底边 = 子菜单近侧（左侧）上下角 */
-  const subLeft = 12, subTop = top;
-  aimTri = {
-    ax: mouseClient.x - pr.left, ay: mouseClient.y - pr.top,
-    bx: subLeft, by: subTop,
-    cx: subLeft, cy: subTop + subH
-  };
-}
-viewMenuEl.addEventListener('mousemove', e => {
-  const row = e.target.closest('[data-group-row]');
-  if (!row) return;
-  const gid = row.dataset.gid;
-  if (gid === hoverGid) return;
-  viewMenuEl.querySelectorAll('[data-group-row].hover').forEach(el => el.classList.remove('hover'));
-  row.classList.add('hover');
-  clearTimeout(aimTimer);
-  /* 在预测三角内：鼠标正斜向移向子菜单，等 300ms 再切换；
-     离开三角：立即切换（防误触的核心） */
-  const panel = document.getElementById('panel');
-  const pr = panel.getBoundingClientRect();
-  const px = e.clientX - pr.left, py = e.clientY - pr.top;
-  if (aimTri && pointInTri(px, py, aimTri.ax, aimTri.ay, aimTri.bx, aimTri.by, aimTri.cx, aimTri.cy)){
-    aimTimer = setTimeout(() => showGroupSub(gid, { x: e.clientX, y: e.clientY }), 300);
-  } else {
-    showGroupSub(gid, { x: e.clientX, y: e.clientY });
-  }
-});
-viewMenuEl.addEventListener('mouseleave', e => {
-  if (groupSubEl.contains(e.relatedTarget)) return;
-  closeGroupSub();
-});
-groupSubEl.addEventListener('mouseleave', e => {
-  if (viewMenuEl.contains(e.relatedTarget)) return;
-  closeGroupSub();
-});
-groupSubEl.addEventListener('click', e => {
-  const b = e.target.closest('[data-jump]');
-  if (!b) return;
-  const t = tasks.find(x => x.id === b.dataset.jump);
-  closeViewMenu();
-  if (t) jumpToTask(t);
-});
 document.addEventListener('pointerdown', e => {
   if (viewMenuEl.classList.contains('show')
-      && !viewMenuEl.contains(e.target) && !groupSubEl.contains(e.target)
+      && !viewMenuEl.contains(e.target)
       && !e.target.closest('#viewCapsule')) closeViewMenu();
 });
 
@@ -3215,13 +3251,16 @@ function restorePanelWidth(){
   return Promise.resolve();
 }
 
-function openDetail(t){
+async function openDetail(t){
   closeStatusPop();
   /* 最近查看：打开详情时记录，最多 5 条，持久化到 settings.recentViewed */
   recentViewed = [t.id, ...recentViewed.filter(id => id !== t.id)].slice(0, 5);
   settings.recentViewed = recentViewed;
   saveSettings();
-  if (detailId === t.id){ closeDetail(); return; } /* 点同一行收起 */
+  if (detailId === t.id){ closeDetail(); return; } /* 点同一行收起：不计查看 */
+  /* 0.4.1 查看计数：真正打开详情时 +1 并落盘（智能评分的 views 分量用） */
+  t.views = (Number(t.views) || 0) + 1;
+  persist();
   const switching = !!detailId && detailView.classList.contains('open');
   detailGen++;
   detailId = t.id;
@@ -3239,7 +3278,14 @@ function openDetail(t){
     renderDetail();
   }
   dock.classList.add('detail-open');
-  expandForDetail();
+  if (!switching){
+    /* 打开方向与关闭方向对称：先把窗口加宽到位，再显示详情。
+       旧代码是“加宽与显示同时发生”：详情淡入的头几帧窗口还是 260px 宽，
+       240px 的详情会先盖住主面板、等窗口加宽后才落到左侧正确位置，
+       造成一次鬼影/闪烁。切换任务时窗口本来就是宽的，不用等。 */
+    await expandForDetail();
+    if (detailId !== t.id) return; /* 等待期间用户点了别的行或关了详情 */
+  }
   detailView.classList.add('open');
   detailView.setAttribute('aria-hidden', 'false');
   const title = detailView.querySelector('[data-d-title]');
@@ -3304,6 +3350,7 @@ function subDetailHTML(t){
       <button class="d-sub-check" data-d-sub-check="${i}" ${blocked ? 'disabled' : ''} title="${blocked ? '等前一项完成' : ''}">${s.done ? I.checkSmall : ''}</button>
       <span class="d-sub-title">${esc(s.title)}</span>
       ${blocked ? '<span class="sub-wait">等前一项完成</span>' : ''}
+      <button class="d-sub-prio p${[1, 2, 3].includes(+s.priority) ? +s.priority : 2}" data-d-sub-prio="${i}" title="子任务优先级：点一下切换 高/中/低">${{ 1: '高', 2: '中', 3: '低' }[[1, 2, 3].includes(+s.priority) ? +s.priority : 2]}</button>
       <button class="d-sub-due" data-d-sub-due="${i}" title="点击选择截止日期">${s.due ? fmtDue(s.due) : '＋日期'}</button>
       <button class="d-sub-del" data-d-sub-del="${i}" title="删除子任务">${I.x}</button>
     </div>`;
@@ -3330,7 +3377,7 @@ function addDetailSub(t){
   if (!inp) return;
   const v = inp.value.trim();
   if (!v) return;
-  subtasksOf(t).push({ id: nid(), title: v, done: false, due: '' });
+  subtasksOf(t).push({ id: nid(), title: v, done: false, due: '', priority: 2 });
   persist(); renderDetail(); render();
 }
 
@@ -3394,6 +3441,13 @@ detailBody.addEventListener('click', async e => {
   if (seqBtn){ t.sequential = !t.sequential; persist(); renderDetail(); render(); return; }
   const dSubCheck = e.target.closest('[data-d-sub-check]');
   if (dSubCheck){ toggleDetailSub(t, +dSubCheck.dataset.dSubCheck); return; }
+  /* 0.4.1 子任务优先级循环切换：高→中→低→高（最小入口） */
+  const dSubPrio = e.target.closest('[data-d-sub-prio]');
+  if (dSubPrio){
+    const s = subtasksOf(t)[+dSubPrio.dataset.dSubPrio];
+    if (s){ s.priority = s.priority === 1 ? 2 : s.priority === 2 ? 3 : 1; persist(); renderDetail(); render(); }
+    return;
+  }
   const dSubDue = e.target.closest('[data-d-sub-due]');
   if (dSubDue){ openCalPop(dSubDue, t, +dSubDue.dataset.dSubDue); return; }
   const dSubDel = e.target.closest('[data-d-sub-del]');
@@ -3698,7 +3752,7 @@ function cleanup(){
    commit 在每次推送时更新为上一笔提交的短 SHA：标记值必须在推送
    前写死，无法自指当前提交，所以永远落后一笔，见 UNDERSTANDING.md。
    ============================================================ */
-const BUILD = { version:'0.4.0', date:'2026-12-11', commit:'4e3a698' };
+const BUILD = { version:'0.4.1', date:'2026-12-11', commit:'ad9bd71' };
 window.__BUILD = BUILD;
 console.log('[Nexy build]', BUILD.version, BUILD.date, BUILD.commit);
 function renderBuildMark(){
@@ -3710,6 +3764,9 @@ const SET_DEFAULTS = {
   theme:'day', grid:false, panelW:260, anim:'full', material:'glass',
   view:'smart', prioShow:true, subtasks:true, tags:false, manualSort:true, archiveDays:30,
   recentViewed:[],
+  /* 0.4.1 智能评分配置：默认值见 SMART_SCORE_DEFAULTS；threshold / maxShown
+     在设置页可调，完整权重 JSON 存着（本轮不做完整权重编辑 UI） */
+  smartScore: SMART_SCORE_DEFAULTS,
   remind:false, remindLead:15, recurring:false, winNotify:false, multiRemind:false,
   hotkeys:{ global:'Alt+Space', add:'Ctrl+K', complete:'Ctrl+Enter', search:'Ctrl+F' },
   autoBackup:false, mcp:false, mcpTier:'standard', mcpConfirm:true, agentBadge:true
@@ -3723,7 +3780,59 @@ function mergeSettings(saved){
   delete m.railW;
   if (!Array.isArray(m.recentViewed)) m.recentViewed = [];
   m.recentViewed = m.recentViewed.filter(id => typeof id === 'string').slice(0, 5);
+  /* 0.4.1 智能评分配置深合并：旧存值缺字段时补默认；非法值回退默认。
+     weights 按子键合并，boostWindows 整数组替换，noveltyBoost/tieBreak 按键合并。 */
+  m.smartScore = mergeSmartScore((saved && saved.smartScore) || null);
   return m;
+}
+/* 智能评分配置合并（纯函数，可单测）：saved 为 null/损坏时返回默认深拷贝 */
+function mergeSmartScore(saved){
+  const d = cloneSmartScore();
+  if (!saved || typeof saved !== 'object') return d;
+  const num = (v, fb, lo, hi) => {
+    const n = +v;
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb;
+  };
+  d.threshold = num(saved.threshold, d.threshold, 0, 100);
+  d.maxShown = Math.round(num(saved.maxShown, d.maxShown, 1, 20));
+  if (saved.weights && typeof saved.weights === 'object'){
+    for (const k of Object.keys(d.weights)){
+      if (saved.weights[k] && typeof saved.weights[k] === 'object'){
+        d.weights[k] = Object.assign({}, d.weights[k], saved.weights[k]);
+      }
+    }
+    /* 顶层单值权重（createdToday / agentAwaitingReview / urgentSubtask） */
+    for (const k of ['createdToday', 'agentAwaitingReview', 'urgentSubtask']){
+      if (typeof saved.weights[k] === 'number') d.weights[k] = saved.weights[k];
+    }
+  }
+  /* 权重数值消毒：旧代码只合并、不校验——存里一旦混进字符串/NaN，
+     scoreTask 算出 NaN，`NaN >= threshold` 为 false，该任务会无声地
+     从智能列表消失。非法值回落默认，并钳到 0–200。 */
+  for (const k of Object.keys(d.weights)){
+    const w = d.weights[k];
+    if (w && typeof w === 'object'){
+      for (const sk of Object.keys(w)){
+        w[sk] = num(w[sk], SMART_SCORE_DEFAULTS.weights[k][sk], 0, 200);
+      }
+    }
+  }
+  for (const k of ['createdToday', 'agentAwaitingReview', 'urgentSubtask']){
+    d.weights[k] = num(d.weights[k], SMART_SCORE_DEFAULTS.weights[k], 0, 200);
+  }
+  if (Array.isArray(saved.boostWindows) && saved.boostWindows.length){
+    d.boostWindows = saved.boostWindows.filter(w => w && _winMinutes(w.start) != null && _winMinutes(w.end) != null)
+      .map(w => ({ start: w.start, end: w.end, cap: num(w.cap, 0, 0, 100), floor: num(w.floor, 0, 0, 100) }));
+    if (!d.boostWindows.length) d.boostWindows = cloneSmartScore().boostWindows;
+  }
+  if (saved.noveltyBoost && typeof saved.noveltyBoost === 'object'){
+    d.noveltyBoost = Object.assign({}, d.noveltyBoost, saved.noveltyBoost);
+  }
+  if (saved.tieBreak && typeof saved.tieBreak === 'object'){
+    d.tieBreak = Object.assign({}, d.tieBreak, saved.tieBreak);
+    d.tieBreak.max = num(d.tieBreak.max, 0.99, 0, 1);
+  }
+  return d;
 }
 /* 启动时先 loadSettings 再渲染；SQLite 为主，缺失读 localStorage 兜底并迁移 */
 async function loadStoredSettings(){
@@ -3771,7 +3880,8 @@ function applyThemeMode(){
   try { localStorage.setItem('litenote-theme', effectiveTheme()); } catch (_) {}
 }
 function applyPanelWidth(w){
-  /* 详情开着时窗口总宽 = 面板宽 + 248（240 详情 + 12 缝）；关着时总宽即面板宽 */
+  /* 详情开着时窗口总宽 = 面板宽 + 248（240 详情 + 8 缝）；关着时总宽即面板宽。
+     注意：之前注释写的是“12 缝”，与 248 = 240+8 不符，已纠正。 */
   const total = detailId ? Math.round(w) + 248 : Math.round(w);
   if (window.LiteNote && window.LiteNote.IS_TAURI){
     window.LiteNote.invoke('resize_panel', { width: total, height: window.innerHeight }).catch(() => {});
@@ -3825,6 +3935,14 @@ function syncSettingsUI(){
     r.value = settings[r.dataset.range];
     const lab = document.getElementById(r.dataset.range + 'Val');
     if (lab) lab.textContent = settings[r.dataset.range];
+  });
+  /* 0.4.1 智能评分滑杆（嵌套在 settings.smartScore 里，不走 data-range） */
+  view.querySelectorAll('[data-smart-range]').forEach(r => {
+    const key = r.dataset.smartRange;
+    const v = smartScoreCfg()[key];
+    r.value = v;
+    const lab = document.getElementById('smart' + key[0].toUpperCase() + key.slice(1) + 'Val');
+    if (lab) lab.textContent = v;
   });
   view.querySelectorAll('[data-hotkey]').forEach(b => { b.textContent = settings.hotkeys[b.dataset.hotkey] || ''; });
   const mcpTierRow = document.getElementById('mcpTierRow');
@@ -3984,12 +4102,29 @@ settingsView.addEventListener('click', e => {
       const hidden = log.hidden;
       log.hidden = !hidden;
       act.textContent = hidden ? '收起' : '查看';
+    } else if (a === 'reset-smart-score'){
+      /* 0.4.1：智能评分配置恢复默认（threshold 20 / maxShown 10 / 全部权重与窗口） */
+      settings.smartScore = cloneSmartScore();
+      saveSettings();
+      syncSettingsUI();
+      render();
+      toast('智能评分已恢复默认');
     }
     return;
   }
 });
 /* 滑杆：拖动实时生效，松手落盘 */
 settingsView.addEventListener('input', e => {
+  const sr = e.target.closest('[data-smart-range]');
+  if (sr){
+    /* 0.4.1 智能评分滑杆：拖动即改配置并重排智能列表，松手落盘 */
+    const key = sr.dataset.smartRange;
+    settings.smartScore = mergeSmartScore(Object.assign({}, smartScoreCfg(), { [key]: +sr.value }));
+    const lab = document.getElementById('smart' + key[0].toUpperCase() + key.slice(1) + 'Val');
+    if (lab) lab.textContent = sr.value;
+    render();
+    return;
+  }
   const r = e.target.closest('[data-range]');
   if (!r) return;
   const key = r.dataset.range;
@@ -4002,6 +4137,8 @@ settingsView.addEventListener('input', e => {
   }
 });
 settingsView.addEventListener('change', e => {
+  const sr = e.target.closest('[data-smart-range]');
+  if (sr){ saveSettings(); render(); return; }
   const r = e.target.closest('[data-range]');
   if (!r) return;
   saveSettings();

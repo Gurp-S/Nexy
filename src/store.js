@@ -4,9 +4,12 @@
      groups(id, name, sort, fixed)
      tasks(id, gid, title, note, status, done, sort, created_at,
            due, priority, completed_at, source, preview, agent_session,
-           subtasks, sequential)
-   子任务只做一层：subtasks TEXT 存 JSON 数组 [{id,title,done,due}]，
-   sequential INTEGER 0/1（“按顺序做”，默认关）。
+           subtasks, sequential, views, novelty_bonus)
+   子任务只做一层：subtasks TEXT 存 JSON 数组 [{id,title,done,due,priority}]，
+   priority 1=高/2=中/3=低，缺省 2（中）；sequential INTEGER 0/1（“按顺序做”，默认关）。
+   views：打开详情的累计次数（智能评分用，免费 2 次）；novelty_bonus：
+   创建时按与上一个任务的间隔算出的新鲜度加成（>48h 得 15，>7d 得 25），
+   只在创建当天计入评分，值本身保留。
      files(id, task_id, name, size, abs_path, checked_at, missing)
    优先级口径：0=无、1=高、2=中、3=低（与融合预览一致，1 最高）；
    due 为本地日期 YYYY-MM-DD 或 ''；completed_at 为完成时刻毫秒戳。
@@ -38,7 +41,9 @@
       preview TEXT NOT NULL DEFAULT '',
       agent_session TEXT NOT NULL DEFAULT '',
       subtasks TEXT NOT NULL DEFAULT '[]',
-      sequential INTEGER NOT NULL DEFAULT 0
+      sequential INTEGER NOT NULL DEFAULT 0,
+      views INTEGER NOT NULL DEFAULT 0,
+      novelty_bonus INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS files (
       id TEXT PRIMARY KEY,
@@ -78,6 +83,9 @@
     /* 0.4.0 子任务：照抄 due/priority 的迁移方式，PRAGMA 查列后 ALTER TABLE，幂等 */
     if (!names.has('subtasks')) await d.execute("ALTER TABLE tasks ADD COLUMN subtasks TEXT NOT NULL DEFAULT '[]'");
     if (!names.has('sequential')) await d.execute('ALTER TABLE tasks ADD COLUMN sequential INTEGER NOT NULL DEFAULT 0');
+    /* 0.4.1 智能评分：views（详情查看次数，默认 0）、novelty_bonus（创建时新鲜度加成，默认 0） */
+    if (!names.has('views')) await d.execute('ALTER TABLE tasks ADD COLUMN views INTEGER NOT NULL DEFAULT 0');
+    if (!names.has('novelty_bonus')) await d.execute('ALTER TABLE tasks ADD COLUMN novelty_bonus INTEGER NOT NULL DEFAULT 0');
   }
 
   async function loadAll() {
@@ -110,7 +118,8 @@
       source: t.source || 'user',
       preview: t.preview || '',          // JSON 字符串：{ steps: [...] }
       agentSession: t.agent_session || '',
-      // 子任务：JSON 数组往返；坏 JSON 兜底为空数组，字段缺失兜底齐全
+      // 子任务：JSON 数组往返；坏 JSON 兜底为空数组，字段缺失兜底齐全。
+      // 0.4.1：子任务加 priority（1=高/2=中/3=低），旧子任务缺字段默认 2（中），非法值回退 2。
       subtasks: (() => {
         try {
           const arr = JSON.parse(t.subtasks || '[]');
@@ -119,10 +128,13 @@
             title: String(x.title || ''),
             done: !!x.done,
             due: x.due || '',
+            priority: [1, 2, 3].includes(+x.priority) ? +x.priority : 2,
           })).filter(x => x.id && x.title) : [];
         } catch (_) { return []; }
       })(),
       sequential: !!t.sequential,
+      views: Number(t.views) || 0,
+      noveltyBonus: Number(t.novelty_bonus) || 0,
       files: frows
         .filter(f => f.task_id === t.id)
         .map(f => ({
@@ -192,6 +204,12 @@
       if (t.done && !t.completedAt) t.completedAt = now;
       if (!t.done) t.completedAt = 0;
       if (![0, 1, 2, 3].includes(+t.priority)) t.priority = 2;
+      // 0.4.1：views / noveltyBonus 只做数值兜底；子任务 priority 钳到 1–3，缺值默认 2。
+      if (!(Number(t.views) >= 0)) t.views = 0;
+      if (!(Number(t.noveltyBonus) >= 0)) t.noveltyBonus = 0;
+      if (Array.isArray(t.subtasks)) t.subtasks.forEach(s => {
+        if (![1, 2, 3].includes(+s.priority)) s.priority = 2;
+      });
     }
 
     // 1. 先写新数据（INSERT OR REPLACE：内存里若有重复 id，
@@ -211,14 +229,14 @@
       const t = tasks[i];
       taskIds.push(t.id);
       await d.execute(
-        `INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        `INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
         [t.id, t.gid, t.title, t.note || '', t.status, t.done ? 1 : 0, i,
          Number(t.createdAt) || now,
          t.due || '', +t.priority, Number(t.completedAt) || 0,
          t.source || 'user', t.preview || '', t.agentSession || '',
          JSON.stringify(Array.isArray(t.subtasks) ? t.subtasks : []),
-         t.sequential ? 1 : 0]
+         t.sequential ? 1 : 0, Number(t.views) || 0, Number(t.noveltyBonus) || 0]
       );
       const files = t.files || [];
       for (let fi = 0; fi < files.length; fi++) {
