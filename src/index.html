@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="day">
+<html lang="zh-CN" data-theme="day" data-material="solid">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -15,6 +15,8 @@
   --gutter: 8px;
   --panel-w: 260px;
   --pad: 12px;                 /* 主面板各区左右边距统一 12px（与 A 精修预览同步） */
+  /* 间距规则（2A，用户 2026-12-11 确认）：只约束布局级结构间距，按 4/8/12/16/24；
+     1-2px 的发丝线/微调（gap:2px、padding 3/5/6/9/10px 等）保留，不批量改。 */
   --col: calc((var(--panel-w) - var(--pad) * 2 - var(--gutter) * (var(--grid-cols) - 1)) / var(--grid-cols));
 
   /* --- 圆角：iOS 家族 --- */
@@ -67,7 +69,7 @@
   --h-row: 44px;       /* 任务行高（token 表 row.h） */
   --rail-w: 20px;       /* 收起窗口宽 = 不可见命中区 20px，必须与 Rust RAIL_W 一致 */
   --rail-bar-w: 4px;    /* 可见实心条宽（窗口右缘内侧 4px，带高光） */
-  --h-head: 40px;       /* 标题行高（高度预算：40 + 列表 + 36 = 400） */
+  --h-head: 40px;       /* 标题行高（高度预算：40 + 列表 + 48 = 400，底行 36+12 底边距） */
   --h-add: 36px;        /* 底部添加栏高；第三行 = 36 + 12（底边距）= 48，
                            列表占剩余 400-40-48=312px。0.4.5：FAB 曾贴底（底边距 0、
                            左边距 12）显得偏移且被底部 resize 条遮住下沿；
@@ -89,7 +91,7 @@ html[data-theme="day"]{
   --c-accent-ink: #fff;
   --c-ink-1: #0b0b0c;
   --c-ink-2: rgba(0,0,0,.52);
-  --c-ink-3: rgba(0,0,0,.32);
+  --c-ink-3: rgba(0,0,0,.45); /* 3B（用户 2026-12-11 确认）：微文字由 .32 提到 .45，10px 字能读，仍是次要信息 */
   --c-line: rgba(0,0,0,.06);
   --c-line-2: rgba(0,0,0,.11);
   --c-fill: rgba(0,0,0,.042);
@@ -129,7 +131,7 @@ html[data-theme="night"]{
   --c-accent-ink: #0a0a0b;
   --c-ink-1: #f4f4f6;
   --c-ink-2: rgba(255,255,255,.54);
-  --c-ink-3: rgba(255,255,255,.33);
+  --c-ink-3: rgba(255,255,255,.46); /* 3B：夜间同比例上调（日间 .32→.45，夜间 .33→.46，保持夜间略高于日间） */
   --c-line: rgba(255,255,255,.075);
   --c-line-2: rgba(255,255,255,.14);
   --c-fill: rgba(255,255,255,.055);
@@ -210,26 +212,11 @@ svg{ display:block; flex:0 0 auto; }
 html, body{
   background: transparent !important;
 }
-.stage::after{
-  content:""; position:absolute; inset:0; pointer-events:none;
-  background-image: radial-gradient(var(--c-dot) 1px, transparent 1px);
-  background-size: 24px 24px;
-}
-.stage-hint{
-  position:absolute; left:32px; top:32px;
-  font-size: var(--fs-label); line-height: 1.95;
-  color: var(--c-ink); max-width: 320px;
-  user-select:none; pointer-events:none;
-}
-.stage-hint b{ font-weight:600; color: var(--c-ink-2); display:inline-block; }
-.stage-tag{
-  position:absolute; left:32px; bottom:28px;
-  font-size:9.5px; letter-spacing:.16em; text-transform:uppercase;
-  color: var(--c-ink); user-select:none; pointer-events:none;
-}
+/* .stage::after / .stage-hint / .stage-tag 已删（1类-13）：无对应 DOM 的死样式。 */
 .grid-guide{
   position:absolute; top:0; bottom:0; right:0;
   width: var(--panel-w);
+  z-index:60; /* 盖在面板之上才看得见（1类-10）；pointer-events:none 不挡点击 */
   pointer-events:none; opacity:0;
   transition: opacity var(--d-2);
   background: repeating-linear-gradient(
@@ -262,6 +249,8 @@ body.show-grid .grid-guide{ opacity:1; }
   height: 96px;
   background: transparent;     /* 命中区不可见 */
   cursor:pointer; user-select:none;
+  /* 1类-12：窄条显隐有过渡，展开/收起都淡入淡出，不再跳变 */
+  transition: opacity var(--d-2) var(--ease-out), transform var(--d-2) var(--ease-out);
 }
 .rail::before{
   content:""; position:absolute; left:0; top:0; bottom:0;
@@ -285,12 +274,11 @@ body.show-grid .grid-guide{ opacity:1; }
      用户把窗口拉高就多显示几行，拉矮就少显示，绝不溢出 */
   grid-template-rows: var(--h-head) minmax(0, 1fr) calc(var(--h-add) + var(--pad)); /* 标题 40 / 列表占满剩余 / 底部添加栏 36 + 12px 底边距（FAB 不贴底） */
   border-radius: var(--r-panel) 0 0 var(--r-panel);
-  background: var(--c-surface);
-  /* 毛玻璃默认：原生 Acrylic 在窗口级做真正的桌面模糊（见 tauri.conf.json
-     windowEffects），这里的 blur 只模糊页内内容（面板后方页内无内容，
-     所以 blur 不宜再放大，16px 足够）+ 饱和与着色做质感。 */
-  backdrop-filter: blur(16px) saturate(1.6);
-  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  background: var(--c-surface-solid);
+  /* 实心默认（1类-1，0.4.4 起）：基础即实心不透明，无 backdrop-filter，
+     冷启动第一帧也不透壁纸；玻璃 / 液态由 html[data-material] 规则恢复。 */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   /* 不用 border：0.5px 发丝线在非整数缩放下会糊掉或消失
      改用 spread 为 0.5px 的 ring，跟着圆角走，也不会影响盒模型 */
   /* 贴边：只留 0.5px 发丝 ring 做边缘区分，不留大面积投影（截图 1 的“浮着”感主因） */
@@ -380,12 +368,7 @@ body.show-grid .grid-guide{ opacity:1; }
   position:absolute; z-index:12;
   -webkit-app-region: no-drag;
 }
-/* 左边缘：调宽（窗口贴右，左边往外拖变宽） */
-.rz-l{
-  left:0; top:12px; bottom:12px; width:6px;
-  cursor: ew-resize;
-}
-/* 底边缘：调高 */
+/* 左边缘手柄已删（1类-11）：面板宽固定 260，不再调宽 */
 .rz-b{
   left:12px; right:12px; bottom:0; height:6px;
   cursor: ns-resize;
@@ -396,7 +379,6 @@ body.show-grid .grid-guide{ opacity:1; }
   cursor: nesw-resize;
 }
 .rz:hover{ background: var(--c-line-2); }
-.rz-l:hover{ border-radius: 3px; }
 .rz-bl:hover{ border-radius: 0 0 0 var(--r-panel); }
 
 /* ============================================================
@@ -419,13 +401,17 @@ body.show-grid .grid-guide{ opacity:1; }
   background: var(--c-accent); color: var(--c-accent-ink);
   box-shadow: 0 0 0 .5px transparent;
   cursor:pointer; overflow:hidden;
+  /* 1类-4 例外（用户 2026-12-11 确认）：FAB 圆变方 morph 是全项目唯一的 width 动画例外，
+     除此之外全项目只用 transform/opacity；视觉不变，不要改成 transform 重做。 */
   transition: width 300ms var(--ease-morph), border-radius 300ms var(--ease-morph),
               background var(--d-2), box-shadow var(--d-2);
 }
 .composer.open .composer-inner{
   width: 100%; border-radius: var(--r-ctl);
-  /* 展开态：恢复原来静默态（无实底），聚焦时再填充 */
-  background: transparent; color: inherit; cursor:default;
+  /* 5A（用户 2026-12-11 确认）：展开态即给实心底色，不再只靠 :focus-within 才有底色；
+     底色与实心面板同款 token，配 0.5px 边线才看得出栏的边界 */
+  background: var(--c-surface-solid); color: inherit; cursor:default;
+  box-shadow: 0 0 0 .5px var(--c-line-2), 0 0 0 2px var(--c-fill);
 }
 .composer-inner:focus-within{
   background: var(--c-surface);
@@ -494,6 +480,9 @@ body.show-grid .grid-guide{ opacity:1; }
 .gmenu{
   position:absolute; z-index:40;
   min-width: 132px; padding: 4px;
+  /* 2类-4：加高度上限 + 内部滚动（与 .view-menu 同款），组多时不溢出面板底部 */
+  max-height: calc(100% - 52px); overflow-y:auto; overscroll-behavior:contain;
+  scrollbar-width:none; -ms-overflow-style:none;
   border-radius: var(--r-ctl);
   background: var(--c-surface);
   backdrop-filter: blur(28px) saturate(1.8);
@@ -505,6 +494,7 @@ body.show-grid .grid-guide{ opacity:1; }
   transition: opacity var(--d-2) var(--ease-out), transform var(--d-3) var(--ease-out);
 }
 .gmenu.show{ opacity:1; transform:none; }
+.gmenu::-webkit-scrollbar{ width:0; height:0; }
 .gmenu .gmenu-hd{
   font-size: 9.5px; color: var(--c-ink-3);
   padding: 3px 8px 5px;
@@ -563,8 +553,10 @@ body.show-grid .grid-guide{ opacity:1; }
   background: var(--c-sb);
   opacity:0;
   pointer-events:none;
+  transform-origin: right center; /* 加粗向左长，不顶出右缘 */
+  /* 1类-5：去掉 width 过渡，只用 transform/opacity（颜色过渡按 --d-1 约定保留） */
   transition: opacity 220ms var(--ease-out),
-              width 140ms var(--ease-out),
+              transform 140ms var(--ease-out),
               background 140ms var(--ease-out);
   will-change: transform, opacity;
 }
@@ -575,9 +567,9 @@ body.show-grid .grid-guide{ opacity:1; }
 .list-wrap:hover .sb.on{ opacity:1; }
 .sb.on:not(.active):hover{ opacity:1; background: var(--c-sb-h); }
 .sb.on{ }
-/* 悬停加粗，方便拖拽 */
-.sb:hover{ width:4px; }
-.sb.dragging{ width:4px; background: var(--c-sb-h); }
+/* 悬停加粗，方便拖拽：用 transform: scaleX(2)，不动 width（1类-5） */
+.sb:hover{ transform: scaleX(2); }
+.sb.dragging{ transform: scaleX(2); background: var(--c-sb-h); }
 
 /* 上下渐隐遮罩，暗示可滚动，不抢眼 */
 /* 列表上下淡入淡出遮罩已删除：半透明 surface 上的渐变会在边界留一条硬线（截图里上下两块“遮蔽”） */
@@ -616,9 +608,10 @@ body.show-grid .grid-guide{ opacity:1; }
   transition: background var(--d-1);
 }
 .task:hover{ background: var(--c-fill); }
-/* 跳转高亮：点候选后，目标行短暂高亮约 600ms（JS 到时去类） */
-.task.flash{ animation: flashBg 600ms var(--ease-out); }
-@keyframes flashBg{ 0%{ background: var(--c-ongoing-fill); } 100%{ background: transparent; } }
+/* 跳转/发送高亮：只用 opacity/transform（1类-6）。新任务从输入框方向
+   （下方）升进列表顶部：translateY(12px)→0 + 淡入，600ms，JS 到时去类 */
+.task.flash{ animation: flashRise 600ms var(--ease-out); }
+@keyframes flashRise{ from{ opacity:.35; transform: translateY(12px); } to{ opacity:1; transform:none; } }
 /* 智能列表里被子任务顶上来的父任务：小字写明是哪个子任务让它上来的，父子关系可见 */
 .task-main.has-boost{ flex-direction:column; align-items:flex-start; justify-content:center; gap:0; }
 .boost-line{
@@ -634,7 +627,7 @@ body.show-grid .grid-guide{ opacity:1; }
 }
 .sub-mark:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
 /* 行内展开的子任务清单（一层） */
-.sub-inline{ padding: 0 4px 4px 30px; display:flex; flex-direction:column; gap:2px; }
+.sub-inline{ padding: 0 4px 4px 32px; display:flex; flex-direction:column; gap:2px; } /* 2A：左缩进 30px→32px，回到 4px 系 */
 .sub-row{ display:flex; align-items:center; gap:8px; min-height:24px; font-size: var(--fs-label); color: var(--c-ink-2); }
 .sub-row.done .sub-title{ color: var(--c-ink-3); text-decoration:line-through; }
 .sub-check{
@@ -743,7 +736,9 @@ body.show-grid .grid-guide{ opacity:1; }
   display:grid; place-items:center;
   background: var(--c-prio-fill, transparent);
   box-shadow: inset 0 0 0 1.5px var(--c-ring, var(--c-ink-3));
-  transition: box-shadow var(--d-2), background var(--d-2) var(--ease-out),
+  /* 1类-7：transition 去掉 box-shadow，只留 transform/opacity（颜色过渡按 --d-1 约定保留）；
+     进行中泛光仍是静态 box-shadow，不参与过渡 */
+  transition: background var(--d-2) var(--ease-out),
               transform var(--d-3) var(--ease-out);
 }
 .st-dot .ring svg{
@@ -792,7 +787,7 @@ body.show-grid .grid-guide{ opacity:1; }
 /* 弹出菜单：从圆圈向左弹出 */
 .st-pop{
   position:absolute; z-index:20;
-  right: 34px; top: 50%;
+  right: 32px; top: 50%; /* 2A：right 34px→32px，回到 4px 系 */
   transform: translateY(-50%) scale(.92);
   transform-origin: right center;
   display:flex; flex-direction:column;
@@ -811,6 +806,13 @@ body.show-grid .grid-guide{ opacity:1; }
   opacity:1; pointer-events:auto;
   transform: translateY(-50%) scale(1);
 }
+/* 4A（用户 2026-12-11 确认）：顶/底行翻转，防列表裁剪。
+   默认行居中；靠近列表顶时上沿贴行顶向下开，靠近列表底时下沿贴行底向上开。
+   弹窗挂在 .task（position:relative）内，top:0/bottom:0 即贴 .task 的上下沿。 */
+.st-pop.flip-down{ top:0; transform: translateY(0) scale(.92); transform-origin: right top; }
+.st-pop.flip-down.show{ transform: translateY(0) scale(1); }
+.st-pop.flip-up{ top:auto; bottom:0; transform: translateY(0) scale(.92); transform-origin: right bottom; }
+.st-pop.flip-up.show{ transform: translateY(0) scale(1); }
 .st-pop button{
   display:flex; align-items:center; gap:8px;
   height: 28px; padding: 0 8px;
@@ -823,7 +825,8 @@ body.show-grid .grid-guide{ opacity:1; }
 .st-pop button i{
   width:7px; height:7px; border-radius:50%;
   box-shadow: inset 0 0 0 1.5px var(--c-ink-3);
-  transition: background var(--d-2), box-shadow var(--d-2);
+  /* 1类-7 同规则清理：transition 去掉 box-shadow，只留颜色过渡 */
+  transition: background var(--d-2);
 }
 .st-pop button i.i-pending{ box-shadow: inset 0 0 0 1.5px var(--c-pending); }
 .st-pop button i.i-ongoing{ box-shadow: inset 0 0 0 1.5px var(--c-ongoing); background: var(--c-ongoing); }
@@ -852,7 +855,7 @@ body.show-grid .grid-guide{ opacity:1; }
    ============================================================ */
 .confirm-pop{
   position:absolute; z-index:30; min-width:158px; padding:8px;
-  right:12px; bottom:52px; /* 详情面板：钉在底部操作栏上方 */
+  right:12px; bottom:52px; /* 默认：右下角浮层；行内用 in-row 形态（底部操作栏已于 0.4.0 删除） */
   border-radius:12px;
   background: var(--c-surface);
   backdrop-filter: blur(28px) saturate(1.8);
@@ -864,10 +867,15 @@ body.show-grid .grid-guide{ opacity:1; }
 }
 .confirm-pop.show{ opacity:1; transform: scale(1); pointer-events:auto; }
 .confirm-pop.in-row{
-  right:34px; top:50%; bottom:auto;
+  right:32px; top:50%; bottom:auto; /* 2A：right 34px→32px，回到 4px 系 */
   transform: translateY(-50%) scale(.92); transform-origin: right center;
 }
 .confirm-pop.in-row.show{ transform: translateY(-50%) scale(1); }
+/* 4A：与 .st-pop 同款翻转，行内确认弹窗也防列表裁剪 */
+.confirm-pop.in-row.flip-down{ top:0; transform: translateY(0) scale(.92); transform-origin: right top; }
+.confirm-pop.in-row.flip-down.show{ transform: translateY(0) scale(1); }
+.confirm-pop.in-row.flip-up{ top:auto; bottom:0; transform: translateY(0) scale(.92); transform-origin: right bottom; }
+.confirm-pop.in-row.flip-up.show{ transform: translateY(0) scale(1); }
 .confirm-pop .cf-t{
   font-size: var(--fs-micro); color: var(--c-ink-2);
   padding: 2px 4px 8px; white-space:nowrap;
@@ -881,7 +889,7 @@ body.show-grid .grid-guide{ opacity:1; }
 .confirm-pop .cf-del{ background: var(--c-pending); color:#fff; }
 
 /* ============================================================
-   自定义日历弹窗（替代原生 date input）：216px 宽，塞得进 240px 详情面板
+   自定义日历弹窗（替代原生 date input）：216px 宽，塞得进 248px 详情面板
    ============================================================ */
 .cal-pop{
   position:absolute; z-index:4; width:216px; padding:10px 10px 8px;
@@ -924,30 +932,8 @@ body.show-grid .grid-guide{ opacity:1; }
 }
 .cal-foot button:hover{ background: var(--c-fill); }
 
-.check{
-  width:22px; height:22px; border-radius:50%;
-  border: 1.5px solid var(--c-line-2);
-  display:grid; place-items:center;
-  color: var(--c-ink-1);
-  transition: background var(--d-2) var(--ease-out),
-              border-color var(--d-2),
-              transform var(--d-2) var(--ease-out);
-}
-.check:hover{ border-color: var(--c-ink-3); background: var(--c-fill-2); }
-.check:active{ transform: scale(.84); }
-.check svg{
-  width:11px; height:11px;
-  opacity:0; transform: scale(.4);
-  transition: opacity var(--d-2), transform var(--d-3) var(--ease-out);
-}
-.check.on{
-  background: var(--c-accent); border-color: var(--c-accent); color: var(--c-accent-ink);
-  animation: pop var(--d-3) var(--ease-out);
-}
-.check.on svg{ opacity:1; transform:none; }
-@keyframes pop{
-  0%{ transform: scale(1); } 35%{ transform: scale(1.14); } 100%{ transform: scale(1); }
-}
+/* .check 已删（1类-13）：无任何调用（行内用 .sub-check，详情用 .d-sub-check）；
+   @keyframes pop 随之删除（仅 .check.on 使用）。 */
 
 
 /* ============================================================
@@ -967,7 +953,8 @@ body.show-grid .grid-guide{ opacity:1; }
   line-height: 20px;            /* 居中：等于高度 */
   color: var(--c-ink-2);
   cursor: context-menu;
-  transition: background var(--d-1), box-shadow var(--d-1), color var(--d-1);
+  /* 1类-7 同规则清理：transition 去掉 box-shadow，只留颜色过渡 */
+  transition: background var(--d-1), color var(--d-1);
 }
 .afile:hover{
   background: var(--c-fill-2);
@@ -1131,8 +1118,9 @@ body.show-grid .grid-guide{ opacity:1; }
 .dock.open .rail{ opacity:0; }
 .dock.open .head,
 .dock.open .composer{ opacity:1; transform:none; }
-.dock.open .head{ transition: opacity 220ms var(--ease-out) 20ms, transform 320ms var(--ease-out) 20ms; }
-.dock.open .composer{ transition: opacity 220ms var(--ease-out) 60ms, transform 320ms var(--ease-out) 60ms; }
+/* 1类-12：transition 放到底座选择器上，关闭时也有淡出，不再瞬切 */
+.head{ transition: opacity 220ms var(--ease-out) 20ms, transform 320ms var(--ease-out) 20ms; }
+.composer{ transition: opacity 220ms var(--ease-out) 60ms, transform 320ms var(--ease-out) 60ms; }
 
 /* 入场动画只在"面板从关到开"时跑一次。
    触发条件挂在 .dock.enter 上，开场 620ms 后由 JS 移除该类
@@ -1203,7 +1191,8 @@ body.show-grid .grid-guide{ opacity:1; }
 /* 候选浮层：输入框上方，固定 4 条，超出滚轮滚动；只动 transform/opacity */
 .cand-pop{
   position:absolute; z-index:45; left:12px; right:12px; bottom: calc(100% + 8px);
-  max-height: 124px; overflow-y:auto; overscroll-behavior:contain;
+  max-height: 120px; /* 2类-6：4 行 × 28px + 上下各 4px padding = 120，不露出第 5 行 */
+  overflow-y:auto; overscroll-behavior:contain;
   padding:4px; border-radius: var(--r-ctl);
   background: var(--c-surface);
   backdrop-filter: blur(28px) saturate(1.8);
@@ -1254,8 +1243,8 @@ body.show-grid .grid-guide{ opacity:1; }
   padding:3px 5px; border-radius:6px; white-space:nowrap; color: var(--c-ink-2);
 }
 .d-sub-prio:hover{ background: var(--c-fill); }
-.d-sub-prio.p1{ color: var(--c-high, #e5484d); }
-.d-sub-prio.p2{ color: var(--c-med, #3e8ef7); }
+.d-sub-prio.p1{ color: var(--c-pending); } /* 陶土红 #b85c5c（日间），与主色板一致（2类-5） */
+.d-sub-prio.p2{ color: var(--c-ongoing); } /* 雾蓝 #5b7fa6（日间），与主色板一致（2类-5） */
 .d-sub-prio.p3{ color: var(--c-ink-3); }
 .d-sub-del{
   width:20px; height:20px; flex:0 0 20px; border-radius:6px;
@@ -1363,7 +1352,8 @@ body.show-grid .grid-guide{ opacity:1; }
   height:22px; padding:0 8px; border-radius:6px;
   font-size: var(--fs-micro); line-height:22px; font-weight:500;
   color: var(--c-ink-2); white-space:nowrap;
-  transition: background var(--d-1), color var(--d-1), box-shadow var(--d-2);
+  /* 1类-7：transition 去掉 box-shadow，只留 transform/opacity（颜色过渡保留） */
+  transition: background var(--d-1), color var(--d-1);
 }
 .seg2 button.on{ background: var(--c-surface); color: var(--c-ink-1); box-shadow:0 1px 2px rgba(0,0,0,.14); }
 .slider{ width:110px; flex:0 0 110px; accent-color: var(--c-accent); cursor:pointer; }
@@ -1399,30 +1389,50 @@ body.show-grid .grid-guide{ opacity:1; }
 }
 .log-list .log-item b{ color: var(--c-ink-1); font-weight:600; }
 .log-list .log-item .num{ color: var(--c-ink-3); }
-body.anim-reduced{ --d-2:100ms; --d-3:140ms; }
-body.anim-off{ --d-1:1ms; --d-2:1ms; --d-3:1ms; }
+/* 动画强度：减弱 = 时长减半；关闭 = 全部 1ms（1类-8）。
+   变量 --d-1/--d-2/--d-3/--d-5/--d-collapse 覆盖大部分过渡；
+   硬编码时长（弹窗 160ms、详情 250ms、d-body/d-seq 120ms、滚动条 220ms、
+   发送高亮 600ms、入场淡入 240ms）用下面的覆盖规则一并收敛。 */
+body.anim-reduced{ --d-2:100ms; --d-3:140ms; --d-5:225ms; --d-collapse:125ms; }
+body.anim-reduced .confirm-pop, body.anim-reduced .cal-pop,
+body.anim-reduced .view-menu, body.anim-reduced .cand-pop{ transition-duration:80ms; }
+body.anim-reduced .detail-side{ transition-duration:125ms; }
+body.anim-reduced .d-body, body.anim-reduced .d-seq{ transition-duration:60ms; }
+body.anim-reduced .sb{ transition-duration:110ms; }
+body.anim-reduced .task.flash{ animation-duration:300ms; }
+body.anim-reduced .dock.enter .list > *, body.anim-reduced .dock.enter .head,
+body.anim-reduced .dock.enter .composer{ animation-duration:120ms; }
+body.anim-off{ --d-1:1ms; --d-2:1ms; --d-3:1ms; --d-5:1ms; --d-collapse:1ms; }
+body.anim-off .confirm-pop, body.anim-off .cal-pop,
+body.anim-off .view-menu, body.anim-off .cand-pop,
+body.anim-off .detail-side, body.anim-off .d-body,
+body.anim-off .d-seq, body.anim-off .sb{ transition-duration:1ms !important; }
+body.anim-off .task.flash, body.anim-off .dock.enter .list > *,
+body.anim-off .dock.enter .head, body.anim-off .dock.enter .composer{
+  animation-duration:1ms !important; animation-delay:0ms !important;
+}
 body.no-manual-sort .grip{ opacity:0 !important; pointer-events:none; }
 
 /* ============================================================
    12b. 同级详情面板 — #dock 的子元素，位于主面板左侧
    不是弹窗：无遮罩、主面板不遮暗、列表仍可操作。
-   240 宽、高度随内容自适应（上限 100% = 窗口高 400；预览的 360 上限
+   248 宽、高度随内容自适应（上限 100% = 窗口高 400；预览的 360 上限
    在真机上改为窗口高，见报告）；左贴窗口左缘（left:0），
    顶部与主面板顶边对齐（top:0，不用预览里 Math.max(8,…) 的 8px）。
    入场：从主面板后方横向滑出（translateX(16px)+淡入 250ms，只动 transform/opacity）。
    详情开着时 .dock 带 .detail-open：面板宽度锁为 var(--panel-w) 贴右缘，
-   窗口总宽由 JS 调 resize_panel 加到 panelW+248。
+   窗口总宽由 JS 调 resize_panel 加到 panelW+248（248 详情，无缝，1类-3）。
    收起时 .dock:not(.open) .detail-side{display:none} 兜底，绝不露出详情左缘。
    ============================================================ */
 .detail-side{
   position:absolute; left:0; top:0; z-index:30;
-  width:240px; height:auto; max-height:100%;
+  width:248px; height:auto; max-height:100%;
   display:flex; flex-direction:column;
   border-radius: var(--r-panel);
-  background: var(--c-surface);
-  /* 与主面板同款：Acrylic 打底 + 小幅页内 blur + 饱和 */
-  backdrop-filter: blur(16px) saturate(1.6);
-  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  background: var(--c-surface-solid);
+  /* 与主面板同款：默认实心（1类-1）；玻璃 / 液态由 html[data-material] 规则恢复 */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: 0 0 0.5px var(--c-bd); /* 贴边：只留发丝 ring，不留投影 */
   overflow:hidden;
   opacity:0; pointer-events:none;
@@ -1447,17 +1457,17 @@ body.no-manual-sort .grip{ opacity:0 !important; pointer-events:none; }
 }
 /* ============================================================
    面板材质 — html[data-material] 切换，作用于主面板与详情面板
-   真正的桌面模糊在窗口级：tauri.conf.json 的 windowEffects acrylic
-   （DWM 实时模糊壁纸与身后窗口）。CSS backdrop-filter 永远模糊不了
-   桌面壁纸（Tauri 维护者原话），所以这里的 blur 只做页内质感，不再放大。
-   solid：实心不透明底色，无 backdrop-filter（把 Acrylic 盖住）；
-   glass：Acrylic 打底 + 半透明着色 / 饱和 / 内侧高光；
-   liquid：Acrylic 打底 + SVG 折射层（JS 用 vendored liquid-glass.js
+   CSS backdrop-filter 永远模糊不了桌面壁纸（Tauri 维护者原话），
+   所以这里的 blur 只做页内质感，不再放大。窗口本身已不透明
+   （tauri.conf.json transparent:false，windowEffects acrylic 已删，1类-2），
+   玻璃 / 液态档的半透明只是页内着色，不再依赖系统 Acrylic。
+   solid：实心不透明底色，无 backdrop-filter；
+   glass：半透明着色 / 饱和 / 内侧高光；
+   liquid：SVG 折射层（JS 用 vendored liquid-glass.js
      挂 feDisplacementMap，内联 backdrop-filter；切离时 destroy 清掉，
      回退到下面这组 CSS）+ 高光。折射只放在面板上，不放大 blur，
      不给全屏元素加位移滤镜。
-   Windows 关闭透明度时 Acrylic 失效，面板靠这层半透明底色 + 发丝 ring
-   兜底，始终可读；系统要求降低透明度时直接走实心。
+   系统要求降低透明度时直接走实心。
    0.4.4 起默认 solid：实测 Acrylic 在该机上未生效，半透明会让壁纸透
    进来冲淡文字；实心是唯一在任何机器上都可读的默认。材质选项保留，
    用户仍可在设置里切回玻璃 / 液态。已存 glass/liquid 由 JS 一次性迁
@@ -1486,6 +1496,9 @@ html[data-material="solid"] .cand-pop{
 html[data-material="glass"] .panel,
 html[data-material="glass"] .detail-side{
   background: var(--c-surface);
+  /* 玻璃档恢复页内 blur（基础已改为实心无滤镜，见 1类-1） */
+  backdrop-filter: blur(16px) saturate(1.6);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
   box-shadow: 0 0 0.5px var(--c-bd),
               inset 0 1px 0 var(--c-liquid-line);
 }
@@ -1654,7 +1667,6 @@ html[data-material="liquid"] .detail-side{
   <div class="rail" id="rail" title="点击展开"></div>
 
   <div class="panel" id="panel">
-    <div class="rz rz-l" data-rz="left" title="拖动调整宽度"></div>
     <div class="rz rz-b" data-rz="bottom" title="拖动调整高度"></div>
     <div class="rz rz-bl" data-rz="both"></div>
     <div class="head" data-tauri-drag-region>
@@ -1723,8 +1735,8 @@ html[data-material="liquid"] .detail-side{
             <button class="sw" data-set="grid" role="switch" aria-checked="false"><span class="knob"></span></button>
           </div>
           <div class="set-row">
-            <div class="set-label"><span class="set-t">面板宽度</span><span class="set-d">260–320px，当前 <b class="num" id="panelWVal">260</b>px</span></div>
-            <input type="range" class="slider" data-range="panelW" min="260" max="320" step="2" value="260">
+            <div class="set-label"><span class="set-t">面板宽度</span><span class="set-d">固定 260px（详情打开时窗口总宽 508px）</span></div>
+            <span class="num" id="panelWVal">260</span>
           </div>
           <!-- 窄条宽度滑杆已删（0.4.0）：收起条固定为 4px 可见条 + 20px 命中区，旧存值忽略 -->
           <div class="set-row set-row--stack">
@@ -1734,7 +1746,7 @@ html[data-material="liquid"] .detail-side{
             </div>
           </div>
           <div class="set-row set-row--stack">
-            <div class="set-label"><span class="set-t">面板材质</span><span class="set-d">实心完全不透光；毛玻璃 / 液态玻璃走系统 Acrylic 实时模糊，液态玻璃另加边缘折射</span></div>
+            <div class="set-label"><span class="set-t">面板材质</span><span class="set-d">实心完全不透光；毛玻璃半透明着色，液态玻璃另加边缘折射</span></div>
             <div class="seg2" data-seg="material">
               <button data-val="solid">实心</button><button data-val="glass">毛玻璃</button><button data-val="liquid">液态玻璃</button>
             </div>
@@ -1906,6 +1918,8 @@ html[data-material="liquid"] .detail-side{
     </div>
   </div>
 </div>
+<!-- 栅格参考线（1类-10）：body 的直接子元素，CSS .grid-guide / body.show-grid 控制显隐 -->
+<div class="grid-guide"></div>
 
 <script>
 /* 早期错误捕获：任何脚本错误都尝试写入本地日志，便于在真机排查白屏 */
@@ -1949,12 +1963,12 @@ const seedGroups = () => ([
 ]);
 
 const seed = () => ([
-  { id:nid(), title:'重构贴边吸附的窗口约束', note:'收起时宽度只留 26px，展开要保证内容区不触发滚动条跳变。注意多屏 DPI 缩放。', status:'ongoing', done:false,
+  { id:nid(), title:'重构贴边吸附的窗口约束', note:'收起时宽度只留 20px，展开要保证内容区不触发滚动条跳变。注意多屏 DPI 缩放。', status:'ongoing', done:false,
     files:[
       {name:'tauri.conf.json',size:'1.2 KB'},
       {name:'dock-design.sketch',size:'3.8 MB'}
     ] },
-  { id:nid(), title:'写圆角与模糊的 token 表', note:'统一 24px 面板圆角、14px 卡片圆角，模糊层用 backdrop-filter。', status:'pending', done:false,
+  { id:nid(), title:'写圆角与模糊的 token 表', note:'统一 24px 面板圆角、14px 卡片圆角，面板默认实心。', status:'pending', done:false,
     files:[{name:'tokens.css',size:'640 B'}] },
   { id:nid(), title:'确认「日 / 月」主题的色阶', note:'', status:'pending', done:false, files:[] },
   { id:nid(), title:'整理文件关联的字段结构', note:'路径只在真机上有效，原型阶段存文件名 + 大小即可。', status:'ongoing', done:false,
@@ -2063,9 +2077,8 @@ function taskOrder(a, b){
    平局决胜：(createdAt % 1000) / 1000（0–0.99），不用 Math.random()，
    多次渲染顺序稳定。
    时段加成只给“有到期分量”的任务（逾期/今天/明天），3 天内那档不享受。
-   注意：晚间窗口 cap 20 是推断值——用户只说了中午 cap 10、下午 cap 15，
-   并说“越晚加的越多”，晚间按 +5 的规律推到 20，需用户确认或改掉。
-   三个窗口是开源默认值（不写死某一个人的作息），可在设置里改 JSON。
+   晚间窗口 cap 20 已由用户于 2026-12-11 10:04 确认（中午 cap 10、下午 cap 15、
+   晚间 cap 20）。三个窗口是开源默认值（不写死某一个人的作息），可在设置里改 JSON。
    ============================================================ */
 const SMART_SCORE_DEFAULTS = {
   version: 1,
@@ -2616,10 +2629,11 @@ document.addEventListener('keydown', e => {
    会导致备注编辑时面板被收起。收起改为点击头部按钮或托盘隐藏。 */
 
 /* ============================================================
-   窗口缩放（左/下/左下角拖拽）
+   窗口缩放（下 / 左下角拖拽调高度；面板宽固定 260，见 1类-11）
    ============================================================ */
 (() => {
-  const MIN_W = 260, MAX_W = 520, MIN_H = 260, MAX_H = 900;
+  /* 面板宽固定 260：详情开着时窗口总宽 508 = 260+248，关着时 260；只调高度 */
+  const PANEL_W = 260, DETAIL_W = 248, MIN_H = 260, MAX_H = 900;
   let drag = null;
 
   document.addEventListener('pointerdown', e => {
@@ -2643,28 +2657,17 @@ document.addEventListener('keydown', e => {
   document.addEventListener('pointermove', e => {
     if (!drag) return;
 
-    let w = drag.startW;
     let h = drag.startH;
 
-    /* 窗口贴右边缘：鼠标左移 → 左边界外扩 → 宽度增加 */
-    if (drag.dir === 'left' || drag.dir === 'both'){
-      w = drag.startW - (e.screenX - drag.startX);
-    }
+    /* 只调高度：'bottom' / 'both' 都只动纵向；宽固定 260，不再跟鼠标横向走 */
     if (drag.dir === 'bottom' || drag.dir === 'both'){
       h = drag.startH + (e.screenY - drag.startY);
     }
 
     h = Math.max(MIN_H, Math.min(MAX_H, Math.round(h)));
-    /* 详情开着时拖的是总宽：panelW = 总宽 − 248，再按 260–320 钳制；
-       详情关着时保持原有行为（总宽即面板宽，上限 520）。 */
-    let panelW;
-    if (detailId){
-      panelW = Math.max(260, Math.min(320, Math.round(w - 248)));
-      w = panelW + 248;
-    } else {
-      w = Math.max(MIN_W, Math.min(MAX_W, Math.round(w)));
-      panelW = w;
-    }
+    /* 宽固定：不论拖哪条边，宽只取 260（详情开着 260+248=508）；只调高度 */
+    const panelW = PANEL_W;
+    const w = detailId ? panelW + DETAIL_W : panelW;
     drag.w = w; drag.h = h; drag.panelW = panelW;
     /* 拖动时栅格列宽实时跟随面板宽（不是总宽） */
     document.documentElement.style.setProperty('--panel-w', panelW + 'px');
@@ -2676,16 +2679,10 @@ document.addEventListener('keydown', e => {
 
   document.addEventListener('pointerup', () => {
     if (!drag) return;
-    const w = drag.panelW;
     drag = null;
     document.body.style.userSelect = '';
-    /* 面板宽落盘：只在设置滑杆范围 260–320 内同步 settings.panelW（落盘的是
-       panelW 部分，不是总宽）；手柄仍可拖到 520，超出部分不覆盖设置值，
-       下次启动以设置为准 */
-    if (typeof w === 'number' && w >= 260 && w <= 320){
-      settings.panelW = w;
-      saveSettings(); syncSettingsUI();
-    }
+    /* 宽固定 260，不再落盘（拖到 520 不落盘的问题随之消除，见 2类-8）；
+       高度不落盘（与旧行为一致）。 */
   });
 })();
 
@@ -2827,8 +2824,8 @@ function addTask(){
     const row = listEl.querySelector(`.task[data-id="${newId}"]`);
     if (!row) return;
     row.scrollIntoView({ block:'nearest', behavior:'smooth' });
-    /* 与 jumpToTask 同款高亮：CSS .task.flash（600ms），不用 WAAPI，
-       颜色与时长统一，动画结束由 timeout 去类（与 jumpToTask 一致）。 */
+    /* 与 jumpToTask 同款高亮：CSS .task.flash（600ms，只动 opacity/transform，
+       从下方升起），不用 WAAPI，动画结束由 timeout 去类（与 jumpToTask 一致）。 */
     row.classList.add('flash');
     setTimeout(() => row.classList.remove('flash'), 650);
   });
@@ -3046,6 +3043,22 @@ listEl.addEventListener('click', e => {
 /* ============================================================
    状态选择弹层
    ============================================================ */
+/* 4A：行内弹窗翻转（状态/删除共用，日历弹窗已有自己的翻转逻辑，不动它）。
+   弹窗挂在 .task 内、默认行居中；行中心离列表顶/底不足弹窗半高时，
+   改贴 .task 上沿向下开（flip-down）或下沿向上开（flip-up），保证不超出列表边界。 */
+function popFlipClass(pop, taskEl){
+  if (!pop || !taskEl || !listEl) return;
+  const listRect = listEl.getBoundingClientRect();
+  const refRect = taskEl.getBoundingClientRect();
+  const popH = pop.offsetHeight || 230;
+  const half = popH / 2;
+  const centerToTop = (refRect.top + refRect.height / 2) - listRect.top;
+  const centerToBottom = listRect.bottom - (refRect.top + refRect.height / 2);
+  pop.classList.remove('flip-down', 'flip-up');
+  if (centerToTop < half) pop.classList.add('flip-down');
+  else if (centerToBottom < half) pop.classList.add('flip-up');
+}
+
 let popEl = null;
 
 function closeStatusPop(){
@@ -3086,6 +3099,7 @@ function openStatusPop(anchor, t){
   // 插在状态圈所在行的 row 内，才能相对定位到按钮左侧
   anchor.parentElement.appendChild(pop);
   popEl = pop;
+  popFlipClass(pop, anchor.closest('.task')); /* 4A：顶/底行翻转 */
 
   requestAnimationFrame(() => pop.classList.add('show'));
 
@@ -3168,6 +3182,7 @@ function openConfirmPop(opts){
     `<button type="button" class="cf-btn cf-del">${opts.confirmText || '删除'}</button></div>`;
   opts.container.appendChild(pop);
   confirmPopEl = pop;
+  if (opts.inRow) popFlipClass(pop, opts.container); /* 4A：行内确认弹窗顶/底行翻转 */
   requestAnimationFrame(() => pop.classList.add('show'));
   pop.addEventListener('click', ev => {
     ev.stopPropagation();
@@ -3284,7 +3299,7 @@ function openCalPop(triggerBtn, t, subIdx){
    打开时焦点进面板标题，关闭后回原任务行。
    位置固定：left:0、top:0（顶对齐），窗口只有 400 高，
    详情 max-height:100% 即窗口高（预览的 360 上限在此改为 100%）。
-   打开时窗口加宽到 panelW+248（240 详情 + 8px 缝），关闭时恢复；
+   打开时窗口加宽到 panelW+248（248 详情，无缝，1类-3），关闭时恢复；
    closeDetail 先淡出详情、再调 resize_panel 并 await、最后去类清 detailId：
    淡出与 resize 不再同时发生，避免软件渲染下重绘卡顿；
    保证 setOpen(false) 收起时窗口已恢复窄宽。
@@ -3344,7 +3359,7 @@ async function openDetail(t){
   if (!switching){
     /* 打开方向与关闭方向对称：先把窗口加宽到位，再显示详情。
        旧代码是“加宽与显示同时发生”：详情淡入的头几帧窗口还是 260px 宽，
-       240px 的详情会先盖住主面板、等窗口加宽后才落到左侧正确位置，
+       248px 的详情会先盖住主面板、等窗口加宽后才落到左侧正确位置，
        造成一次鬼影/闪烁。切换任务时窗口本来就是宽的，不用等。 */
     await expandForDetail();
     if (detailId !== t.id) return; /* 等待期间用户点了别的行或关了详情 */
@@ -3844,6 +3859,8 @@ function mergeSettings(saved){
   m.hotkeys = Object.assign({}, SET_DEFAULTS.hotkeys, (saved && saved.hotkeys) || {});
   /* railW 已废弃（0.4.0 收起条固定 4px + 20px 命中区）：旧存值忽略，不再读 */
   delete m.railW;
+  /* 面板宽固定 260（1类-11）：旧存值忽略，不再跟滑杆/拖拽走 */
+  m.panelW = 260;
   /* 0.4.4 材质迁移（一次性）：默认改实心。旧存值是 glass/liquid 时改 solid——
      只改默认值不够，老用户存里还是毛玻璃，拉下新版也不会变实心。
      原因：透明窗口下 CSS backdrop-filter 无法模糊桌面壁纸，Acrylic 在
@@ -3958,9 +3975,10 @@ function applyThemeMode(){
   try { localStorage.setItem('litenote-theme', effectiveTheme()); } catch (_) {}
 }
 function applyPanelWidth(w){
-  /* 详情开着时窗口总宽 = 面板宽 + 248（240 详情 + 8 缝）；关着时总宽即面板宽。
-     注意：之前注释写的是“12 缝”，与 248 = 240+8 不符，已纠正。 */
-  const total = detailId ? Math.round(w) + 248 : Math.round(w);
+  /* 详情开着时窗口总宽 = 面板宽 + 248（248 详情，无缝）；关着时总宽即面板宽。
+     面板宽固定 260（1类-11）：传入值 w 只保留兼容调用，一律按 260 算。 */
+  const pw = 260;
+  const total = detailId ? pw + 248 : pw;
   if (window.LiteNote && window.LiteNote.IS_TAURI){
     window.LiteNote.invoke('resize_panel', { width: total, height: window.innerHeight }).catch(() => {});
   }

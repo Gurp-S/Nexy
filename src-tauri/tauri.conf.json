@@ -15,12 +15,7 @@
         "height": 400,
         "visible": true,
         "decorations": false,
-        "transparent": true,
-        "windowEffects": {
-          "effects": [
-            "acrylic"
-          ]
-        },
+        "transparent": false,
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "shadow": false,
