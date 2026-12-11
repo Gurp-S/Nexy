@@ -1,6 +1,6 @@
 [package]
 name = "litenote"
-version = "0.4.2"
+version = "0.4.3"
 description = "贴边待办"
 edition = "2021"
 rust-version = "1.77"

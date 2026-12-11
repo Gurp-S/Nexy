@@ -371,7 +371,7 @@ fn resize_panel(window: WebviewWindow, width: u32, height: u32) -> Result<(), St
     // + 直接 move_to（同步），两步之间窗口先以新宽停在旧 x（右缘出屏）
     // 或先移到新 x 仍是旧宽（右缘留缝），拖拽缩放与详情加宽/恢复时每帧都闪。
     let y = window.outer_position().map(|p| p.y).unwrap_or(0);
-    move_resize_to(window, x, y, pw2, ph2);
+    move_resize_to(&window, x, y, pw2, ph2);
     Ok(())
 }
 
