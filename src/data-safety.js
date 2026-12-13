@@ -78,6 +78,7 @@ function normalizeSnapshot(raw){
       noveltyBonus: Number(t.noveltyBonus) || 0,
       remindAt: Number(t.remindAt) || 0,
       remindedAt: Number(t.remindedAt) || 0,
+      repeat: ['daily','weekly','monthly'].includes(t.repeat) ? t.repeat : '',
       files: Array.isArray(t.files) ? t.files
         .filter(f => f && typeof f.name === 'string')
         .map(f => ({
@@ -138,6 +139,7 @@ function buildMarkdown(groups, tasks, nowMs){
       const meta = [];
       if (t.due) meta.push('截止 ' + t.due);
       if (Number(t.remindAt) > 0) meta.push('提醒 ' + new Date(Number(t.remindAt)).toLocaleString('zh-CN'));
+      if (t.repeat) meta.push({ daily:'每天', weekly:'每周', monthly:'每月' }[t.repeat] + '重复');
       if (prio[t.priority]) meta.push(prio[t.priority] + '优先级');
       if (t.status === 'ongoing' && !t.done) meta.push('进行中');
       if (t.done && t.completedBy === 'agent') meta.push('Agent 完成');

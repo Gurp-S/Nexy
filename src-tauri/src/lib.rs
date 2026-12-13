@@ -1,3 +1,5 @@
+pub mod mcp;
+
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -314,6 +316,8 @@ struct TaskRow {
     remind_at: i64,
     reminded_at: i64,
     completed_by: String,
+    #[serde(default)]
+    repeat: String,
 }
 
 #[derive(Deserialize)]
@@ -407,7 +411,7 @@ async fn save_batch(app: AppHandle, batch: SaveBatch) -> Result<(), String> {
     }
     for t in &batch.tasks {
         exec!(sqlx::query(
-            "INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            "INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         )
         .bind(&t.id)
         .bind(&t.gid)
@@ -429,7 +433,8 @@ async fn save_batch(app: AppHandle, batch: SaveBatch) -> Result<(), String> {
         .bind(t.novelty_bonus)
         .bind(t.remind_at)
         .bind(t.reminded_at)
-        .bind(&t.completed_by));
+        .bind(&t.completed_by)
+        .bind(&t.repeat));
     }
     for f in &batch.files {
         exec!(sqlx::query(
@@ -861,7 +866,8 @@ pub fn run() {
             set_window_state,
             toggle_visible,
             show_panel,
-            init_dock
+            init_dock,
+            mcp_config_text
         ])
         .on_window_event(|window, event| {
             match event {
@@ -912,6 +918,12 @@ fn show_panel(window: WebviewWindow) -> Result<(), String> {
     apply_expanded(&window);
     let _ = window.set_focus();
     Ok(())
+}
+
+/// 设置页「复制 MCP 接入配置」：当前 exe 路径 + --mcp 的 JSON。
+#[tauri::command]
+fn mcp_config_text() -> String {
+    mcp::config_text()
 }
 
 /// 前端就绪后调用：补齐 setup 里本该做的事（置顶、托盘、初始贴边）。

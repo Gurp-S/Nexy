@@ -270,6 +270,21 @@ settingsView.addEventListener('click', e => {
       persist(); render();
       act.classList.remove('armed'); act.textContent = '清空';
       toast(n ? ('已清空 ' + n + ' 条已归档') : '没有已归档任务');
+    } else if (a === 'copy-mcp-config'){
+      /* MCP 接入配置：Rust 给当前 exe 路径，复制后粘到 Agent 客户端 */
+      if (!window.LiteNote || !window.LiteNote.IS_TAURI){ toast('MCP 配置需要在桌面版里复制'); return; }
+      window.LiteNote.invoke('mcp_config_text').then(async text => {
+        let ok = false;
+        try { await navigator.clipboard.writeText(text); ok = true; } catch (_) {}
+        if (!ok){
+          const ta = document.createElement('textarea');
+          ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.select();
+          try { ok = document.execCommand('copy'); } catch (_) {}
+          ta.remove();
+        }
+        toast(ok ? 'MCP 配置已复制，粘到 Agent 客户端即可' : '复制失败，请重试');
+      }).catch(() => toast('复制失败，请重试'));
     } else if (a === 'reset-smart-score'){
       /* 0.4.1：智能评分配置恢复默认（threshold 20 / maxShown 10 / 全部权重与窗口） */
       settings.smartScore = cloneSmartScore();
@@ -437,3 +452,50 @@ document.addEventListener('keydown', e => {
   }
 });
 
+
+/* ============================================================
+   MCP 外部变更自动刷新（2026-12-13）：Agent 经 MCP 写库时事务内
+   bump settings.mcp_rev，面板每 2 秒轮询一次，变化就重载数据重渲染，
+   不用重启。本机有未落盘编辑或正在输入（添加栏/备注）时先等，
+   下一轮再重载，不覆盖刚敲的字。loadAll 会重播种增量保存快照，
+   之后本机保存的 diff 以库里最新状态为基准，不会删掉 Agent 加的任务。
+   ============================================================ */
+let _mcpRevApplied = null;
+let _mcpWatchBusy = false;
+function startMcpWatch(){
+  if (!window.LiteNote || !window.LiteNote.IS_TAURI) return;
+  if (!window.LiteStore || !window.LiteStore.getMcpRev) return;
+  const tick = async () => {
+    if (_mcpWatchBusy) return;
+    _mcpWatchBusy = true;
+    try {
+      const rev = await window.LiteStore.getMcpRev();
+      if (rev == null) return;
+      if (_mcpRevApplied === null){ _mcpRevApplied = rev; return; } /* 首轮只记基准 */
+      if (rev === _mcpRevApplied) return;
+      if (window.LiteStore.isSavePending && window.LiteStore.isSavePending()) return;
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
+      const data = await window.LiteStore.loadAll();
+      if (!data || !data.groups.length) return;
+      groups = data.groups;
+      tasks = data.tasks;
+      if (!groups.some(g => g.id === activeGid)) activeGid = groups[0].id;
+      recentViewed = recentViewed.filter(id => tasks.some(t => t.id === id));
+      settings.recentViewed = recentViewed;
+      syncUid();
+      _mcpRevApplied = rev;
+      settings.dataUpdatedAt = Date.now();
+      scheduleDataSafety();
+      if (typeof scheduleReminders === 'function') scheduleReminders();
+      render();
+      if (detailId){
+        if (detailTask()) renderDetail(); else closeDetail();
+      }
+      toast('Agent 已更新待办');
+    } catch (e) { console.warn('mcp watch failed', e); }
+    finally { _mcpWatchBusy = false; }
+  };
+  tick();
+  setInterval(tick, 2000);
+}

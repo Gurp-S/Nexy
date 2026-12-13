@@ -14,7 +14,8 @@
     "check:capture": "node scripts/check-capture.mjs",
     "check:boot": "node scripts/check-boot.mjs",
     "check:store": "node scripts/check-store-batch.mjs",
-    "check:perf": "node scripts/check-perf-guide.mjs"
+    "check:perf": "node scripts/check-perf-guide.mjs",
+    "check:mcp": "node scripts/check-mcp.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

@@ -28,7 +28,7 @@ const tasks = [
   { id: 't1', gid: 'g1', title: '写周报', note: '附上数据', status: 'ongoing', done: false,
     createdAt: 1000, due: '2026-12-12', priority: 1, completedAt: 0, source: 'user',
     preview: '', agentSession: '', sequential: false, views: 3, noveltyBonus: 0,
-    remindAt: 1797000000000, remindedAt: 0,
+    remindAt: 1797000000000, remindedAt: 0, repeat: 'weekly',
     subtasks: [{ id: 's1', title: '收集数据', done: true, due: '', priority: 2, completedAt: 2500, completedBy: 'agent' }],
     files: [{ name: 'a.txt', size: '1 KB', path: 'D:\\a.txt', checked: true, missing: false }] },
   { id: 't2', gid: 'g0', title: '买牛奶', note: '', status: 'pending', done: true,
@@ -47,6 +47,8 @@ eq(snap.tasks.length, 2, '快照 tasks 往返');
 eq(snap.tasks[0].title, '写周报', '任务标题往返');
 eq(snap.tasks[0].remindAt, 1797000000000, '0.5.7 提醒时刻快照往返');
 eq(snap.tasks[1].remindAt, 0, '旧任务无提醒字段归一化为 0');
+eq(snap.tasks[0].repeat, 'weekly', '重复档快照往返');
+eq(snap.tasks[1].repeat, '', '旧任务无 repeat 归一化为空');
 eq(snap.tasks[0].subtasks[0].done, true, '子任务往返');
 eq(snap.tasks[1].completedBy, 'agent', '蓝绿勾：任务 completedBy=agent 快照往返');
 eq(snap.tasks[0].subtasks[0].completedBy, 'agent', '蓝绿勾：子任务 completedBy=agent 快照往返');

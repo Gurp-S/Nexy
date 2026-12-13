@@ -125,8 +125,10 @@ eq(S.smartReason(base({ due: '2026-12-09', priority: 2 }), cfg, NOW), '逾期2�
 eq(S.smartReason(base({ due: '2026-12-11' }), cfg, NOW), '今天', '原因：今天到期');
 eq(S.smartReason(base({ due: '2026-12-12', priority: 2 }), cfg, NOW), '明天',
   '原因：明天到期 20 > 中优先级 15');
-eq(S.smartReason(base({ priority: 1, due: '2026-12-11' }), cfg, NOW), '高优先',
-  '原因：高优先级 40 > 今天到期 30');
+eq(S.smartReason(base({ priority: 1, due: '2026-12-11' }), cfg, NOW), '今天',
+  '原因：高优先不进文字（点已表达），只留今天到期');
+eq(S.smartReason(base({ priority: 1 }), cfg, NOW), null,
+  '原因：只有高优先无其他理由不显示');
 eq(S.smartReason(base({ status: 'ongoing', priority: 2 }), cfg, NOW), '进行中',
   '原因：进行中 20 > 中优先级 15');
 eq(S.smartReason(base({ source: 'agent', priority: 2 }), cfg, NOW), '待确认',
@@ -142,18 +144,34 @@ eq(S.smartReason(base({ due: '2026-12-12', status: 'ongoing' }), cfg, NOW), '明
 // 原因小字信息：合并到期 + 类别（标题下第二行，无胶囊）
 eq(S.smartReasonInfo(base({ due: '2026-12-09', priority: 2 }), cfg, NOW).text, '逾期 2 天', '小字：逾期文案');
 eq(S.smartReasonInfo(base({ due: '2026-12-09', priority: 2 }), cfg, NOW).kind, 'overdue', '小字：逾期类别');
-eq(S.smartReasonInfo(base({ priority: 1, due: '2026-12-12' }), cfg, NOW).text, '高优先 · 明天到期', '小字：高优先合并到期');
-eq(S.smartReasonInfo(base({ priority: 1, due: '2026-12-12' }), cfg, NOW).kind, 'priority', '小字：高优先类别');
+eq(S.smartReasonInfo(base({ priority: 1, due: '2026-12-12' }), cfg, NOW).text, '明天到期', '小字：高优先去字只留到期');
+eq(S.smartReasonInfo(base({ priority: 1, due: '2026-12-12' }), cfg, NOW).kind, 'priority', '小字：高优先保留红点类别');
+eq(S.smartReasonInfo(base({ priority: 1 }), cfg, NOW), null, '小字：只有高优先整行不显示');
 eq(S.smartReasonInfo(base({ status: 'ongoing', priority: 2 }), cfg, NOW).text, '进行中', '小字：进行中');
 eq(S.smartReasonInfo(base({ createdAt: todayCreated, noveltyBonus: 25 }), cfg, NOW), null, '小字：弱原因不显示');
 // 紧急子任务只参与打分：有父任务主原因时不覆盖小字行
 const urgentSub = [{ id:'s', title:'确认边界情况', done:false, due:'2026-12-11', priority:1 }];
 eq(S.smartReasonInfo(base({ priority:1, due:'2026-12-10', subtasks:urgentSub }), cfg, NOW).text,
-  '高优先 · 逾期 1 天', '小字：紧急子任务不覆盖高优先/逾期主原因');
+  '逾期 1 天', '小字：紧急子任务不覆盖逾期主原因、高优先去字');
 eq(S.smartReasonInfo(base({ status:'ongoing', priority:2, subtasks:urgentSub }), cfg, NOW).text,
   '进行中', '小字：紧急子任务不覆盖进行中主原因');
 eq(S.smartReasonInfo(base({ priority:2, subtasks:urgentSub }), cfg, NOW).text,
   '子任务紧急', '小字：仅紧急子任务原因时才显示子任务紧急');
+// 噪声治理：最多两段、同义去重（2026-12-13 用户定）
+eq(S.smartReasonInfo(base({ due:'2026-12-12', repeat:'daily' }), cfg, NOW).text,
+  '每天重复', '小字：重复吞掉明天到期，不叠两段同义时间');
+eq(S.smartReasonInfo(base({ due:'2026-12-11', repeat:'weekly' }), cfg, NOW).text,
+  '每周重复', '小字：重复吞掉今天到期');
+eq(S.smartReasonInfo(base({ priority:1, status:'ongoing', due:'2026-12-12', repeat:'daily' }), cfg, NOW).text,
+  '进行中 · 每天重复', '小字：高优先去字腾段给进行中 + 重复，上限两段');
+eq(S.smartReasonInfo(base({ status:'ongoing', due:'2026-12-12', repeat:'monthly' }), cfg, NOW).text,
+  '进行中 · 每月重复', '小字：状态 + 重复两段');
+eq(S.smartReasonInfo(base({ priority:1, due:'2026-12-09', repeat:'daily' }), cfg, NOW).text,
+  '逾期 2 天 · 每天重复', '小字：逾期不被重复吞，且不再加第三段');
+eq(S.smartReasonInfo(base({ source:'agent', priority:1, due:'2026-12-12', repeat:'daily' }), cfg, NOW).text,
+  '待确认 · 每天重复', '小字：待确认 + 重复两段，优先级让位');
+eq(S.smartReasonInfo(base({ priority:1, status:'ongoing', due:'2026-12-12' }), cfg, NOW).text,
+  '进行中 · 明天到期', '小字：无重复时高优先去字腾段给进行中 + 到期');
 
 
 if (failures.length) {

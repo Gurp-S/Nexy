@@ -77,14 +77,56 @@ function openStatusPop(anchor, t){
   });
 }
 
+/* 重复任务完成生成下一条：原条进归档保留完成者勾，下一条复制
+   标题/备注/组/优先级/附件/子任务（重置未完成，子任务 due 随主 due 平移），
+   due 按原到期推一档、逾期跳未来不补账（capture-parse nextRepeatDue），
+   提醒保留原提前量。只在未完成->完成跃迁时生成，恢复/重开不重复生成。 */
+function spawnNextRepeat(t){
+  const cap = window.NexyCapture;
+  if (!cap || !cap.normalizeRepeat(t.repeat)) return null;
+  const todayISO = localISO(new Date());
+  const nextDue = cap.nextRepeatDue(t.due, t.repeat, todayISO);
+  const dayMs = 86400000;
+  const shiftDays = t.due && nextDue
+    ? Math.round((new Date(nextDue + 'T00:00:00') - new Date(t.due + 'T00:00:00')) / dayMs) : 0;
+  const shiftISO = iso => {
+    if (!iso || !shiftDays) return iso || '';
+    const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + shiftDays);
+    return localISO(d);
+  };
+  let remindAt = 0;
+  if (Number(t.remindAt) > 0){
+    const lead = cap.remindBaseAt(t.due) - Number(t.remindAt);
+    remindAt = cap.remindBaseAt(nextDue) - lead;
+  }
+  const next = {
+    id: nid(), title: t.title, note: t.note || '', status: 'pending', done: false,
+    gid: t.gid, createdAt: Date.now(), due: nextDue,
+    priority: t.priority, completedAt: 0, completedBy: 'human',
+    source: t.source || 'user', preview: t.preview || '', agentSession: t.agentSession || '',
+    subtasks: subtasksOf(t).map(s => ({
+      id: nid(), title: s.title, done: false, due: shiftISO(s.due),
+      priority: s.priority, completedAt: 0, completedBy: 'human',
+    })),
+    sequential: !!t.sequential, views: 0, noveltyBonus: 0,
+    remindAt, remindedAt: 0, repeat: t.repeat,
+    files: (t.files || []).map(f => ({ ...f })),
+  };
+  const idx = tasks.indexOf(t);
+  tasks.splice(idx >= 0 ? idx + 1 : tasks.length, 0, next);
+  return next;
+}
+
 /* by：完成者，UI 调用默认 human（绿勾）；MCP 将来完成任务传 'agent'（蓝勾） */
 function setState(t, v, by){
   const beforeDone = t.done;
+  let spawned = null;
 
   if (v === 'done'){
     t.done = true;
     if (!t.completedAt) t.completedAt = Date.now();
     t.completedBy = by === 'agent' ? 'agent' : 'human';
+    if (!beforeDone) spawned = spawnNextRepeat(t);
   } else {
     t.done = false;
     t.completedAt = 0;
@@ -97,6 +139,7 @@ function setState(t, v, by){
   if (beforeDone !== t.done){
     render();
     persist();
+    if (spawned) toast('已生成下一次 · ' + fmtDue(spawned.due));
     /* 详情保持打开（任务只是换了分区），同步底部按钮文案与内容 */
     if (detailId === t.id) renderDetail();
     return;

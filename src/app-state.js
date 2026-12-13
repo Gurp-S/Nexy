@@ -114,6 +114,7 @@ tasks.forEach((t, i) => {
   t.completedBy = t.completedBy === 'agent' ? 'agent' : 'human';
   t.remindAt = Number(t.remindAt) || 0;   /* 0.5.7 提醒时刻，0=无 */
   t.remindedAt = Number(t.remindedAt) || 0;
+  t.repeat = ['daily','weekly','monthly'].includes(t.repeat) ? t.repeat : '';
   t.files = t.files || [];
 });
 

@@ -215,11 +215,12 @@ function smartReason(t, cfgArg, nowMs){
     : bucket.kind === 'today' ? '今天'
     : bucket.kind === 'tomorrow' ? '明天'
     : bucket.kind === 'within3' ? '3天内' : null;
+  /* 高优先不进理由文字（2026-12-13 用户定）：状态圈圆心点 +
+     原因行红点已表达，再写“高优先”是重复信息。打分不变。 */
   const cands = [
     { v: r.parts.due, label: dueLabel },
     { v: r.parts.agent, label: '待确认' },
     { v: r.parts.urgentSubtask, label: '子任务' },
-    { v: r.parts.priority, label: t.priority === 1 ? '高优先' : null },
     { v: r.parts.status, label: '进行中' },
     /* 弱原因（今天新建/多次查看）不显示：解释力低还挤标题 */
   ].filter(c => c.v > 0 && c.label);
@@ -247,24 +248,49 @@ function _reasonInfoFromParts(t, cfg, r, nowMs, ctxArg){
     : bucket.kind === 'today' ? '今天到期'
     : bucket.kind === 'tomorrow' ? '明天到期'
     : bucket.kind === 'within3' ? '3 天内到期' : null;
-  const cands = [
-    { v: r.parts.due, kind: bucket.kind === 'overdue' ? 'overdue' : 'due', text: dueText },
-    { v: r.parts.agent, kind: 'agent', text: '待确认' },
-    { v: r.parts.urgentSubtask, kind: 'subtask', text: '子任务紧急' },
-    { v: r.parts.priority, kind: 'priority', text: t.priority === 1 ? '高优先' : null },
-    { v: r.parts.status, kind: 'ongoing', text: '进行中' },
-  ].filter(c => c.v > 0 && c.text);
-  if (!cands.length) return null;
-  /* 紧急子任务只参与打分：只要父任务自身还有可解释原因，就不让
-     “子任务紧急”覆盖小字行主原因；仅剩子任务原因时才显示它。 */
-  const mainCands = cands.filter(c => c.kind !== 'subtask');
-  const ranked = mainCands.length ? mainCands : cands;
-  ranked.sort((a, b) => b.v - a.v);
-  const top = ranked[0];
-  /* 非到期原因时把到期拼在后面，一句话说完，不在两处重复 */
-  const text = (top.kind !== 'due' && top.kind !== 'overdue' && dueText)
-    ? top.text + ' · ' + dueText : top.text;
-  return { text, kind: top.kind };
+  /* 噪声治理（2026-12-13 用户定）：小字最多两段、同义去重。
+     重复与非逾期到期同属时间族，只留重复（“每天重复”已含下一次
+     节奏，再叠“明天到期”是重复信息）；逾期是异常信号不被吞，
+     与重复并列两段后不再加第三段。紧急子任务仍只参与打分，
+     仅剩它时才显示。
+     高优先不占文字段（同日用户定）：状态圈圆心点已表达优先级，
+     原因行只保留红点（kind='priority'）+ 其他理由文字；腾出的
+     一段由次要理由（进行中/待确认等）补位，仍上限两段。
+     只有高优先、无其他理由时整行不显示。打分权重/阈值不变。 */
+  const highPri = r.parts.priority > 0 && t.priority === 1;
+  const repeatLabel = { daily: '每天', weekly: '每周', monthly: '每月' }[t.repeat];
+  const repeatSeg = repeatLabel ? { v: 0, kind: 'due', text: repeatLabel + '重复' } : null;
+  const overdueSeg = bucket.kind === 'overdue'
+    ? { v: r.parts.due, kind: 'overdue', text: dueText } : null;
+  const dueSeg = (!repeatSeg && dueText && bucket.kind !== 'overdue')
+    ? { v: r.parts.due, kind: 'due', text: dueText } : null;
+  const agentSeg = r.parts.agent > 0 ? { v: r.parts.agent, kind: 'agent', text: '待确认' } : null;
+  const statusSeg = r.parts.status > 0 ? { v: r.parts.status, kind: 'ongoing', text: '进行中' } : null;
+  let segs;
+  if (overdueSeg){
+    segs = [overdueSeg, repeatSeg || agentSeg || statusSeg].filter(Boolean);
+  } else if (repeatSeg){
+    const first = agentSeg || statusSeg;
+    segs = first ? [first, repeatSeg] : [repeatSeg];
+  } else {
+    const ranked = [dueSeg, agentSeg, statusSeg].filter(Boolean).sort((a, b) => b.v - a.v);
+    if (!ranked.length){
+      return r.parts.urgentSubtask > 0
+        ? { text: '子任务紧急', kind: highPri ? 'priority' : 'subtask' } : null;
+    }
+    if (highPri){
+      /* 高优先腾出的一段给次要理由；属性段在前、到期段在后 */
+      segs = ranked.slice(0, 2);
+      if (segs.length === 2 && segs[0].kind === 'due') segs.reverse();
+    } else {
+      const top = ranked[0];
+      segs = (top.kind !== 'due' && dueSeg) ? [top, dueSeg] : [top];
+    }
+  }
+  segs = segs.slice(0, 2);
+  const kindSeg = segs.slice().sort((a, b) => b.v - a.v)[0];
+  const kind = overdueSeg ? 'overdue' : highPri ? 'priority' : kindSeg.kind;
+  return { text: segs.map(s => s.text).join(' · '), kind };
 }
 
 /* 智能评分配置合并（纯函数，可单测）：saved 为 null/损坏时返回默认深拷贝 */

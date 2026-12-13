@@ -61,6 +61,8 @@
   /* 0.5.7：注册全局快捷键（失败 toast 明说）+ 启动查一次提醒（补弹规则见引擎） */
   applyGlobalHotkey(false);
   checkReminders();
+  /* MCP 外部变更轮询：Agent 写库后面板自动重载（settings-data.js） */
+  if (typeof startMcpWatch === 'function') startMcpWatch();
   /* 首帧已出，再异步与同步文件夹对一次；失败不阻塞、不报错。 */
   if (settings.syncDir) syncNow(true, true).catch(() => {});
 

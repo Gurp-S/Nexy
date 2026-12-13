@@ -4,10 +4,11 @@
      groups(id, name, sort, fixed)
      tasks(id, gid, title, note, status, done, sort, created_at,
            due, priority, completed_at, source, preview, agent_session,
-           subtasks, sequential, views, novelty_bonus, remind_at, reminded_at, completed_by)
+           subtasks, sequential, views, novelty_bonus, remind_at, reminded_at, completed_by, repeat)
    remind_at：提醒时刻毫秒戳，0=无提醒；reminded_at：已弹时刻，0=未弹（只弹一次）。
    子任务只做一层：subtasks TEXT 存 JSON 数组 [{id,title,done,due,priority,completedAt,completedBy}]，
    completed_by/completedBy：完成者 'human'（绿勾）| 'agent'（蓝勾，MCP 完成时传），旧数据默认 human。
+   repeat：重复档 ''|daily|weekly|monthly，旧数据默认 ''。
    priority 1=高/2=中/3=低，缺省 2（中）；sequential INTEGER 0/1（“按顺序做”，默认关）。
    views：打开详情的累计次数（智能评分用，免费 2 次）；novelty_bonus：
    创建时按与上一个任务的间隔算出的新鲜度加成（>48h 得 15，>7d 得 25），
@@ -19,11 +20,29 @@
 (function () {
   const T = window.__TAURI__;
   let db = null;
+  /* SQL 桥（2026-12-13 MCP 落地时查实）：withGlobalTauri 不注入
+     plugin-sql 的 JS（window.__TAURI__.sql 一直是 undefined），
+     桌面端此前实际走 localStorage 兜底、SQLite 是空库，MCP 直连
+     会连到空数据。改手动 invoke 插件命令（plugin:sql|load/execute/
+     select，参数与 @tauri-apps/plugin-sql 一致），不引 npm 包。
+     invoke 不可用（网页预览）或 load 失败才回落 localStorage。 */
+  const invoke = T && T.core && T.core.invoke;
+  const sqlBridge = (T && T.sql) ? T.sql : (invoke ? {
+    load: async path => {
+      await invoke('plugin:sql|load', { db: path });
+      return {
+        execute: (query, values) => invoke('plugin:sql|execute', { db: path, query, values: values || [] }),
+        select: (query, values) => invoke('plugin:sql|select', { db: path, query, values: values || [] }),
+      };
+    },
+  } : null);
+  let sqlFailed = false;
   /* 网页预览兜底（2026-12-11 流程：前端先网页端验证）：
      无 Tauri/SQLite 时数据与设置存 localStorage，刷新不丢；
-     桌面端仍走 SQLite，互不影响。 */
+     桌面端走 SQLite。旧 localStorage 数据首次进 SQLite 时迁移
+     （见 loadAll/loadSettingsInner），不丢用户已有任务与设置。 */
   const WEB_KEY = 'nexy-web-data-v1';
-  const isWeb = () => !(T && T.sql);
+  const isWeb = () => !sqlBridge || sqlFailed;
   function webRead(){
     try { return JSON.parse(localStorage.getItem(WEB_KEY) || 'null'); } catch (_) { return null; }
   }
@@ -62,7 +81,8 @@
       novelty_bonus INTEGER NOT NULL DEFAULT 0,
       remind_at INTEGER NOT NULL DEFAULT 0,
       reminded_at INTEGER NOT NULL DEFAULT 0,
-      completed_by TEXT NOT NULL DEFAULT 'human'
+      completed_by TEXT NOT NULL DEFAULT 'human',
+      repeat TEXT NOT NULL DEFAULT ''
     );
     CREATE TABLE IF NOT EXISTS files (
       id TEXT PRIMARY KEY,
@@ -85,16 +105,22 @@
      并发调用共用同一 Promise；失败清备忘，下次调用可重试。 */
   let openPromise = null;
   function open() {
-    if (!T || !T.sql) return Promise.resolve(null);
+    if (!sqlBridge || sqlFailed) return Promise.resolve(null);
     if (db) return Promise.resolve(db);
     if (!openPromise){
       openPromise = (async () => {
-        const d = await T.sql.load('sqlite:litenote.db');
+        const d = await sqlBridge.load('sqlite:litenote.db');
         await d.execute(SCHEMA);
         await migrateTasks(d);
         db = d;
         return d;
-      })().catch(e => { openPromise = null; throw e; });
+      })().catch(e => {
+        /* SQL 桥不可用：回落 localStorage 兜底，不让桌面端丢数据/白屏 */
+        console.warn('sqlite open failed, falling back to localStorage', e);
+        sqlFailed = true;
+        openPromise = null;
+        return null;
+      });
     }
     return openPromise;
   }
@@ -119,16 +145,20 @@
     if (!names.has('reminded_at')) await d.execute('ALTER TABLE tasks ADD COLUMN reminded_at INTEGER NOT NULL DEFAULT 0');
     /* 蓝绿勾：completed_by 完成者，旧库补列默认 human（绿勾） */
     if (!names.has('completed_by')) await d.execute("ALTER TABLE tasks ADD COLUMN completed_by TEXT NOT NULL DEFAULT 'human'");
+    /* 重复任务：repeat 档位，旧库补列默认 ''（不重复） */
+    if (!names.has('repeat')) await d.execute("ALTER TABLE tasks ADD COLUMN repeat TEXT NOT NULL DEFAULT ''");
+  }
+
+  function webData(){
+    const data = webRead();
+    return data && Array.isArray(data.groups) && Array.isArray(data.tasks)
+      ? { groups: data.groups, tasks: data.tasks } : null;
   }
 
   async function loadAll() {
-    if (isWeb()){
-      const data = webRead();
-      return data && Array.isArray(data.groups) && Array.isArray(data.tasks)
-        ? { groups: data.groups, tasks: data.tasks } : null;
-    }
+    if (isWeb()) return webData();
     const d = await open();
-    if (!d) return null;
+    if (!d) return webData(); /* SQL 桥失败回落 localStorage */
 
     /* 三表并行 select：启动不再串行等三次往返。 */
     const [groupRows, rows, frows] = await Promise.all([
@@ -136,6 +166,18 @@
       d.select('SELECT * FROM tasks ORDER BY sort'),
       d.select('SELECT * FROM files'),
     ]);
+    /* 旧 localStorage 数据迁移（2026-12-13 SQL 桥修复）：库里还没有
+       分组、localStorage 有旧数据时，把旧数据全量写进 SQLite 再返回，
+       MCP 与面板从此同一份数据；只迁一次（迁完库里有分组不再触发）。 */
+    if (!groupRows.length){
+      const legacy = webData();
+      if (legacy && legacy.groups.length){
+        markFullReplace();
+        try { await saveAll(legacy.groups, legacy.tasks); }
+        catch (e) { console.warn('legacy localStorage migration failed', e); }
+        return legacy;
+      }
+    }
     const groups = groupRows.map(g => ({
       id: g.id, name: g.name, fixed: !!g.fixed,
     }));
@@ -188,6 +230,7 @@
       noveltyBonus: Number(t.novelty_bonus) || 0,
       remindAt: Number(t.remind_at) || 0,
       remindedAt: Number(t.reminded_at) || 0,
+      repeat: ['daily','weekly','monthly'].includes(t.repeat) ? t.repeat : '',
       files: (filesByTask.get(t.id) || [])
         .map(f => ({
           name: f.name,
@@ -249,6 +292,7 @@
       if (!(Number(t.views) >= 0)) t.views = 0;
       if (!(Number(t.noveltyBonus) >= 0)) t.noveltyBonus = 0;
       t.completedBy = t.completedBy === 'agent' ? 'agent' : 'human';
+      t.repeat = ['daily','weekly','monthly'].includes(t.repeat) ? t.repeat : '';
       if (Array.isArray(t.subtasks)) t.subtasks.forEach(s => {
         if (![1, 2, 3].includes(+s.priority)) s.priority = 2;
         s.completedBy = s.completedBy === 'agent' ? 'agent' : 'human';
@@ -281,7 +325,7 @@
         sequential: t.sequential ? 1 : 0,
         views: Number(t.views) || 0, noveltyBonus: Number(t.noveltyBonus) || 0,
         remindAt: Number(t.remindAt) || 0, remindedAt: Number(t.remindedAt) || 0,
-        completedBy: t.completedBy,
+        completedBy: t.completedBy, repeat: t.repeat || '',
       });
       (t.files || []).forEach((f, fi) => {
         // 文件 id 带下标：同任务重复添加同名同路径也不撞主键（旧口径）。
@@ -407,15 +451,15 @@
       const t = tasks[i];
       taskIds.push(t.id);
       await d.execute(
-        `INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+        `INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
         [t.id, t.gid, t.title, t.note || '', t.status, t.done ? 1 : 0, i,
          Number(t.createdAt) || now,
          t.due || '', +t.priority, Number(t.completedAt) || 0,
          t.source || 'user', t.preview || '', t.agentSession || '',
          JSON.stringify(Array.isArray(t.subtasks) ? t.subtasks : []),
          t.sequential ? 1 : 0, Number(t.views) || 0, Number(t.noveltyBonus) || 0,
-         Number(t.remindAt) || 0, Number(t.remindedAt) || 0, t.completedBy]
+         Number(t.remindAt) || 0, Number(t.remindedAt) || 0, t.completedBy, t.repeat || '']
       );
       const files = t.files || [];
       for (let fi = 0; fi < files.length; fi++) {
@@ -450,7 +494,7 @@
   async function saveAllInner(groups, tasks) {
     if (isWeb()){ webWrite({ groups: groups || [], tasks: tasks || [] }); return; }
     const d = await open();
-    if (!d) return;
+    if (!d){ webWrite({ groups: groups || [], tasks: tasks || [] }); return; }
     groups = groups || [];
     tasks = tasks || [];
 
@@ -489,16 +533,35 @@
     return run;
   }
 
-  /* 防抖保存：连续操作只落盘一次 */
+  /* 防抖保存：连续操作只落盘一次。
+     savePending 供 MCP 外部变更重载判断：本机还有未落盘编辑时
+     先等它落盘再重载，不拿库里版本覆盖刚敲的字。 */
   let timer = 0;
+  let savePending = false;
+  let saveSeq = 0;
   function scheduleSave(getState) {
+    savePending = true;
+    const seq = ++saveSeq;
     clearTimeout(timer);
     timer = setTimeout(async () => {
       try {
         const { groups, tasks } = getState();
         await saveAll(groups, tasks);
       } catch (e) { console.warn('save failed', e); }
+      if (seq === saveSeq) savePending = false;
     }, 400);
+  }
+  const isSavePending = () => savePending;
+
+  /* MCP 外部写版本号：MCP 每次写库事务内 bump settings.mcp_rev，
+     面板轮询它判断要不要重载（settings-data.js startMcpWatch）。
+     网页预览/SQL 不可用返回 null（不轮询）。 */
+  async function getMcpRev() {
+    if (isWeb()) return null;
+    const d = await open();
+    if (!d) return null;
+    const rows = await d.select("SELECT value FROM settings WHERE key='mcp_rev'");
+    return rows.length ? String(rows[0].value) : '';
   }
 
   /* ============================================================
@@ -512,15 +575,27 @@
       return data && data.settings && typeof data.settings === 'object' ? data.settings : null;
     }
     const d = await open();
-    if (!d) return null;
+    if (!d){
+      const data = webRead();
+      return data && data.settings && typeof data.settings === 'object' ? data.settings : null;
+    }
     const rows = await d.select("SELECT value FROM settings WHERE key='all'");
-    if (!rows.length) return null;
+    if (!rows.length){
+      /* 旧 localStorage 设置迁移（与 loadAll 同批）：写进 SQLite 后返回，
+         只迁一次，之后以库为准。 */
+      const data = webRead();
+      if (data && data.settings && typeof data.settings === 'object'){
+        try { await saveSettingsInner(data.settings); } catch (_) {}
+        return data.settings;
+      }
+      return null;
+    }
     try { return JSON.parse(rows[0].value); } catch (_) { return null; }
   }
   async function saveSettingsInner(obj) {
     if (isWeb()){ webWrite({ settings: obj || {} }); return; }
     const d = await open();
-    if (!d) return;
+    if (!d){ webWrite({ settings: obj || {} }); return; }
     await d.execute(
       "INSERT OR REPLACE INTO settings(key,value) VALUES('all',$1)",
       [JSON.stringify(obj || {})]
@@ -544,5 +619,5 @@
     return queueSettings(() => saveSettingsInner(obj));
   }
 
-  window.LiteStore = { open, loadAll, saveAll, scheduleSave, markFullReplace, loadSettings, saveSetting, saveSettingsAll };
+  window.LiteStore = { open, loadAll, saveAll, scheduleSave, markFullReplace, loadSettings, saveSetting, saveSettingsAll, getMcpRev, isSavePending };
 })();

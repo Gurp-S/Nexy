@@ -3,7 +3,7 @@
 // 固定时间：2026-12-11 是周五（本地时间构造，不依赖时区日期漂移）。
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { parseCapture, reminderDecision, presetRemindAt, remindPresetOf, stepRemindPreset, REMIND_PRESETS } = require('../src/capture-parse.js');
+const { parseCapture, reminderDecision, presetRemindAt, remindPresetOf, stepRemindPreset, REMIND_PRESETS, nextRepeatDue, stepRepeat } = require('../src/capture-parse.js');
 
 let checks = 0; const errors = [];
 function ok(cond, msg){ checks++; if (!cond) errors.push(msg); }
@@ -92,6 +92,31 @@ ok(r.title.includes('下午3点'), '点掉时间后片段留标题');
 r = P('明天交周报', ['date']);
 eq(r.due, '', '点掉日期标签后不解析日期');
 eq(r.title, '明天交周报', '点掉日期后整句留标题');
+
+/* 重复解析 */
+r = P('每天跑步');
+eq(r.repeat, 'daily', '每天=daily'); eq(r.due, '2026-12-11', '重复无锚点今天起算'); eq(r.title, '跑步', '重复片段去掉');
+ok(r.chips.some(c => c.kind === 'repeat' && c.label === '每天'), '重复 chip');
+r = P('每周一晨会');
+eq(r.repeat, 'weekly', '每周一=weekly'); eq(r.due, '2026-12-14', '每周一锚点下周一'); eq(r.title, '晨会', '每周一标题干净');
+r = P('每月1号交房租');
+eq(r.repeat, 'monthly', '每月=monthly'); eq(r.due, '2027-01-01', '每月1号锚点滚下月'); eq(r.title, '交房租', '每月1号标题干净');
+r = P('每天晚上8点吃药');
+eq(r.repeat, 'daily', '每天晚上 repeat'); eq(r.remindAt, new Date(2026, 11, 11, 20, 0).getTime(), '每天晚上8点提醒');
+r = P('每天跑步', ['repeat']);
+eq(r.repeat, '', '点掉重复标签不解析'); ok(r.title.includes('每天'), '点掉重复后片段留标题');
+eq(P('普通任务').repeat, '', '无重复词为空');
+/* 下次日期：按原到期推、逾期跳未来不补账、月末钳制 */
+eq(nextRepeatDue('2026-12-11', 'daily', '2026-12-11'), '2026-12-12', 'daily 今天完成->明天');
+eq(nextRepeatDue('2026-12-01', 'daily', '2026-12-11'), '2026-12-12', 'daily 逾期多轮跳明天不补账');
+eq(nextRepeatDue('2026-12-20', 'weekly', '2026-12-11'), '2026-12-27', 'weekly 提前完成按原到期推');
+eq(nextRepeatDue('2026-11-20', 'weekly', '2026-12-11'), '2026-12-18', 'weekly 逾期跳下一个未来');
+eq(nextRepeatDue('2026-01-31', 'monthly', '2026-01-31'), '2026-02-28', 'monthly 月末钳制');
+eq(nextRepeatDue('', 'monthly', '2026-12-11'), '2027-01-11', '无 due 以今天为锚');
+eq(nextRepeatDue('2026-12-11', '', '2026-12-11'), '', '无重复不生成');
+eq(stepRepeat('', 1, false), 'daily', '重复步进 无->每天');
+eq(stepRepeat('monthly', 1, false), 'monthly', '重复滚轮到头钳制');
+eq(stepRepeat('monthly', 1, true), '', '重复点击末档回无');
 
 /* 提醒判断 */
 const H = 3600 * 1000;

@@ -35,7 +35,7 @@ function makeEnv(seed) {
       stats.select++;
       if (sql.startsWith('PRAGMA')) {
         return ['due', 'priority', 'completed_at', 'subtasks', 'sequential',
-          'views', 'novelty_bonus', 'remind_at', 'reminded_at', 'completed_by']
+          'views', 'novelty_bonus', 'remind_at', 'reminded_at', 'completed_by', 'repeat']
           .map(name => ({ name }));
       }
       const m = /FROM (\w+)/.exec(sql);
@@ -81,7 +81,7 @@ function makeEnv(seed) {
       priority: t.priority, completed_at: t.completedAt, source: t.source,
       preview: t.preview, agent_session: t.agentSession, subtasks: t.subtasks,
       sequential: t.sequential, views: t.views, novelty_bonus: t.noveltyBonus,
-      remind_at: t.remindAt, reminded_at: t.remindedAt, completed_by: t.completedBy,
+      remind_at: t.remindAt, reminded_at: t.remindedAt, completed_by: t.completedBy, repeat: t.repeat,
     });
     for (const f of b.files) tables.files.set(f.id, {
       id: f.id, task_id: f.taskId, name: f.name, size: f.size,
@@ -176,9 +176,9 @@ async function main() {
   // batch 行字段与 Rust serde 结构对齐（camelCase 全字段）
   ok(eq(Object.keys(r.batch.tasks[0]).sort(), ['agentSession', 'completedAt',
     'completedBy', 'createdAt', 'done', 'due', 'gid', 'id', 'note',
-    'noveltyBonus', 'preview', 'priority', 'remindAt', 'remindedAt',
+    'noveltyBonus', 'preview', 'priority', 'remindAt', 'remindedAt', 'repeat',
     'sequential', 'sort', 'source', 'status', 'subtasks', 'title', 'views'].sort()),
-    'task 行字段应与 Rust TaskRow 21 字段一致');
+    'task 行字段应与 Rust TaskRow 22 字段一致');
 
   // 2. 无变更保存：0 次 IPC
   r = await measure(env, () => env.store.saveAll(groups, tasks));

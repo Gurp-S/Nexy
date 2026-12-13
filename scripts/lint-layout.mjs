@@ -726,6 +726,10 @@ ok(stylesCss.includes('--c-done-human: var(--c-done)') && stylesCss.includes('--
 ok(storeJs.includes('completed_by') && dataSafetyJs.includes("completedBy: t.completedBy === 'agent' ? 'agent' : 'human'")
   && mainJs.includes('function setState(t, v, by)') && mainJs.includes('function toggleSub(t, i, taskEl, alreadyAnimated, by)'),
   '蓝绿勾：completedBy 字段/SQLite 列/MCP 预留 by 参数应在');
+ok(captureJs.includes('nextRepeatDue') && mainJs.includes('spawnNextRepeat')
+  && mainJs.includes('data-d-wheel="meta-mode"') && storeJs.includes("'repeat'")
+  && read('src-tauri/src/lib.rs').includes('repeat: String'),
+  '重复任务：nextRepeatDue/完成生成下一条/提醒重复同段切换/repeat 列应在');
 
 // 桌面动画时序（2026-12-12 真机：卡顿/切换缩放闪/延迟/不靠边）：
 // 窗口几何只在动画前/后各改一次，禁止逐帧移窗与先切类后 resize。

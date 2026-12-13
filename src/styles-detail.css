@@ -234,6 +234,8 @@ html[data-material="solid"]{ --c-surface: var(--c-surface-solid); }
   text-overflow:ellipsis; white-space:nowrap;
 }
 .d-meta-label{ color:var(--c-ink-3); }
+.d-meta-toggle>button{ padding:2px 0; border:0; background:transparent; font:inherit; color:inherit; cursor:pointer; white-space:nowrap; }
+.d-meta-toggle>button:hover .d-meta-label{ color:var(--c-ink-1); }
 
 /* 动画期只挂临时合成层；阴影/filter 全程保留不摘除（用户 2026-12-12：
    阴影消失再出现很割裂），原生 squircle 全程不切换。 */

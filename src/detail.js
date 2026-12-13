@@ -281,12 +281,31 @@ function fmtRemindAt(ms){
   const d = new Date(ms), p = n => String(n).padStart(2, '0');
   return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
+/* 提醒/重复共用同一 meta 段（用户定：不加新段会丑）：标签本身是滚轮，
+   滚轮/点击标签在「提醒」「重复」间切换，值滚轮复用同一套步进+滚动动画
+   改对应档位。切到新任务时默认提醒；有重复无提醒的任务默认露重复。 */
+let detailMetaMode = 'remind', detailMetaTaskId = null;
 function remindMetaHTML(t){
   const cap = window.NexyCapture;
-  const key = cap ? cap.remindPresetOf(t) : 'none';
-  const preset = cap ? cap.REMIND_PRESETS.find(x => x.key === key) : null;
-  const label = preset ? preset.label : fmtRemindAt(t.remindAt);
-  return `<button type="button" class="d-meta-item" data-d-wheel="remind" title="提醒：滚轮增减提前量，点击下一档"><span class="d-meta-label">提醒</span><span class="d-val-in">${label}</span></button>`;
+  if (detailMetaTaskId !== t.id){
+    detailMetaTaskId = t.id;
+    detailMetaMode = (t.repeat && !t.remindAt) ? 'repeat' : 'remind';
+  }
+  const modeLabel = detailMetaMode === 'repeat' ? '重复' : '提醒';
+  let value;
+  if (detailMetaMode === 'repeat'){
+    value = cap ? cap.repeatLabel(t.repeat) : '无';
+  } else {
+    const key = cap ? cap.remindPresetOf(t) : 'none';
+    const preset = cap ? cap.REMIND_PRESETS.find(x => x.key === key) : null;
+    value = preset ? preset.label : fmtRemindAt(t.remindAt);
+  }
+  return `<span class="d-meta-item d-meta-toggle"><button type="button" data-d-wheel="meta-mode" title="滚轮/点击切换提醒与重复"><span class="d-meta-label d-val-in">${modeLabel}</span></button><button type="button" data-d-wheel="${detailMetaMode}" title="${detailMetaMode === 'repeat' ? '重复：滚轮/点击切换每天/每周/每月' : '提醒：滚轮增减提前量，点击下一档'}"><span class="d-val-in">${value}</span></button></span>`;
+}
+function setTaskRepeat(t, repeat){
+  t.repeat = window.NexyCapture.normalizeRepeat(repeat);
+  if (t.repeat && !t.due) t.due = localISO(new Date()); /* 无锚点以今天起算 */
+  persist(); renderDetail(); render();
 }
 function setTaskRemind(t, remindAt){
   t.remindAt = Number(remindAt) || 0;
@@ -367,7 +386,9 @@ detailBody.addEventListener('click', async e => {
     const kind = wheelBtn.dataset.dWheel;
     if (kind === 'due'){ openCalPop(wheelBtn, t); return; }
     if (kind === 'prio'){ t.priority = cyclePrio(t.priority, 1); persist(); renderDetail(); render(); return; }
+    if (kind === 'meta-mode'){ detailMetaMode = detailMetaMode === 'repeat' ? 'remind' : 'repeat'; detailRollDir = 1; detailRollKind = 'meta-mode'; renderDetail(); return; }
     if (kind === 'remind'){ applyRemindPreset(t, window.NexyCapture.stepRemindPreset(t, 1, true)); return; }
+    if (kind === 'repeat'){ setTaskRepeat(t, window.NexyCapture.stepRepeat(t.repeat, 1, true)); return; }
   }
   if (e.target.closest('[data-d-preview-toggle]')){ detailPreviewOpen = !detailPreviewOpen; renderDetail(); return; }
   const rm = e.target.closest('[data-rmfile]');
@@ -411,6 +432,10 @@ detailBody.addEventListener('wheel', e => {
     setDue(t.id, wheelDueISO(t.due, dir, e.shiftKey, localISO(new Date())));
   } else if (detailRollKind === 'prio'){
     t.priority = cyclePrio(t.priority, dir); persist(); renderDetail(); render();
+  } else if (detailRollKind === 'meta-mode'){
+    detailMetaMode = detailMetaMode === 'repeat' ? 'remind' : 'repeat'; renderDetail();
+  } else if (detailRollKind === 'repeat'){
+    setTaskRepeat(t, window.NexyCapture.stepRepeat(t.repeat, dir, false));
   } else {
     applyRemindPreset(t, window.NexyCapture.stepRemindPreset(t, dir, false));
   }

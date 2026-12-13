@@ -186,8 +186,8 @@ const fresh = await runBoot('首次打开', {});
      && typeof fresh.sandbox.restoreArchivedSub === 'function',
      '添加栏子任务模式与归档恢复函数可达');
   ok(html.includes('子任务 1/4'), '首次打开：小字行入口显示子任务 1/4');
-  ok(html.includes('高优先 · 今天到期'),
-     '首次打开：小字行左侧保留父任务智能原因（高优先 · 今天到期）');
+  ok(html.includes('今天到期') && !html.includes('高优先 ·'),
+     '首次打开：小字行左侧保留父任务智能原因（今天到期，高优先只留红点不写字）');
   ok(!html.includes('子任务「'),
      '首次打开：紧急子任务文案不覆盖/截断智能原因小字');
   ok(/子任务 1\/4<span class="sub-entry-arr">/.test(html),

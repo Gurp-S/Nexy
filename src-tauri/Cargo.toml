@@ -21,11 +21,14 @@ tauri-plugin-notification = "2"
 # save_batch 单事务批量写：复用 tauri-plugin-sql 已引入的 sqlx 0.8
 # （runtime-tokio + sqlite 已由插件启用），不新增 crate 下载与体积。
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+# MCP stdio 每请求 block_on 跑 sqlx：tokio 已是 sqlx/tauri 的传递依赖，
+# 只声明 rt 特性复用同一份，不新增 crate。
+tokio = { version = "1", features = ["rt"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Dwm", "Win32_UI_Shell"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Dwm", "Win32_UI_Shell", "Win32_System_Time"] }
 
 [profile.release]
 opt-level = "s"

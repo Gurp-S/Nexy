@@ -4,7 +4,8 @@
    日期 今天/明天/后天/大后天/周X/下周X/X号/X月X号；
    时间 下午3点/15:00/晚上8点半/中午12点；
    优先级 高优先级/紧急/重要/中优先级/低优先级/不急；
-   分组 #分组名（匹配已有分组才算，匹配不上原样留在标题）。
+   分组 #分组名（匹配已有分组才算，匹配不上原样留在标题）；
+   重复 每天/每日/每周/每月（可与周X/X号组合定锚点日）。
    解析不了就原样进收件箱，绝不惩罚：标题去掉已解析片段，
    若去掉后标题为空，整句按原样作标题、不应用任何解析。
    解析出时间时，remindAt 默认 = 该时刻（详情可改/关）；
@@ -37,6 +38,7 @@ function parseCapture(text, groups, nowMs, exclude){
   let time = null;         /* {h,m} */
   let priority = null;     /* 1高 2中 3低 */
   let gid = null;
+  let repeat = '';         /* '' | daily | weekly | monthly */
 
   const claim = (m, kind) => { spans.push({ start: m.index, end: m.index + m[0].length, kind }); };
 
@@ -55,6 +57,17 @@ function parseCapture(text, groups, nowMs, exclude){
         break;
       }
       /* 匹配不上：不 claim，原样留在标题，继续找下一个 # */
+    }
+  }
+
+  /* ---------- 重复（先于日期 claim：每周一/每月1号里重复词与锚点日重叠，
+     标题组装的片段合并会一并去掉；锚点日仍由下面日期规则解析） ---------- */
+  if (!skip.has('repeat')){
+    const m = raw.match(/每天|每日|每周|每月/);
+    if (m){
+      repeat = m[0] === '每周' ? 'weekly' : m[0] === '每月' ? 'monthly' : 'daily';
+      claim(m, 'repeat');
+      chips.push({ kind: 'repeat', label: repeatLabel(repeat) });
     }
   }
 
@@ -186,7 +199,7 @@ function parseCapture(text, groups, nowMs, exclude){
   }
   if (!title){
     /* 整句都是解析片段（如只打“明天”）：原样作标题，不应用解析 */
-    return { title: raw.trim(), due: '', time: '', remindAt: 0, priority: null, gid: null, chips: [] };
+    return { title: raw.trim(), due: '', time: '', remindAt: 0, priority: null, gid: null, repeat: '', chips: [] };
   }
 
   /* ---------- due / remindAt ---------- */
@@ -199,6 +212,7 @@ function parseCapture(text, groups, nowMs, exclude){
       chips.unshift({ kind: 'date', label: _capISO(dueDate) === _capISO(now) ? '今天' : '明天' });
     }
   }
+  if (repeat && !dueDate) dueDate = _capAddDays(now, 0); /* 重复无锚点：今天起算 */
   if (dueDate){
     due = _capISO(dueDate);
     if (time){
@@ -206,14 +220,60 @@ function parseCapture(text, groups, nowMs, exclude){
     }
   }
   /* chip 顺序固定：日期、时间、优先级、分组 */
-  const order = { date: 0, time: 1, priority: 2, group: 3 };
+  const order = { date: 0, time: 1, priority: 2, repeat: 3, group: 4 };
   chips.sort((a, b) => order[a.kind] - order[b.kind]);
 
   return {
     title, due,
     time: time ? _capFmtTime(time.h, time.m) : '',
-    remindAt, priority, gid, chips,
+    remindAt, priority, gid, repeat, chips,
   };
+}
+
+/* ---------- 重复任务（每天/每周/每月三档，不做自定义间隔/结束日） ----------
+   完成当前条进归档、生成下一条：下次日期按原到期日推一档；
+   逾期多轮直接跳到下一个未来日期（>今天），不补账。无 due 以今天为锚。 */
+const REPEAT_OPTIONS = [
+  { key: '', label: '无' },
+  { key: 'daily', label: '每天' },
+  { key: 'weekly', label: '每周' },
+  { key: 'monthly', label: '每月' },
+];
+function normalizeRepeat(v){ return ['daily', 'weekly', 'monthly'].includes(v) ? v : ''; }
+function repeatLabel(v){
+  const o = REPEAT_OPTIONS.find(x => x.key === normalizeRepeat(v));
+  return o ? o.label : '无';
+}
+function stepRepeat(v, dir, wrap){
+  const i = REPEAT_OPTIONS.findIndex(x => x.key === normalizeRepeat(v));
+  let j = i + (dir > 0 ? 1 : -1);
+  if (j >= REPEAT_OPTIONS.length) j = wrap ? 0 : REPEAT_OPTIONS.length - 1;
+  if (j < 0) j = wrap ? REPEAT_OPTIONS.length - 1 : 0;
+  return REPEAT_OPTIONS[j].key;
+}
+function _repeatAdvance(d, repeat){
+  const n = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  if (repeat === 'daily') n.setDate(n.getDate() + 1);
+  else if (repeat === 'weekly') n.setDate(n.getDate() + 7);
+  else if (repeat === 'monthly'){
+    const day = n.getDate();
+    n.setDate(1); n.setMonth(n.getMonth() + 1);
+    const last = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate();
+    n.setDate(Math.min(day, last)); /* 月末钳制：1/31 -> 2/28 */
+  }
+  return n;
+}
+function nextRepeatDue(due, repeat, todayISO){
+  const r = normalizeRepeat(repeat);
+  if (!r) return '';
+  const parse = iso => {
+    const p = String(iso || '').split('-').map(Number);
+    return p.length === 3 && p.every(Number.isFinite) ? new Date(p[0], p[1] - 1, p[2]) : null;
+  };
+  const today = parse(todayISO) || _capAddDays(new Date(), 0);
+  let cand = _repeatAdvance(parse(due) || today, r);
+  while (_capISO(cand) <= _capISO(today)) cand = _repeatAdvance(cand, r);
+  return _capISO(cand);
 }
 
 /* ---------- 提醒判断 ---------- */
@@ -313,6 +373,6 @@ function stepRemindPreset(task, dir, wrap, nowMs){
   return REMIND_PRESETS[j < 0 ? 0 : j].key;
 }
 
-const NexyCapture = { parseCapture, reminderDecision, presetRemindAt, remindPresetOf, stepRemindPreset, remindBaseAt, REMIND_PRESETS, REMIND_GRACE_MS };
+const NexyCapture = { parseCapture, reminderDecision, presetRemindAt, remindPresetOf, stepRemindPreset, remindBaseAt, REMIND_PRESETS, REMIND_GRACE_MS, REPEAT_OPTIONS, normalizeRepeat, repeatLabel, stepRepeat, nextRepeatDue };
 if (typeof window !== 'undefined') window.NexyCapture = NexyCapture;
 if (typeof module !== 'undefined' && module.exports) module.exports = NexyCapture;

@@ -228,7 +228,7 @@ function syncComposer(){ composer.classList.toggle('active', !!input.value.trim(
 let captureCancelled = new Set();
 function currentCapture(){
   if (!window.NexyCapture) return null;
-  const exclude = composerSubParent() ? new Set([...captureCancelled, 'group']) : captureCancelled;
+  const exclude = composerSubParent() ? new Set([...captureCancelled, 'group', 'repeat']) : captureCancelled;
   return window.NexyCapture.parseCapture(input.value, groups, Date.now(), exclude);
 }
 let _lastChipsHTML = null;
@@ -382,7 +382,7 @@ function addTask(){
     return;
   }
   /* 0.5.7：一句话解析日期/时间/优先级/分组，解析不了原样进收件箱 */
-  const parsed = currentCapture() || { title: v, due: '', remindAt: 0, priority: null, gid: null };
+  const parsed = currentCapture() || { title: v, due: '', remindAt: 0, priority: null, gid: null, repeat: '' };
   const now = Date.now();
   lastSendAt = now; /* 发送高亮期间挡自动收起（见 autoCollapseBlocked） */
   /* 0.4.1 新鲜度加成：看最近一个已有任务的 createdAt（最大值）。
@@ -396,7 +396,7 @@ function addTask(){
     priority: parsed.priority == null ? 2 : parsed.priority, completedAt:0, completedBy:'human',
     source:'user', preview:'', agentSession:'', subtasks:[], sequential:false,
     views:0, noveltyBonus,
-    remindAt: parsed.remindAt || 0, remindedAt: 0 });
+    remindAt: parsed.remindAt || 0, remindedAt: 0, repeat: parsed.repeat || '' });
   persist();
   input.value = '';
   captureCancelled = new Set();
