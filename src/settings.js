@@ -30,7 +30,11 @@ const SET_DEFAULTS = {
   hotkeys:{ global:'Ctrl+Alt+N', add:'Ctrl+K', complete:'Ctrl+Enter', search:'Ctrl+F' },
   autoBackup:true, syncDir:'', dataUpdatedAt:0, lastSyncSeenAt:0, lastBackupAt:0, agentBadge:true,
   /* 批次3 手势示意：false=首次展开弹一屏，关掉后 true 不再弹（设置可重看） */
-  gestureGuideSeen:false
+  gestureGuideSeen:false,
+  /* 自定义背景图（2026-12-13 用户定）：当前黑白主题不变，只加图片选项；
+     存压缩后 data URL（选图时 canvas 缩到面板尺寸量级），空=无图恢复原样 */
+  bgImage:'',
+  bgBlurred:false
 };
 let settings = JSON.parse(JSON.stringify(SET_DEFAULTS));
 
@@ -66,6 +70,9 @@ function mergeSettings(saved){
   /* 0.5.6 数据安全：同步文件夹路径与时间戳兜底 */
   if (typeof m.syncDir !== 'string') m.syncDir = '';
   m.gestureGuideSeen = m.gestureGuideSeen === true;
+  /* 自定义背景：只认 data:image/ 且限长，非法/超大存值回落无图，不崩不撑爆库 */
+  if (typeof m.bgImage !== 'string' || !m.bgImage.startsWith('data:image/') || m.bgImage.length > 2500000) m.bgImage = '';
+  m.bgBlurred = !!m.bgBlurred && !!m.bgImage;
   m.dataUpdatedAt = Number(m.dataUpdatedAt) || 0;
   m.lastSyncSeenAt = Number(m.lastSyncSeenAt) || 0;
   m.lastBackupAt = Number(m.lastBackupAt) || 0;
@@ -127,8 +134,33 @@ function applyPanelWidth(w){
     window.LiteNote.win.setState(detailId ? 'detail' : 'expanded', window.innerHeight).catch(() => {});
   }
 }
+let bgBlurMigrating = false;
+function applyBgImage(){
+  const el = document.getElementById('panelBg');
+  if (!el) return;
+  document.body.classList.toggle('has-bg', !!settings.bgImage);
+  if (settings.bgImage){
+    el.style.backgroundImage = 'url("' + settings.bgImage + '")';
+    el.classList.add('has-bg');
+    /* 旧版存的是原图：一次性预模糊后回存，之后零实时采样 */
+    if (!settings.bgBlurred && !bgBlurMigrating && typeof blurBgDataUrl === 'function'){
+      bgBlurMigrating = true;
+      blurBgDataUrl(settings.bgImage).then(d => {
+        bgBlurMigrating = false;
+        if (d && settings.bgImage && !settings.bgBlurred){
+          settings.bgImage = d; settings.bgBlurred = true;
+          saveSettings(); applyBgImage(); syncSettingsUI();
+        }
+      }).catch(() => { bgBlurMigrating = false; });
+    }
+  } else {
+    el.classList.remove('has-bg');
+    el.style.backgroundImage = '';
+  }
+}
 function applySettings(){
   applyThemeMode();
+  applyBgImage();
   document.body.classList.toggle('show-grid', !!settings.grid);
   document.body.classList.toggle('anim-reduced', settings.anim === 'reduced');
   document.body.classList.toggle('anim-off', settings.anim === 'off');
@@ -166,6 +198,15 @@ function syncSettingsUI(){
   const backupState = document.getElementById('backupState');
   if (backupState) backupState.textContent = settings.lastBackupAt
     ? ('上次备份 ' + new Date(settings.lastBackupAt).toLocaleString('zh-CN')) : '尚未备份';
+  const bgState = document.getElementById('bgState');
+  if (bgState) bgState.textContent = settings.bgImage ? '已设置，移除恢复原样' : '未设置';
+  const bgThumb = document.getElementById('bgThumb');
+  if (bgThumb){
+    bgThumb.hidden = !settings.bgImage;
+    bgThumb.style.backgroundImage = settings.bgImage ? 'url("' + settings.bgImage + '")' : '';
+  }
+  const bgClear = document.getElementById('bgClearBtn');
+  if (bgClear) bgClear.hidden = !settings.bgImage;
   const ghkState = document.getElementById('globalHotkeyState');
   if (ghkState) ghkState.textContent = !settings.globalHotkeyOn
     ? '已关闭'

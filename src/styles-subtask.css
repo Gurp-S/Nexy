@@ -192,10 +192,23 @@
   transition:transform 220ms var(--ease-out);
 }
 .task:hover .task-row{ background:linear-gradient(var(--c-hl-hover),var(--c-hl-hover)),var(--c-surface-solid); }
-.task.selected .task-row,.task.has-sub-open .task-row{ background:var(--bg-hl); }
+.task.has-sub-open .task-row{ background:var(--bg-hl); }
+.task-row::before{ content:''; position:absolute; inset:0; z-index:0;
+  border-radius:var(--r-hl); background:var(--c-hl); opacity:0;
+  transition:opacity var(--d-hl) var(--ease-out); pointer-events:none; }
+.task.selected .task-row::before{ opacity:1; }
+.task-row>*{ position:relative; z-index:1; }
 .task.del-open .task-row,
 .task:has(.task-del-reveal:focus-visible) .task-row{ transform:translateX(64px); }
 .task.swiping .task-row{ transition:none; will-change:transform; }
+/* 自定义背景模式（2026-12-13 用户定）：行面去实心白底——白矩形挤在一起
+   压在图片上割裂；文字直落预模糊色块+色罩，悬停/选中才浮半透明主题面。
+   删除层默认 opacity 0，透明行面不会提前露出；右拖滑开照常。 */
+body.has-bg .task-row{ background:transparent; }
+body.has-bg .task:hover .task-row{ background:var(--bg-row-hover); }
+body.has-bg .task.has-sub-open .task-row{ background:var(--bg-row-hl); }
+body.has-bg .task-row::before{ background:var(--bg-row-hl); }
+body.has-bg .sub-gray i{ background:var(--bg-row-hl); }
 
 
 /* 主区：两行固定高度（20 + 14 + gap 2 = 36），永远两行占位 → 无跳动 */

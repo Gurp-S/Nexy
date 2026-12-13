@@ -73,6 +73,15 @@ let detailReturnFocus = null;    /* 打开前聚焦的元素，关闭后焦点�
 
 function detailTask(){ return tasks.find(x => x.id === detailId) || null; }
 
+/* 高亮即时切换：只摘/加两行 selected class，不等切换动画后的整表
+   render（高亮曾陪绑 180ms 交叉淡入后的副作用，延迟肉眼可见）。
+   其余副作用（最近查看/views/落盘/render）仍推迟防闪。 */
+function syncSelectedHighlight(id){
+  document.querySelectorAll('.task[data-id]').forEach(el => {
+    el.classList.toggle('selected', !!id && el.dataset.id === id);
+  });
+}
+
 /* 窗口宽度：详情开着 = 面板宽 + 240（浮卡 232 + 间隙 8）；恢复 = 面板宽 */
 function expandForDetail(){
   if (window.LiteNote && window.LiteNote.IS_TAURI){
@@ -148,6 +157,7 @@ async function openDetail(t){
   detailGen++;
   const gen = detailGen;
   detailId = t.id;
+  syncSelectedHighlight(t.id); /* 点击瞬间高亮跟手，不等动画后 render */
   detailPreviewOpen = false;
   detailReturnFocus = document.activeElement;
   /* 副作用（最近查看/views/落盘/整表 render/聚焦）统一推迟到
@@ -188,6 +198,7 @@ async function closeDetail(){
   if (!detailId && !detailView.classList.contains('open')) return;
   detailBody.classList.remove('fading'); /* 0.4.5：关闭即清淡入类，不给残留留机会 */
   finishDetailSwitchSnap(); /* 切换动画中关闭：先落定双缓冲再缩回 */
+  syncSelectedHighlight(null); /* 关闭瞬间摘高亮，不等缩回后 render */
   detailClosing = true;
   const gen = detailGen;
   /* 收起卡顿的根因：旧顺序是“先改窗口宽（触发重排+重绘），

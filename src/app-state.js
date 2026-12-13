@@ -218,3 +218,16 @@ function scopeTasks(){
   return { active: sortIfManualOff(tasks.filter(t => !t.done)),
            arch: tasks.filter(t => t.done) };
 }
+
+/* LeiBox 试验第一批：滑动指示块。指示块在按钮下层平移，按钮背景透明，
+   只动 transform；hover 跟随、离开回选中项。 */
+function attachSlideInd(container, btnSel){
+  if (!container) return;
+  const ind = document.createElement('div'); ind.className='slide-ind'; container.prepend(ind);
+  const move = btn => { if(!btn) return; ind.style.height=btn.offsetHeight+'px';
+    ind.style.transform=`translateY(${btn.offsetTop}px)`; ind.style.opacity='1'; };
+  const sel = () => container.querySelector(btnSel+'[aria-selected="true"]');
+  requestAnimationFrame(()=>move(sel()));
+  container.addEventListener('pointerover',e=>{const b=e.target.closest(btnSel); if(b) move(b);});
+  container.addEventListener('pointerleave',()=>move(sel()));
+}

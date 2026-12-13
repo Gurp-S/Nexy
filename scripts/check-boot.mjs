@@ -501,7 +501,7 @@ await runBoot('损坏旧数据', { 'nexy-web-data-v1': '{"groups":[' });
   ok(mainJs.includes('stepRemindPreset(t, dir, false)') && mainJs.includes('stepRemindPreset(t, 1, true)'),
      '提醒滚轮钳制步进/点击下一档');
   ok(css.includes('.composer-inner{') && css.includes('height: 36px; width:236px; padding: 0 6px;')
-     && css.includes('.cs-cap{') && css.includes('width:36px; height:36px; border-radius:50%; background:var(--c-black);') && css.includes('--c-black: #000;')
+     && css.includes('.cs-cap{') && css.includes('width:36px; height:36px; border-radius:50%; background:var(--c-add-bg);') && css.includes('--c-add-bg: #2b2b2e;') && css.includes('--c-add-bg: #f4f4f6;') && css.includes('--c-add-plus: #17171a;') && css.includes('--c-add-bg: rgba(43,43,46,.88);') && css.includes('--c-add-bg: rgba(244,244,246,.88);') && mainJs.includes('syncSelectedHighlight(t.id)') && mainJs.includes('syncSelectedHighlight(null)')
      && css.includes('.composer.open .cs-body,.composer.open .cs-face-body{ transform:scaleX(1); }')
      && css.includes('.composer.open .cs-cap-r,.composer.open .cs-face-cap-r{ transform:translateX(200px); }')
      && css.includes('.composer.open .cs-face{ opacity:1; }')
@@ -513,7 +513,7 @@ await runBoot('损坏旧数据', { 'nexy-web-data-v1': '{"groups":[' });
      && !css.includes('mix-blend-mode:difference')
      && !css.includes('@keyframes dropOpen') && !css.includes('@keyframes orbOpen')
      && !css.includes('border-radius:118px') && !mainJs.includes('g2-composer') && !css.includes('g2-composer'),
-     '添加栏极简单客体：36黑圆->236白胶囊黑边泛光、竖压120ms、同步弹性360ms、无三层/blend/直角中间态');
+     '添加栏极简单客体：36墨圆（日炭灰/夜白）->236胶囊泛光、竖压120ms、同步弹性360ms、无三层/blend/直角中间态；详情高亮点击瞬间切class');
   ok(css.includes('.composer.opening.open input{ transition: opacity 120ms var(--ease-out) 180ms, transform 160ms var(--ease-out) 180ms; }')
      && css.includes('.composer.opening.open .composer-target{ transition: opacity 120ms var(--ease-out) 180ms; }')
      && mainJs.includes("composerEl.classList.add('pressing')")

@@ -24,6 +24,7 @@ function openViewMenu(){
   h += `<div class="vm-sep"></div><button data-act="new-group">＋ 新建组</button>`;
   viewMenuEl.innerHTML = h;
   viewMenuEl.hidden = false;
+  attachSlideInd(viewMenuEl,'button[data-view],button[data-gid]');
   requestAnimationFrame(() => viewMenuEl.classList.add('show'));
   document.getElementById('viewCapsule').classList.add('open');
 }
@@ -144,6 +145,10 @@ listEl.addEventListener('pointerdown', e => {
   if (e.target.closest('button, .sub-inline, [data-arch-sub]')) return;
   _listTapDown = { kind:'parent', id: taskEl.dataset.id,
     x: e.clientX, y: e.clientY, at: Date.now(), handled:false };
+  /* 按下即预切换高亮（90ms 淡化起步不等抬手）；拖动/滚动/长按
+     判定失败在 pointerup/cancel 回退到 detailId，不误留。 */
+  if (detailId && detailId !== taskEl.dataset.id)
+    syncSelectedHighlight(taskEl.dataset.id);
 });
 listEl.addEventListener('pointerup', e => {
   const down = _listTapDown;
@@ -154,14 +159,14 @@ listEl.addEventListener('pointerup', e => {
     return;
   }
   const kind = listTapDecision(down, { x: e.clientX, y: e.clientY, at: Date.now() });
-  if (!kind) return; /* 保留 _listTapDown 给 click 兜底判定 */
+  if (!kind){ syncSelectedHighlight(detailId); return; } /* 预切换回退；保留 _listTapDown 给 click 兜底 */
   const t = tasks.find(x => x.id === down.id);
   if (!t) return;
   down.handled = true;
   _suppressListClickUntil = Date.now() + 400;
   routeListTap(kind, t, listEl.querySelector(`.task[data-id="${t.id}"]`));
 });
-listEl.addEventListener('pointercancel', () => { _listTapDown = null; });
+listEl.addEventListener('pointercancel', () => { _listTapDown = null; syncSelectedHighlight(detailId); });
 
 /* ============================================================
    主待办右拖删除（2026-12-12 用户定）：整行右拖露出左侧「删除」，

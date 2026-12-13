@@ -25,8 +25,12 @@
   <div class="rail" id="rail" title="点击展开"></div>
 
   <div class="panel" id="panel">
+    <!-- 自定义背景图层（2026-12-13 用户定）：当前黑白主题不变，只在底材层
+         cover 铺图 + 主题色罩保可读；无图时透明，恢复即原样 -->
+    <div class="panel-bg" id="panelBg" aria-hidden="true"></div>
     <div class="rz rz-b" data-rz="bottom" title="拖动调整高度"></div>
     <div class="rz rz-bl" data-rz="both"></div>
+    <div class="rz-capsule num" id="rzCapsule" aria-hidden="true"></div>
     <div class="head" data-tauri-drag-region>
       <div class="head-title">
         <h1 class="brand">Ne<span class="brand-x">x</span>y</h1>
@@ -49,7 +53,6 @@
       <div class="sb" id="sb"></div>
     </div>
     <!-- 分层（2026-12-13 用户定）：顶部渐变遮蔽，内容滚到顶栏下柔和消隐，点击穿透 -->
-    <div class="top-fade" aria-hidden="true"></div>
 
     <div class="composer" id="composer">
       <div class="composer-target" id="composerTarget" hidden></div>
@@ -93,6 +96,15 @@
             <div class="seg2" data-seg="theme">
               <button data-val="system">跟随系统</button><button data-val="day">日间</button><button data-val="night">夜间</button>
             </div>
+          </div>
+          <div class="set-row">
+            <div class="set-label"><span class="set-t">自定义背景</span><span class="set-d" id="bgState">未设置</span></div>
+            <span class="bg-thumb" id="bgThumb" hidden></span>
+            <div class="set-btns">
+              <button class="mini-btn" data-act="pick-bg">选择图片</button>
+              <button class="mini-btn danger" data-act="clear-bg" id="bgClearBtn" hidden>移除</button>
+            </div>
+            <input type="file" id="bgFileInput" accept="image/*" hidden>
           </div>
           <div class="set-row set-row--stack">
             <div class="set-label"><span class="set-t">动画</span></div>

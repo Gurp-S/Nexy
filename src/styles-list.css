@@ -14,13 +14,8 @@
   padding: var(--h-head) var(--pad) calc(var(--h-add) + var(--pad) + 8px) var(--inset-hl); /* 仅待办内容靠边：列表左缘 6，标题左线 6+行左 padding18=24（原 30） */
   scroll-padding: var(--h-head) 0 calc(var(--h-add) + var(--pad) + 8px); /* scrollIntoView 不把行藏到浮层下 */
   overscroll-behavior: contain;
+  -webkit-mask-image: var(--mask-list); mask-image: var(--mask-list);
   /* 原生滚动条由顶部全局规则隐藏 */
-}
-/* 顶部渐变遮蔽（分层第 2 层）：纯视觉、点击穿透，盖内容不盖浮层 */
-.top-fade{
-  position:absolute; top:0; left:0; right:0; height: var(--h-fade);
-  z-index:10; pointer-events:none;
-  background: var(--fade-top);
 }
 
 /* 自绘滚动条：细、圆、无轨道、无箭头，滚动时出现，静止 900ms 后淡出 */
@@ -80,8 +75,9 @@
 }
 .task:hover{ background: var(--c-hl-hover); }
 .task:has(.st-pop),.task:has(.confirm-pop){ contain:none; z-index:30; }
-.task.selected{ background: var(--c-hl); border-radius:var(--r-hl); }
-.task.selected:hover{ background: var(--c-hl); }
+/* 高亮层：伪元素 opacity 90ms 交叉淡化（旧行淡出新行淡入同步），
+   不动 background 逐帧；层在 task-row 内、内容之下（见 styles-subtask） */
+.task.selected{ border-radius:var(--r-hl); }
 /* 子任务展开时父行+展开区同属一块高亮（同宽同圆角），不另起灰块 */
 .task.has-sub-open{ background:transparent; border-radius:var(--r-hl); }
 /* 灰块三件套：顶帽上圆角/中段直边 scaleY/底帽下圆角 translateY，

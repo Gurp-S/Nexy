@@ -62,6 +62,7 @@ function openStatusPop(anchor, t){
     </div>`;
   popEl = pop;
   placePopInPanel(pop, anchor);
+  pop.querySelectorAll('.st-pop-group').forEach(g=>attachSlideInd(g,'button'));
   requestAnimationFrame(() => pop.classList.add('show'));
   pop.addEventListener('click', ev => {
     ev.stopPropagation();

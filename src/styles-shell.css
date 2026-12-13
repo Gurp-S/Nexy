@@ -107,6 +107,17 @@ html.web-preview .dock.detail-open .panel{ border-radius: var(--r-panel); box-sh
   transition: opacity var(--d-collapse) var(--ease-in),
               transform var(--d-collapse) var(--ease-in);
 }
+/* 自定义背景图层：底材层之上、内容层(z1)之下；cover 铺满，
+   ::after 主题色罩压住对比度。无图 opacity 0，面板与原来逐像素一致。
+   只动 opacity，不动 background 逐帧（开发规范 1）。 */
+.panel-bg{
+  position:absolute; inset:0; z-index:0;
+  background-size:cover; background-position:center; background-repeat:no-repeat;
+  opacity:0; pointer-events:none;
+  transition: opacity var(--d-3) var(--ease-out);
+}
+.panel-bg.has-bg{ opacity:1; }
+.panel-bg::after{ content:""; position:absolute; inset:0; background:var(--c-bg-scrim); }
 .dock.open .panel{ opacity:1; transform:none; pointer-events:auto;
   /* 展开：450ms iOS 弹簧（ζ≈0.7–0.85，单次柔和过冲），只动外层容器 */
   transition: opacity var(--d-2) var(--ease-out),
@@ -199,5 +210,16 @@ html.web-preview .dock.detail-open .panel{ border-radius: var(--r-panel); box-sh
   left:0; bottom:0; width:14px; height:14px;
   cursor: nesw-resize;
 }
-.rz:hover{ background: var(--c-line-2); }
-.rz-bl:hover{ border-radius: 0 0 0 var(--r-panel); }
+.rz-b::after{ content:''; position:absolute; left:50%; bottom:2px; width:36px; height:4px;
+  border-radius:var(--r-pill); background:var(--c-ink-3); opacity:0; transform:translateX(-50%) scaleX(.6);
+  transition:opacity var(--d-1) var(--ease-out), transform var(--d-1) var(--ease-out); }
+.rz-b:hover::after, body.win-resizing .rz-b::after{ opacity:.55; transform:translateX(-50%) scaleX(1); }
+/* 拖高尺寸胶囊（LeiBox 第二批）：浮层牌子 token，拖动时显实时高度 */
+.rz-capsule{ position:absolute; z-index:31; left:50%; bottom:16px; height:var(--h-chip); padding:0 12px;
+  display:flex; align-items:center; border-radius:var(--r-pill); background:var(--c-chip-bg);
+  color:var(--c-ink-1); font-size:12px; font-weight:600; box-shadow:var(--sh-chip);
+  opacity:0; transform:translateX(-50%) translateY(4px) scale(.94); pointer-events:none;
+  transition:opacity var(--d-1) var(--ease-out), transform var(--d-1) var(--ease-out); }
+body.win-resizing .rz-capsule{ opacity:1; transform:translateX(-50%) translateY(0) scale(1); }
+.view-capsule{ transition:transform var(--d-1) var(--ease-out); }
+.view-capsule:active{ transform:scale(.95); }

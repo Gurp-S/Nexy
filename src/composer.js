@@ -360,7 +360,7 @@ function jumpToTask(t){
 
 function addTask(){
   const v = input.value.trim();
-  if (!v) return;
+  if (!v){ composerEl.classList.remove('shake'); void composerEl.offsetWidth; composerEl.classList.add('shake'); setTimeout(()=>composerEl.classList.remove('shake'),320); return; }
   const subParent = composerSubParent();
   if (subParent){
     /* 子任务模式：日期/优先级解析作用于子任务，#分组已在解析时忽略 */

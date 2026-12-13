@@ -114,3 +114,10 @@
 .composer.has-chips .cand-pop{ bottom: calc(100% + 36px); }
 
 /* 详情已瘦身：子任务只在行内展开展示 */
+/* LeiBox 试验：滑动指示块 + 菜单从胶囊 origin 长出 */
+.view-menu{ transform-origin:50% 0; transform:translateY(-6px) scale(.96); transition:opacity 180ms var(--ease-out),transform 220ms var(--ease-bubble); }
+.view-menu.show{ transform:none; }
+.slide-ind{ position:absolute; left:4px; right:4px; top:0; border-radius:var(--r-inner); background:var(--c-fill-2); opacity:0; pointer-events:none; transition:transform 200ms var(--ease-bubble),opacity 120ms var(--ease-out); }
+.view-menu button{ position:relative; z-index:1; }
+.view-menu button:hover{ background:transparent; }
+.view-menu button:active{ transform:scale(.98); }

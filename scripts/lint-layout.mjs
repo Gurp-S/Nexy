@@ -390,7 +390,7 @@ for (const r of rules) {
         `动画：${cssLoc(r.line)} ${r.selector} 用了液滴曲线 --ease-morph，只许背景层、plus 与内容跟随`);
     }
     if (/var\(--ease-bubble\)/.test(d.value)) {
-      ok(r.selector === '.detail-side.open',
+      ok(['.detail-side.open','.view-menu','.st-pop','.slide-ind'].includes(r.selector),
         `动画：${cssLoc(r.line)} ${r.selector} 用了气泡曲线 --ease-bubble，过冲只许详情浮卡展开 .detail-side.open`);
     }
   }
@@ -465,18 +465,22 @@ ok(!/\.animating[^{]*\{[^}]*box-shadow:\s*none/.test(css)
 ok(!css.includes('.flip-cover{') && css.includes('.sg-bot') && css.includes('.sg-mid')
    && !mainJs.includes("pseudoElement: '::before'"),
   '子任务FLIP：灰块三件套圆角恒定，禁止整层 scaleY 压圆角/矩形 flip-cover');
-ok(norm(declOf(ruleFor('.cs-body'), 'background')) === 'var(--c-black)'
-   && norm(declOf(ruleFor('.cs-cap'), 'background')) === 'var(--c-black)'
+ok(norm(declOf(ruleFor('.cs-body'), 'background')) === 'var(--c-add-bg)'
+   && norm(declOf(ruleFor('.cs-cap'), 'background')) === 'var(--c-add-bg)'
    && norm(declOf(ruleFor('.cs-face-body'), 'background')) === 'var(--c-surface-solid)'
    && norm(declOf(ruleFor('.cs-face-cap'), 'background')) === 'var(--c-surface-solid)'
    && norm(declOf(ruleFor('.cs-cap'), 'border-radius')) === '50%'
    && norm(declOf(ruleFor('.composer-shape'), 'filter')) === 'var(--sh-composer)'
-   && norm(declOf(ruleFor('.composer-plus .plus-light'), 'color')) === 'var(--c-on-solid)'
+   && norm(declOf(ruleFor('.composer-plus .plus-light'), 'color')) === 'var(--c-add-plus)'
    && norm(declOf(ruleFor('.composer-plus .plus-dark'), 'color')) === 'var(--c-ink-1)'
    && !declOf(ruleFor('.composer-plus'), 'mix-blend-mode')
-   && norm(declOf(ruleFor('.split-btn'), 'background')) === 'var(--c-black)'
-   && norm(declOf(ruleFor('.split-btn'), 'color')) === 'var(--c-on-solid)',
-  '添加栏 FLIP：黑底三件套+白面内缩1.5px、drop-shadow 泛光、plus 白/墨双层交叉、无 blend，拆分按钮黑底白字');
+   && norm(declOf(ruleFor('.split-btn'), 'background')) === 'var(--c-add-bg)'
+   && norm(declOf(ruleFor('.split-btn'), 'color')) === 'var(--c-add-plus)'
+   && css.includes('--c-add-bg: #2b2b2e;') && css.includes('--c-add-bg: #f4f4f6;')
+   && css.includes('--c-add-plus: #17171a;')
+   && css.includes('body.has-bg{ --c-chip-bg:') && css.includes('--c-add-bg: rgba(43,43,46,.88);')
+   && css.includes('--c-add-bg: rgba(244,244,246,.88);'),
+  '添加栏 FLIP：墨色三件套（日间深炭灰/夜间白圆黑加号/背景微透）+面内缩1.5px、drop-shadow 泛光、plus 双层交叉、无 blend，拆分按钮同体系');
 ok(css.includes('--ease-morph: cubic-bezier(.34,1.3,.64,1)')
    && css.includes('transition: transform 360ms var(--ease-morph);')
    && css.includes('.composer.open .cs-body,.composer.open .cs-face-body{ transform:scaleX(1); }')
@@ -705,7 +709,7 @@ ok(stylesCss.includes('--c-hl: var(--c-fill-2)')
   && stylesCss.includes('--r-hl: var(--r-card)')
   && stylesCss.includes('--r-sub: 6px'),
   'CSS复用：高亮 token 组（--c-hl/--bg-hl/--c-sub-row/--r-hl/--r-sub）应在');
-ok(/\.task\.selected\{[^}]*background:\s*var\(--c-hl\)[^}]*border-radius:var\(--r-hl\)/.test(stylesCss)
+ok(stylesCss.includes('--d-hl: 90ms') && /\.task-row::before\{[^}]*background:var\(--c-hl\); opacity:0;[^}]*transition:opacity var\(--d-hl\)/.test(stylesCss) && stylesCss.includes('.task.selected .task-row::before{ opacity:1; }')
   && /\.sub-gray i\{[^}]*background:var\(--bg-hl\)/.test(stylesCss)
   && /\.sub-row-main\{[^}]*background:\s*var\(--c-sub-row\); border-radius:var\(--r-sub\)/.test(stylesCss)
   && !/\.(task\.selected|sub-gray|sub-row-main)[^{]*\{[^}]*(--c-fill-2|border-radius:\s*(6px|var\(--r-card\)))/.test(stylesCss),
@@ -814,19 +818,18 @@ ok(mainJs.includes('markFullReplace()'),
 // 分层（2026-12-13 用户定）：底材/全高内容/顶部渐变遮蔽/浮层不占布局。
 // 浮层开合不推挤待办；渐变点击穿透且在内容上、浮层下；首末行靠列表
 // 上下内边距避浮层；拖拽钳制/自滚内缩到浮层之间；设置盖浮层、菜单弹窗在其上。
-ok(html.includes('class="top-fade"')
-  && stylesCss.includes('--h-fade: 54px')
-  && stylesCss.includes('color-mix(in srgb, var(--c-surface-solid) 90%, transparent) 0')
-  && stylesCss.includes('color-mix(in srgb, var(--c-surface-solid) 47%, transparent) 36px')
-  && stylesCss.includes('transparent 54px')
-  && !/--fade-top:[^;]*var\(--c-surface-solid\) (0|36px)/.test(stylesCss)
-  && /\.top-fade\{[^}]*z-index:10; pointer-events:none;/.test(stylesCss)
-  && stylesCss.includes('background: var(--fade-top)'),
-  '分层：顶部 54px 半透明渐变遮蔽（90%→0、无全不透明平台、透底）应在内容(z1)上浮层(z30)下且点击穿透');
+ok(!html.includes('top-fade') && !stylesCss.includes('--fade-top')
+  && stylesCss.includes('--mask-list: linear-gradient(to bottom,')
+  && stylesCss.includes('-webkit-mask-image: var(--mask-list); mask-image: var(--mask-list);')
+  && stylesCss.includes('html[data-theme="day"] body.has-bg{ --c-chip-bg:'),
+  '分层：列表 mask 上下渐隐替代顶部色罩（背景图上无硬分割线），日间背景模式牌子/添加钮柔化协调');
 ok(stylesCss.includes('--h-chip: 28px')
   && /\.view-capsule\{[^}]*height: var\(--h-chip\);[^}]*background: var\(--c-chip-bg\); color: var\(--c-ink-1\);[^}]*box-shadow: var\(--sh-chip\);[^}]*font-weight:600;/.test(stylesCss)
   && /\.icon-btn\{[^}]*width: var\(--h-chip\); height: var\(--h-chip\);[^}]*background: var\(--c-chip-bg\); color: var\(--c-ink-1\);[^}]*box-shadow: var\(--sh-chip\);/.test(stylesCss),
   '分层：组胶囊与设置齿轮同高浮层牌子（实心面+细边框环+柔和阴影+一级墨色加粗，共用 chip token）');
+ok(html.includes('id="rzCapsule"') && stylesCss.includes('.rz-capsule{') && stylesCss.includes('body.win-resizing .rz-capsule{ opacity:1;')
+  && stylesCss.includes('.rz-b:hover::after'),
+  'LeiBox第二批：拖高尺寸胶囊+把手悬停显现');
 ok(!stylesCss.includes('grid-template-rows: var(--h-head)')
   && /\.list-wrap\{[^}]*position:absolute; inset:0; z-index:1;/.test(stylesCss)
   && stylesCss.includes('padding: var(--h-head) var(--pad) calc(var(--h-add) + var(--pad) + 8px) var(--inset-hl)')
@@ -842,6 +845,26 @@ ok(mainJs.includes('function listDragBounds()')
   && (mainJs.match(/listDragBounds\(\)/g) || []).length >= 3
   && mainJs.includes('const track = clientHeight - 100;'),
   '分层：主/子拖拽钳制自滚与滚动条轨道内缩到顶栏/添加栏浮层之间');
+
+// 自定义背景图（2026-12-13 用户定）：黑白主题不变，只加图片选项。
+// 底材层 cover + 主题色罩，无图透明恢复原样；存压缩 data URL 限长。
+ok(html.includes('id="panelBg"') && html.includes('id="bgFileInput"')
+  && html.includes('accept="image/*"')
+  && /\.panel-bg\{[^}]*z-index:0;[^}]*background-size:cover;/.test(stylesCss)
+  && stylesCss.includes('.panel-bg.has-bg{ opacity:1; }')
+  && stylesCss.includes('background:var(--c-bg-scrim)')
+  && stylesCss.includes('--c-bg-scrim: rgba(255,255,255,.45)')
+  && stylesCss.includes('--c-bg-scrim: rgba(18,18,20,.45)'),
+  '自定义背景：panel-bg 底材层 cover+日夜主题色罩45%，设置选图入口在外观');
+ok(mainJs.includes("bgImage:''") && mainJs.includes("startsWith('data:image/')")
+  && mainJs.includes('function applyBgImage()') && mainJs.includes('applyBgImage();')
+  && mainJs.includes("a === 'pick-bg'") && mainJs.includes("a === 'clear-bg'")
+  && mainJs.includes('780 / img.naturalWidth')
+  && mainJs.includes('async function blurBgDataUrl')
+  && mainJs.includes('bgBlurred')
+  && stylesCss.includes('body.has-bg .task-row{ background:transparent; }')
+  && stylesCss.includes('body.has-bg .task:hover .task-row{ background:var(--bg-row-hover); }'),
+  '自定义背景：选图预模糊存 settings/旧图迁移，背景模式行面透明悬停选中半透明');
 
 // ---------- 汇报 ----------
 for (const w of warnings) console.log(`警告：${w}`);

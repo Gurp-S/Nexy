@@ -77,6 +77,7 @@
   --ease-bubble: cubic-bezier(.34,1.18,.64,1); /* 弱Q弹：内容不难看移动 */
   --ease-morph: cubic-bezier(.34,1.3,.64,1); /* 添加栏弹性 ease-out：单客体过冲回落 */
   --ease-in: cubic-bezier(.4,0,1,1);         /* 收起：快、无过冲 */
+  --d-hl: 90ms;    /* 高亮交叉淡化：超级短暂，硬切改淡入淡出 */
   --d-1: 120ms;   /* 微交互 transform/opacity（颜色过渡批次4 已清零） */
   --d-2: 200ms;   /* 小位移 */
   --d-3: 300ms;   /* 展开 */
@@ -92,20 +93,12 @@
   --h-add: 36px;        /* 添加栏浮层高；距底 --pad，列表下内边距 = 36+12+8，
                            末行滚到底与添加栏留 8px，同分层前。0.4.5：FAB 曾贴底
                            显得偏移且被底部 resize 条遮住下沿，统一留 12px 底边距 */
-  --h-fade: 54px;       /* 顶部渐变遮蔽高（2026-12-13 用户定：像 Muse 顶部，
-                           半透明透出底下内容；此前 36px 全不透明平台太重、
-                           滚入文字直接看不到，已去掉） */
-  /* 半透明多段曲线：顶部约 90% 压住顶栏区、底下文字隐约可见但不抢
-     品牌/胶囊/齿轮，向下平滑衰减到 54px 全透明；静止首行标题顶约
-     50px 处遮蔽仅约半成，不洗首行。 */
-  --fade-top: linear-gradient(to bottom,
-    color-mix(in srgb, var(--c-surface-solid) 90%, transparent) 0,
-    color-mix(in srgb, var(--c-surface-solid) 83%, transparent) 12px,
-    color-mix(in srgb, var(--c-surface-solid) 67%, transparent) 24px,
-    color-mix(in srgb, var(--c-surface-solid) 47%, transparent) 36px,
-    color-mix(in srgb, var(--c-surface-solid) 27%, transparent) 45px,
-    color-mix(in srgb, var(--c-surface-solid) 13%, transparent) 51px,
-    transparent 54px);
+  --h-fade: 54px;       /* 列表上下渐隐距离：mask 让内容自身淡出，
+                           不再叠主题色罩（色罩在背景图上边缘成硬分割线） */
+  --mask-list: linear-gradient(to bottom,
+    transparent 0, rgba(0,0,0,.28) 18px, rgba(0,0,0,.68) 34px,
+    #000 var(--h-fade), #000 calc(100% - 56px),
+    rgba(0,0,0,.55) calc(100% - 28px), transparent 100%);
   /* 顶栏浮层牌子（2026-12-13 用户定）：组胶囊与设置齿轮同高、实心主题面
      +细边框环+柔和阴影、一级墨色加粗，底下滚什么都不糊；品牌保持纯字。
      同义共用这一组 token，禁止胶囊/齿轮各写一套。 */
@@ -114,6 +107,11 @@
   --bg-chip-hover: linear-gradient(var(--c-fill-2),var(--c-fill-2)),var(--c-chip-bg);
   --sh-chip: 0 0 0 .5px var(--c-bd), 0 2px 8px -2px rgba(0,0,0,.18),
              0 6px 16px -8px rgba(0,0,0,.22);
+  /* 自定义背景模式行面：去实心白底，悬停/选中半透明主题面（有效色叠在模糊图+色罩上） */
+  --bg-row-hover: color-mix(in srgb, var(--c-surface-solid) 42%, transparent);
+  --bg-row-hl: color-mix(in srgb, var(--c-surface-solid) 64%, transparent);
+  --c-add-bg: #2b2b2e; /* 添加圆钮面：深炭灰墨色体系（非纯黑）；夜间反白、背景模式微透见主题块/styles-composer */
+  --c-add-plus: #ffffff; /* 收起圆钮加号色：与 --c-add-bg 成对，夜间反黑 */
   /* --h-list/--h-panel/--h-status/--h-files 已删：无任何引用，
      其中 --h-list 的 228px 还是 342 高时代的旧值，与 324px 的实际预算冲突。 */
 
@@ -189,6 +187,9 @@ html[data-theme="day"]{
   --c-done-fill:    rgba(111,143,114,.10);
   --c-preview-bg: #c9c9cf;          /* 网页预览底（批次4 入 token） */
   --c-guide-scrim: rgba(0,0,0,.18); /* 手势示意遮罩 */
+  --c-bg-scrim: rgba(255,255,255,.45); /* 自定义背景主题色罩（日间白罩）：图已预模糊只剩色块，罩降至四成半 */
+  --c-add-bg: #2b2b2e; /* 日间添加圆钮深炭灰，与一级墨色同体系不刺眼 */
+  --c-add-plus: #ffffff;
 }
 
 html[data-theme="night"]{
@@ -232,6 +233,9 @@ html[data-theme="night"]{
   --c-done-fill:    rgba(149,179,152,.13);
   --c-preview-bg: #26262a;
   --c-guide-scrim: rgba(0,0,0,.4);
+  --c-bg-scrim: rgba(18,18,20,.45); /* 自定义背景主题色罩（夜间暗罩）：图已预模糊只剩色块，罩降至四成半 */
+  --c-add-bg: #f4f4f6; /* 夜间添加圆钮反白（与一级墨色同值），黑加号 */
+  --c-add-plus: #17171a;
 }
 
 *{ box-sizing: border-box; margin:0; padding:0; }

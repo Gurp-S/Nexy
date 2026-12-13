@@ -8,7 +8,6 @@
 .panel.show-settings .capture-chips{ pointer-events:none !important; }
 .panel.show-settings .head,
 .panel.show-settings .composer,
-.panel.show-settings .top-fade,
 .panel.show-settings .list-wrap{
   transform: translateX(-16px);
   opacity:0;
@@ -17,7 +16,6 @@
 }
 .panel.settings-returning .head,
 .panel.settings-returning .composer,
-.panel.settings-returning .top-fade,
 .panel.settings-returning .list-wrap{
   transition: transform 140ms var(--ease-out) 140ms, opacity 140ms var(--ease-out) 140ms;
 }
@@ -126,6 +124,9 @@
   background: var(--c-fill-2); color: var(--c-ink-2);
   font-size:8.5px; line-height:14px; font-weight:600; letter-spacing:.02em;
 }
+.bg-thumb{ width:28px; height:28px; flex:0 0 28px; border-radius:var(--r-inner);
+  background-size:cover; background-position:center; box-shadow:inset 0 0 0 .5px var(--c-bd); }
+.bg-thumb[hidden]{ display:none; }
 .sync-input{
   width:100%; height:28px; padding:0 8px; border-radius:7px;
   background: var(--c-fill-2); color: var(--c-ink-1);
@@ -197,7 +198,7 @@
    变量 --d-1/--d-2/--d-3/--d-5/--d-collapse 覆盖大部分过渡；
    硬编码时长（弹窗 160ms、详情 250ms、d-body 120ms、滚动条 220ms、
    发送高亮 600ms、入场淡入 180ms）用下面的覆盖规则一并收敛。 */
-body.anim-reduced{ --d-2:100ms; --d-3:140ms; --d-5:225ms; --d-collapse:125ms; }
+body.anim-reduced{ --d-hl:40ms; --d-2:100ms; --d-3:140ms; --d-5:225ms; --d-collapse:125ms; }
 body.anim-reduced .confirm-pop, body.anim-reduced .cal-pop,
 body.anim-reduced .view-menu, body.anim-reduced .cand-pop{ transition-duration:80ms; }
 body.anim-reduced .detail-side, body.anim-reduced .detail-side.open,
@@ -241,11 +242,9 @@ body.anim-reduced .split-btn,
 body.anim-reduced .composer-target{ transition-duration:45ms; }
 body.anim-reduced .panel.show-settings .head,
 body.anim-reduced .panel.show-settings .composer,
-body.anim-reduced .panel.show-settings .top-fade,
 body.anim-reduced .panel.show-settings .list-wrap{ transition-duration:49ms; }
 body.anim-reduced .panel.settings-returning .head,
 body.anim-reduced .panel.settings-returning .composer,
-body.anim-reduced .panel.settings-returning .top-fade,
 body.anim-reduced .panel.settings-returning .list-wrap{
   transition-duration:70ms; transition-delay:70ms;
 }
@@ -274,3 +273,6 @@ body.anim-off *, body.anim-off *::before, body.anim-off *::after{
   animation-duration:1ms !important; animation-delay:0ms !important;
 }
 body.no-manual-sort .task-row{ cursor:pointer; }
+body.anim-reduced .slide-ind{ transition-duration:100ms,60ms; }
+body.anim-reduced .st-pop{ transition-duration:90ms,110ms; }
+body.anim-reduced .composer.shake .composer-inner{ animation-duration:150ms; }

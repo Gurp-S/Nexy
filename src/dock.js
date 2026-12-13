@@ -214,6 +214,7 @@ document.addEventListener('keydown', e => {
     h.setPointerCapture?.(e.pointerId);
     document.body.style.userSelect = 'none';
     document.body.classList.add('win-resizing');
+    const cap = document.getElementById('rzCapsule'); if (cap) cap.textContent = Math.round(drag.startH) + ' px';
   });
 
   let resizeQueued = false;
@@ -231,6 +232,7 @@ document.addEventListener('keydown', e => {
         h = drag.startH + (drag.lastScreenY - drag.startY);
       }
       h = Math.max(MIN_H, Math.min(MAX_H, Math.round(h)));
+      const cap = document.getElementById('rzCapsule'); if (cap) cap.textContent = h + ' px';
       if (h === drag.h) return; /* 高度没变不发 IPC */
       const w = detailId ? PANEL_W + DETAIL_GAP + DETAIL_W : PANEL_W;
       drag.w = w; drag.h = h; drag.panelW = PANEL_W;

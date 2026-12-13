@@ -40,12 +40,12 @@
 }
 .cs-body,.cs-cap,.cs-face-body,.cs-face-cap{ position:absolute; display:block; }
 .cs-body{
-  left:18px; top:0; width:200px; height:36px; background:var(--c-black);
+  left:18px; top:0; width:200px; height:36px; background:var(--c-add-bg);
   transform:scaleX(0); transform-origin:left center;
   transition: transform 360ms var(--ease-morph);
 }
 .cs-cap{
-  left:0; top:0; width:36px; height:36px; border-radius:50%; background:var(--c-black);
+  left:0; top:0; width:36px; height:36px; border-radius:50%; background:var(--c-add-bg);
   transition: transform 360ms var(--ease-morph);
 }
 .cs-cap-l{ pointer-events:auto; }
@@ -78,7 +78,7 @@
   width:11px; height:11px; grid-area:1/1;
   transition: transform 360ms var(--ease-morph), opacity 360ms cubic-bezier(.22,1,.36,1);
 }
-.composer-plus .plus-light{ color:var(--c-on-solid); opacity:1; }
+.composer-plus .plus-light{ color:var(--c-add-plus); opacity:1; }
 .composer-plus .plus-dark{ color:var(--c-ink-1); opacity:0; }
 .composer.open .plus-light{ opacity:0; }
 .composer.open .plus-dark{ opacity:1; }
@@ -113,7 +113,7 @@
   transform: translateY(-50%) scale(.9);
   display:flex; align-items:center;
   height: 26px; border-radius: 999px;
-  background:var(--c-black); color:var(--c-on-solid); z-index:1;
+  background:var(--c-add-bg); color:var(--c-add-plus); z-index:1;
   overflow:hidden;
   opacity:0;
   pointer-events:none;
@@ -188,3 +188,11 @@
   margin-left:auto;
   font-family: var(--fnum); font-size:9.5px; color: var(--c-ink-3);
 }
+@keyframes composer-shake{ 0%,100%{transform:translateX(0)} 25%{transform:translateX(-4px)} 55%{transform:translateX(4px)} 80%{transform:translateX(-2px)} }
+.composer.shake .composer-inner{ animation:composer-shake 300ms var(--ease-out); }
+.split-btn:active{ transform:scale(.94); }
+
+/* 背景模式协调：日间顶牌子微透；添加圆钮两主题都微透（日间深炭灰、
+   夜间白），与预模糊图同层级，不再上下两块硬色。 */
+html[data-theme="day"] body.has-bg{ --c-chip-bg: color-mix(in srgb, var(--c-surface-solid) 84%, transparent); --c-add-bg: rgba(43,43,46,.88); }
+html[data-theme="night"] body.has-bg{ --c-add-bg: rgba(244,244,246,.88); }

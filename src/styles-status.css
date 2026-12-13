@@ -127,3 +127,10 @@
 .st-pop button i.i-p1{ background: var(--c-pending); box-shadow: none; }
 .st-pop button i.i-p2{ background: var(--c-ongoing); box-shadow: none; }
 .st-pop button i.i-p3{ background: var(--c-ink-3); box-shadow: none; }
+.st-pop{ transition:opacity 180ms var(--ease-out),transform 220ms var(--ease-bubble); }
+.st-pop-group{ position:relative; }
+.st-pop .slide-ind{ left:0; right:0; }
+.st-pop button{ position:relative; z-index:1; width:100%; }
+.st-pop button:hover{ background:transparent; }
+.st-pop button[aria-selected="true"]{ background:transparent; }
+.st-pop button:active{ transform:scale(.98); }

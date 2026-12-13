@@ -249,6 +249,15 @@ settingsView.addEventListener('click', e => {
       saveSettings(); syncSettingsUI();
       syncNow(true);
     }
+    else if (a === 'pick-bg'){
+      const input = document.getElementById('bgFileInput');
+      if (input) input.click();
+    }
+    else if (a === 'clear-bg'){
+      settings.bgImage = ''; settings.bgBlurred = false;
+      saveSettings(); applyBgImage(); syncSettingsUI();
+      toast('背景已移除，恢复原样');
+    }
     else if (a === 'clear-archive'){
       if (!act.classList.contains('armed')){
         act.classList.add('armed'); act.textContent = '确认清空？';
@@ -288,6 +297,53 @@ settingsView.addEventListener('input', e => {
 settingsView.addEventListener('change', e => {
   const sr = e.target.closest('[data-smart-range]');
   if (sr){ saveSettings(); render(); return; }
+});
+/* 预模糊：先缩到约 1/12 再放大回面板量级，细节全糊成色块；
+   放大时外扩绘制防边缘透底。存的即模糊图，运行时零 backdrop 采样
+   （毛玻璃试验的 bug 正是实时采样，预模糊绕开）。 */
+async function blurBgDataUrl(src){
+  const img = new Image();
+  await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = src; });
+  const scale = Math.min(1, 780 / img.naturalWidth, 1400 / img.naturalHeight);
+  const w = Math.max(1, Math.round(img.naturalWidth * scale));
+  const h = Math.max(1, Math.round(img.naturalHeight * scale));
+  const tiny = document.createElement('canvas');
+  tiny.width = Math.max(1, Math.round(w / 12));
+  tiny.height = Math.max(1, Math.round(h / 12));
+  const tctx = tiny.getContext('2d');
+  tctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--c-surface-solid').trim() || '#fff';
+  tctx.fillRect(0, 0, tiny.width, tiny.height);
+  tctx.drawImage(img, 0, 0, tiny.width, tiny.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  try { ctx.filter = 'blur(6px) saturate(1.15)'; } catch (_) {}
+  const pad = Math.round(Math.max(w, h) * .04);
+  ctx.drawImage(tiny, -pad, -pad, w + pad * 2, h + pad * 2);
+  return canvas.toDataURL('image/jpeg', .85);
+}
+/* 自定义背景选图：canvas 预模糊+压缩到面板量级（宽≤780、高≤1400，JPEG .85）
+   再存 settings.bgImage 持久化；原图不入库，几 MB 照片也不会撑爆设置。
+   透明图先垫主题底色再转 JPEG。失败明说，不假装成功。 */
+document.getElementById('bgFileInput').addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = ''; /* 清空，重选同一张也触发 change */
+  if (!file) return;
+  if (!file.type.startsWith('image/')){ toast('请选择图片文件'); return; }
+  if (file.size > 20 * 1024 * 1024){ toast('图片太大了，换一张 20MB 以内的'); return; }
+  try {
+    const url = URL.createObjectURL(file);
+    let dataUrl;
+    try { dataUrl = await blurBgDataUrl(url); } finally { URL.revokeObjectURL(url); }
+    if (dataUrl.length > 2500000){ toast('图片压缩后仍太大，换一张试试'); return; }
+    settings.bgImage = dataUrl; settings.bgBlurred = true;
+    saveSettings(); applyBgImage(); syncSettingsUI();
+    toast('背景已设置，返回即可看到');
+  } catch (_) {
+    toast('图片读取失败，换一张试试');
+  }
 });
 
 /* ---------- 改键捕获：只收 Ctrl/Alt/Shift + 单键，Esc 取消，冲突不保存 ---------- */
