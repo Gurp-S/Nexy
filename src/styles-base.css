@@ -1,0 +1,295 @@
+/* Nexy styles — 批次4 按区块拆为 11 个文件，index.html 以 <link> 按
+   base > shell > composer > list > subtask > status > popups > archive >
+   menus > settings > detail 顺序加载（与拆分前单文件级联顺序逐字等价，
+   lint 锁死顺序/单文件行数上限，勿重排、勿合回巨石）。
+   本文件 = tokens + 主题 + 全局基础。颜色只许在 token 定义处写字面量，
+   组件一律引用颜色/阴影 token（lint 锁死，批次4 清零 47 处）。 */
+/* ============================================================
+   1. Design tokens
+   ============================================================ */
+:root{
+  --dock-right: 0px;
+  /* --- 栅格：12 列，槽宽 8px，内容宽 264px（12*... ） --- */
+  --grid-cols: 12;
+  --gutter: 8px;
+  --panel-w: 260px;
+  --detail-w: 232px;   /* 详情浮卡宽（用户 2026-12-12 拍板：分开的、比主面板小） */
+  --detail-gap: 8px;   /* 浮卡与主面板间隙；总宽 232+8+260=500 */
+  --h-row-smart: 56px; /* 智能列表双行高：标题 20 + 间距 2 + 原因小字 14 + 上下各 10 */
+  --pad: 12px;                 /* 主面板各区左右边距统一 12px（与 A 精修预览同步） */
+  /* 间距规则（2A，用户 2026-12-11 确认）：只约束布局级结构间距，按 4/8/12/16/24；
+     1-2px 的发丝线/微调（gap:2px、padding 3/5/6/9/10px 等）保留，不批量改。 */
+  --col: calc((var(--panel-w) - var(--pad) * 2 - var(--gutter) * (var(--grid-cols) - 1)) / var(--grid-cols));
+
+  /* --- 圆角：iOS 家族 --- */
+  /* 同心圆角：内圆角 = 外圆角 − 内边距，视觉曲率才连续 */
+  --r-panel: 24px;          /* 面板外缘 */
+  --r-card: 12px;           /* 卡片 = 面板 24 − 内容边距 12（同心嵌套） */
+  --r-ctl: 12px;            /* 控件 = 面板 24 − 边距 12；详情内 = 浮卡 20 − 内边距 8 */
+  --r-inner: 8px;           /* 控件内元素 = 12 − 内缩 4 */
+  --r-pill: 999px;
+  /* 高亮/灰块统一 token（2026-12-12 CSS 复用治理）：任务行高亮、
+     详情选中、子任务展开灰块、子行灰只许引用这一组，不许各自
+     硬编码颜色/圆角/留白再分叉。--c-hl 引用主题 --c-fill-2，
+     日夜自动跟随；子行在灰块之上只叠一档 --c-fill，避免旧版
+     fill-2 叠 fill-2 双层变深（有效 alpha .139 vs 高亮 .072）。 */
+  --c-hl: var(--c-fill-2);
+  --c-hl-hover: var(--c-fill);
+  --bg-hl: linear-gradient(var(--c-hl),var(--c-hl)),var(--c-surface-solid);
+  --c-sub-row: var(--c-fill);
+  --r-hl: var(--r-card);
+  --r-sub: 6px;
+  --inset-hl: 6px;
+  --content-x: 24px; /* 待办标题左线（面板坐标），无六点后由 padding 推导 */
+  --inset-sub-r: 8px;
+  --pad-panel: 16px;
+
+  /* --- 字体层级：6 档，全部固定 line-height --- */
+  --fs-title: 13px;    --lh-title: 20px;  --fw-title: 600;
+  --fs-body: 12.5px;  --lh-body: 19px;
+  --fs-label: 11.5px;  --lh-label: 16px;
+  --fs-micro: 10px;    --lh-micro: 14px;
+  --fs-display: 14px;  --lh-display: 21px;
+
+  /* 字体栈：西文/数字优先 Consolas，中文回落苹方，再回落微软雅黑。
+     顺序很关键——Consolas 没有中文字形，浏览器会自动用后面的中文字体渲染汉字，
+     于是同一行里数字英文走 Consolas、中文走苹方，实现混排 */
+  /* 方案 C：正文（含标题）统一苹方/雅黑，只有"纯数字"用 Consolas。
+     避免中英混排时基线不齐、粗细不一导致的"糊"感 */
+  --f: "Microsoft YaHei UI", "Microsoft YaHei", "微软雅黑",
+       "Segoe UI", system-ui, sans-serif;
+  --fnum: Consolas, "Cascadia Mono", "SF Mono", Menlo, monospace;
+  /* 等宽数字：所有数字用 tabular，计数变化不推挤布局 */
+  --feat: "tnum" 1, "ss01" 1;
+
+  /* --- 动效：统一时长/曲线，Q 弹但不吵 --- */
+  --ease-out: cubic-bezier(.22,1,.36,1);      /* 出场：快进慢停 */
+  /* 面板展开弹簧：cubic-bezier(.34,1.15,.64,1)，450ms。
+     旧曲线 (.34,1.28,.64,1) 实测过冲 2.6%（行程 240px → 约 6px）：
+     .panel 宽 = 窗口宽、右缘贴屏幕边缘，translateX 过冲为负时右缘会
+     脱开屏幕边缘 6px、整块面板像跳出屏幕（用户反馈）。
+     新曲线实测最大 y=1.0064，过冲约 1.5px，右缘基本贴住屏幕边缘，
+     仍保留一次柔和过冲的手感。--ease-spring 已删（无任何引用）。 */
+  --ease-jelly: cubic-bezier(.34,1.15,.64,1); /* 面板展开弹簧；收起不用过冲，见 .panel 收起态 */
+  /* 详情浮卡气泡 Q 弹（用户 2026-12-12 确认，参考 OriginOS 7）：
+     弹簧规则第二个例外，仅限 .detail-side.open 展开，过冲约 3%；
+     lint 守着过冲曲线只许面板容器与详情浮卡两处。 */
+  --ease-bubble: cubic-bezier(.34,1.18,.64,1); /* 弱Q弹：内容不难看移动 */
+  --ease-morph: cubic-bezier(.34,1.3,.64,1); /* 添加栏弹性 ease-out：单客体过冲回落 */
+  --ease-in: cubic-bezier(.4,0,1,1);         /* 收起：快、无过冲 */
+  --d-1: 120ms;   /* 微交互 transform/opacity（颜色过渡批次4 已清零） */
+  --d-2: 200ms;   /* 小位移 */
+  --d-3: 300ms;   /* 展开 */
+  /* --d-4 已删：无任何引用（旧 420ms 面板进出时长）。 */
+  --d-5: 450ms; /* 面板展开弹簧：约 0.5s 回应，单次过冲 */
+  --d-collapse: 250ms; /* 收起：250ms ease-in 纯 transform，播完窗口才一次缩到 20 */
+
+  /* --- 固定几何：一切"不变形"的保证 --- */
+  --h-row: 44px;       /* 任务行高（token 表 row.h） */
+  --rail-w: 20px;       /* 收起窗口宽 = 不可见命中区 20px，必须与 Rust RAIL_W 一致 */
+  --rail-bar-w: 4px;    /* 可见实心条宽（窗口右缘内侧 4px，带高光） */
+  --h-head: 40px;       /* 顶栏浮层高（分层后不占布局；列表上内边距同此值，首行位置不变） */
+  --h-add: 36px;        /* 添加栏浮层高；距底 --pad，列表下内边距 = 36+12+8，
+                           末行滚到底与添加栏留 8px，同分层前。0.4.5：FAB 曾贴底
+                           显得偏移且被底部 resize 条遮住下沿，统一留 12px 底边距 */
+  --h-fade: 54px;       /* 顶部渐变遮蔽高（2026-12-13 用户定：像 Muse 顶部，
+                           半透明透出底下内容；此前 36px 全不透明平台太重、
+                           滚入文字直接看不到，已去掉） */
+  /* 半透明多段曲线：顶部约 90% 压住顶栏区、底下文字隐约可见但不抢
+     品牌/胶囊/齿轮，向下平滑衰减到 54px 全透明；静止首行标题顶约
+     50px 处遮蔽仅约半成，不洗首行。 */
+  --fade-top: linear-gradient(to bottom,
+    color-mix(in srgb, var(--c-surface-solid) 90%, transparent) 0,
+    color-mix(in srgb, var(--c-surface-solid) 83%, transparent) 12px,
+    color-mix(in srgb, var(--c-surface-solid) 67%, transparent) 24px,
+    color-mix(in srgb, var(--c-surface-solid) 47%, transparent) 36px,
+    color-mix(in srgb, var(--c-surface-solid) 27%, transparent) 45px,
+    color-mix(in srgb, var(--c-surface-solid) 13%, transparent) 51px,
+    transparent 54px);
+  /* 顶栏浮层牌子（2026-12-13 用户定）：组胶囊与设置齿轮同高、实心主题面
+     +细边框环+柔和阴影、一级墨色加粗，底下滚什么都不糊；品牌保持纯字。
+     同义共用这一组 token，禁止胶囊/齿轮各写一套。 */
+  --h-chip: 28px;
+  --c-chip-bg: var(--c-surface-solid);
+  --bg-chip-hover: linear-gradient(var(--c-fill-2),var(--c-fill-2)),var(--c-chip-bg);
+  --sh-chip: 0 0 0 .5px var(--c-bd), 0 2px 8px -2px rgba(0,0,0,.18),
+             0 6px 16px -8px rgba(0,0,0,.22);
+  /* --h-list/--h-panel/--h-status/--h-files 已删：无任何引用，
+     其中 --h-list 的 228px 还是 342 高时代的旧值，与 324px 的实际预算冲突。 */
+
+  /* --- 固定色/阴影 token（批次4 清债）：原散落硬编码收进 token，
+     值与原字面量逐字相同、日夜不切换（与原行为一致）；同义共用
+     同一 token，改色只改这里。主题相关色在下方 day/night 块。 --- */
+  --c-black: #000;            /* 纯黑面：添加栏黑底三件套/拆分按钮/目标标签/捕获标签 */
+  --c-on-solid: #fff;         /* 实色面上的白字/白勾（黑/绿/红底） */
+  --c-on-black-dim: rgba(255,255,255,.6); /* 黑标签上的次级白字 */
+  --c-rail-hl: rgba(255,255,255,.7);      /* 收起窄条左缘高光 */
+  --c-split-hover: rgba(0,0,0,.08);       /* 拆分按钮半区悬停 */
+  --c-split-active: rgba(0,0,0,.14);      /* 拆分按钮半区按下 */
+  --c-pop-bd: rgba(0,0,0,.16);            /* 确认/日历弹窗描边 */
+  --c-pop-bd-soft: rgba(0,0,0,.14);       /* 状态弹窗描边 */
+  --c-toast-bg: rgba(20,20,22,.94);       /* toast 深色 pill */
+  --c-grid-line: rgba(255,0,0,.10);       /* 栅格参考线（调试） */
+  --sh-pop: 0 0 0 .5px var(--c-bd), 0 8px 20px -6px rgba(0,0,0,.2),
+            0 24px 44px -14px rgba(0,0,0,.24); /* 组菜单/视图菜单/候选浮层共用 */
+  --sh-pop-lg: 0 0 0 .5px var(--c-bd), 0 8px 22px -6px rgba(0,0,0,.2),
+               0 26px 48px -16px rgba(0,0,0,.24); /* 附件右键菜单（略大一档） */
+  --sh-pop-strong: 0 2px 6px rgba(0,0,0,.18), 0 14px 32px -6px rgba(0,0,0,.38), 0 24px 48px -12px rgba(0,0,0,.34); /* 确认/日历弹窗共用 */
+  --sh-st-pop: 0 2px 6px rgba(0,0,0,.16), 0 12px 28px -6px rgba(0,0,0,.32),
+               0 24px 48px -12px rgba(0,0,0,.36); /* 状态弹窗 */
+  --sh-lift: 0 14px 32px -10px rgba(31,38,52,.38), 0 3px 8px rgba(31,38,52,.18); /* 主任务长按浮起 */
+  --sh-lift-sub: 0 10px 24px -8px rgba(31,38,52,.35), 0 2px 6px rgba(31,38,52,.18); /* 子任务长按浮起 */
+  --sh-composer: drop-shadow(0 6px 18px rgba(0,0,0,.28)); /* 添加栏胶囊泛光 */
+  --sh-target: 0 4px 14px rgba(0,0,0,.28);  /* 子任务目标标签 */
+  --sh-toast: 0 6px 20px -6px rgba(0,0,0,.4);
+  --sh-preview: 0 12px 40px rgba(0,0,0,.22); /* 网页预览 dock */
+  --sh-knob: 0 1px 2px rgba(0,0,0,.2);      /* 开关圆钮 */
+  --sh-seg: 0 1px 2px rgba(0,0,0,.14);      /* 分段控件选中块 */
+}
+
+html[data-theme="day"]{
+  --c-bg: #f2f2f4;
+  --c-stage:
+    radial-gradient(1000px 700px at 18% 8%, #fdfdfe 0%, transparent 62%),
+    radial-gradient(800px 600px at 92% 92%, #e6e6ea 0%, transparent 66%);
+  --c-dot: rgba(0,0,0,.045);
+  --c-ink: rgba(0,0,0,.28);
+
+  --c-surface: rgba(255,255,255,.82);   /* 主色：表面 */
+  --c-accent: #111;                      /* 辅色：强调（黑） */
+  --c-accent-ink: #fff;
+  --c-ink-1: #0b0b0c;
+  --c-ink-body: rgba(0,0,0,.78); /* 正文层：弱于标题、强于标签 */
+  --c-ink-2: rgba(0,0,0,.52);
+  --c-ink-3: rgba(0,0,0,.45); /* 3B（用户 2026-12-11 确认）：微文字由 .32 提到 .45，10px 字能读，仍是次要信息 */
+  --c-line: rgba(0,0,0,.06);
+  --c-line-2: rgba(0,0,0,.11);
+  --c-fill: rgba(0,0,0,.042);
+  --c-fill-2: rgba(0,0,0,.072);
+  --c-bd: rgba(0,0,0,.07);
+  --c-sh: 0 0 0 .5px rgba(31,38,52,.05), 0 1px 2px rgba(31,38,52,.04),
+          0 12px 28px -10px rgba(31,38,52,.12), 0 40px 72px -28px rgba(31,38,52,.14);
+  --c-rail: #dbdbdf; /* 0.4.4：比原来略深，亮壁纸上也看得见；窄条是唯一入口，必须一眼看见 */
+  --c-surface-solid: #ffffff;
+  --c-rail-h: #c6c6cc;
+
+  /* 三态语义色：低饱和，落在中性灰底上不抢标题 */
+  --c-pending: #b85c5c;    /* 未开始 · 陶土红 */
+  --c-ongoing: #5b7fa6;    /* 进行中 · 雾蓝 */
+  --c-brand-x: #3d6390;    /* logo x：比雾蓝深一档，白底上读得出 */
+  --c-focus: rgba(91,127,166,.45); /* 焦点光晕：雾蓝半透明，替代浏览器橙框 */
+  --c-done:    #6f8f72;    /* 已完成 · 苔绿 */
+  --c-done-human: var(--c-done); /* 蓝绿勾：人完成绿 */
+  --c-done-agent: #4a7fb5;       /* 蓝绿勾：Agent 完成蓝 */
+  --c-sb: rgba(0,0,0,.16);
+  --c-sb-h: rgba(0,0,0,.3);
+  --c-pending-fill: rgba(184,92,92,.10);
+  --c-ongoing-fill: rgba(91,127,166,.10);
+  --c-ongoing-glow: rgba(91,127,166,.30); /* 进行中静态泛光：低不透明度，不闪烁 */
+  --c-done-fill:    rgba(111,143,114,.10);
+  --c-preview-bg: #c9c9cf;          /* 网页预览底（批次4 入 token） */
+  --c-guide-scrim: rgba(0,0,0,.18); /* 手势示意遮罩 */
+}
+
+html[data-theme="night"]{
+  --c-bg: #0a0a0b;
+  --c-stage:
+    radial-gradient(1000px 700px at 18% 8%, #17171a 0%, transparent 62%),
+    radial-gradient(800px 600px at 92% 92%, #121214 0%, transparent 66%);
+  --c-dot: rgba(255,255,255,.04);
+  --c-ink: rgba(255,255,255,.3);
+
+  --c-surface: rgba(22,22,24,.78);
+  --c-accent: #f7f7f8;
+  --c-accent-ink: #0a0a0b;
+  --c-ink-1: #f4f4f6;
+  --c-ink-body: rgba(255,255,255,.84);
+  --c-ink-2: rgba(255,255,255,.54);
+  --c-ink-3: rgba(255,255,255,.46); /* 3B：夜间同比例上调（日间 .32→.45，夜间 .33→.46，保持夜间略高于日间） */
+  --c-line: rgba(255,255,255,.075);
+  --c-line-2: rgba(255,255,255,.14);
+  --c-fill: rgba(255,255,255,.055);
+  --c-fill-2: rgba(255,255,255,.095);
+  --c-bd: rgba(255,255,255,.085);
+  --c-sh: 0 0 0 .5px rgba(0,0,0,.5), 0 12px 28px -10px rgba(0,0,0,.55),
+          0 40px 72px -28px rgba(0,0,0,.65);
+  --c-rail: #3a3a40; /* 0.4.4：提亮，暗壁纸上也看得见 */
+  --c-surface-solid: #1d1d20;
+  --c-rail-h: #48484f;
+
+  /* 夜间：同色相提亮，降饱和，避免发光感 */
+  --c-pending: #c98383;
+  --c-ongoing: #8aa9c9;
+  --c-brand-x: #a8c2dd;
+  --c-focus: rgba(138,169,201,.5);
+  --c-done:    #95b398;
+  --c-done-agent: #7fa8cc;
+  --c-sb: rgba(255,255,255,.18);
+  --c-sb-h: rgba(255,255,255,.34);
+  --c-pending-fill: rgba(201,131,131,.13);
+  --c-ongoing-fill: rgba(138,169,201,.13);
+  --c-ongoing-glow: rgba(138,169,201,.38);
+  --c-done-fill:    rgba(149,179,152,.13);
+  --c-preview-bg: #26262a;
+  --c-guide-scrim: rgba(0,0,0,.4);
+}
+
+*{ box-sizing: border-box; margin:0; padding:0; }
+/* 根节点也锁死：只加在 body 上不够——文档根仍有滚动容器，
+   某些 Chromium 版本 + backdrop-filter 合成层会在这里冒出原生滚动条 */
+html,body{
+  height:100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+/* 全局兜底：任何元素的原生滚动条都设为 0 宽，杜绝带箭头的旧式条 */
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar{
+  width:0 !important;
+  height:0 !important;
+  background: transparent;
+}
+*{ scrollbar-width: none; -ms-overflow-style: none; }
+body{
+  font-family: var(--f);
+  color: var(--c-ink-1);
+  background: var(--c-bg);
+  /* 小字号下 Consolas 用灰度反锯齿会显得"发虚"，
+     Windows 上改回次像素渲染 + geometricPrecision，笔画更实 */
+  -webkit-font-smoothing: subpixel-antialiased;
+  text-rendering: geometricPrecision;
+  font-kerning: normal;
+  font-synthesis: none;
+  overflow: hidden;
+  /* 等宽数字对全站生效：1 与 8 同宽，计数增减不引起横向抖动 */
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--feat);
+}
+button{ font-family:inherit; color:inherit; border:0; background:none; cursor:pointer; }
+/* 修复轮2：关浏览器蓝选中层。非输入区不可选，输入区只用柔和雾蓝选区 */
+body{ -webkit-tap-highlight-color: transparent; user-select:none; -webkit-user-select:none; }
+input,textarea,[contenteditable="true"]{ user-select:text; -webkit-user-select:text; -webkit-tap-highlight-color: transparent; }
+::selection{ background: var(--c-ongoing-fill); color: var(--c-ink-1); }
+input::selection,textarea::selection{ background: var(--c-ongoing-fill); color: var(--c-ink-1); }
+input,textarea{ font-family:inherit; color:inherit; }
+/* 焦点样式自己接管：浏览器默认橙色 outline 与配色/圆角全不搭。
+   鼠标点击不显形，键盘 Tab 用 :focus-visible 柔和光晕，圆角跟随元素。 */
+input:focus, textarea:focus, button:focus{ outline:none; }
+button:focus-visible, input:focus-visible, textarea:focus-visible{
+  outline:2px solid var(--c-focus); outline-offset:1px;
+}
+/* 添加栏输入框的焦点由容器 :focus-within 光晕表达，框内不再套一圈 */
+.composer input:focus-visible{ outline:none; }
+svg{ display:block; flex:0 0 auto; }
+/* 纯数字/英文标识：只有这些走 Consolas */
+.num{
+  font-family: var(--fnum);
+  font-variant-numeric: tabular-nums;
+  min-width: 1ch;
+  display: inline-block;
+  text-align: center;
+  letter-spacing: 0;
+}
+/* 正文里的阿拉伯数字也用等宽，但字体族保持苹方（避免整段换字体） */
+.task-title, .d-note{ font-variant-numeric: tabular-nums; }

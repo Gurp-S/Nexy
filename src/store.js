@@ -4,8 +4,10 @@
      groups(id, name, sort, fixed)
      tasks(id, gid, title, note, status, done, sort, created_at,
            due, priority, completed_at, source, preview, agent_session,
-           subtasks, sequential, views, novelty_bonus)
-   子任务只做一层：subtasks TEXT 存 JSON 数组 [{id,title,done,due,priority}]，
+           subtasks, sequential, views, novelty_bonus, remind_at, reminded_at, completed_by)
+   remind_at：提醒时刻毫秒戳，0=无提醒；reminded_at：已弹时刻，0=未弹（只弹一次）。
+   子任务只做一层：subtasks TEXT 存 JSON 数组 [{id,title,done,due,priority,completedAt,completedBy}]，
+   completed_by/completedBy：完成者 'human'（绿勾）| 'agent'（蓝勾，MCP 完成时传），旧数据默认 human。
    priority 1=高/2=中/3=低，缺省 2（中）；sequential INTEGER 0/1（“按顺序做”，默认关）。
    views：打开详情的累计次数（智能评分用，免费 2 次）；novelty_bonus：
    创建时按与上一个任务的间隔算出的新鲜度加成（>48h 得 15，>7d 得 25），
@@ -17,6 +19,20 @@
 (function () {
   const T = window.__TAURI__;
   let db = null;
+  /* 网页预览兜底（2026-12-11 流程：前端先网页端验证）：
+     无 Tauri/SQLite 时数据与设置存 localStorage，刷新不丢；
+     桌面端仍走 SQLite，互不影响。 */
+  const WEB_KEY = 'nexy-web-data-v1';
+  const isWeb = () => !(T && T.sql);
+  function webRead(){
+    try { return JSON.parse(localStorage.getItem(WEB_KEY) || 'null'); } catch (_) { return null; }
+  }
+  function webWrite(patch){
+    try {
+      const cur = webRead() || {};
+      localStorage.setItem(WEB_KEY, JSON.stringify(Object.assign(cur, patch)));
+    } catch (_) {}
+  }
 
   const SCHEMA = `
     CREATE TABLE IF NOT EXISTS groups (
@@ -43,7 +59,10 @@
       subtasks TEXT NOT NULL DEFAULT '[]',
       sequential INTEGER NOT NULL DEFAULT 0,
       views INTEGER NOT NULL DEFAULT 0,
-      novelty_bonus INTEGER NOT NULL DEFAULT 0
+      novelty_bonus INTEGER NOT NULL DEFAULT 0,
+      remind_at INTEGER NOT NULL DEFAULT 0,
+      reminded_at INTEGER NOT NULL DEFAULT 0,
+      completed_by TEXT NOT NULL DEFAULT 'human'
     );
     CREATE TABLE IF NOT EXISTS files (
       id TEXT PRIMARY KEY,
@@ -62,13 +81,22 @@
     );
   `;
 
-  async function open() {
-    if (!T || !T.sql) return null;
-    if (db) return db;
-    db = await T.sql.load('sqlite:litenote.db');
-    await db.execute(SCHEMA);
-    await migrateTasks(db);
-    return db;
+  /* open 备忘：设置与数据启动并行加载时只真正 load+建表+迁移一次，
+     并发调用共用同一 Promise；失败清备忘，下次调用可重试。 */
+  let openPromise = null;
+  function open() {
+    if (!T || !T.sql) return Promise.resolve(null);
+    if (db) return Promise.resolve(db);
+    if (!openPromise){
+      openPromise = (async () => {
+        const d = await T.sql.load('sqlite:litenote.db');
+        await d.execute(SCHEMA);
+        await migrateTasks(d);
+        db = d;
+        return d;
+      })().catch(e => { openPromise = null; throw e; });
+    }
+    return openPromise;
   }
 
   /* 幂等迁移：旧库建表时没有 due / priority / completed_at，
@@ -86,17 +114,37 @@
     /* 0.4.1 智能评分：views（详情查看次数，默认 0）、novelty_bonus（创建时新鲜度加成，默认 0） */
     if (!names.has('views')) await d.execute('ALTER TABLE tasks ADD COLUMN views INTEGER NOT NULL DEFAULT 0');
     if (!names.has('novelty_bonus')) await d.execute('ALTER TABLE tasks ADD COLUMN novelty_bonus INTEGER NOT NULL DEFAULT 0');
+    /* 0.5.7 提醒：remind_at / reminded_at，旧库补列默认 0（无提醒/未弹） */
+    if (!names.has('remind_at')) await d.execute('ALTER TABLE tasks ADD COLUMN remind_at INTEGER NOT NULL DEFAULT 0');
+    if (!names.has('reminded_at')) await d.execute('ALTER TABLE tasks ADD COLUMN reminded_at INTEGER NOT NULL DEFAULT 0');
+    /* 蓝绿勾：completed_by 完成者，旧库补列默认 human（绿勾） */
+    if (!names.has('completed_by')) await d.execute("ALTER TABLE tasks ADD COLUMN completed_by TEXT NOT NULL DEFAULT 'human'");
   }
 
   async function loadAll() {
+    if (isWeb()){
+      const data = webRead();
+      return data && Array.isArray(data.groups) && Array.isArray(data.tasks)
+        ? { groups: data.groups, tasks: data.tasks } : null;
+    }
     const d = await open();
     if (!d) return null;
 
-    const groups = (await d.select('SELECT * FROM groups ORDER BY sort')).map(g => ({
+    /* 三表并行 select：启动不再串行等三次往返。 */
+    const [groupRows, rows, frows] = await Promise.all([
+      d.select('SELECT * FROM groups ORDER BY sort'),
+      d.select('SELECT * FROM tasks ORDER BY sort'),
+      d.select('SELECT * FROM files'),
+    ]);
+    const groups = groupRows.map(g => ({
       id: g.id, name: g.name, fixed: !!g.fixed,
     }));
-    const rows = await d.select('SELECT * FROM tasks ORDER BY sort');
-    const frows = await d.select('SELECT * FROM files');
+    /* 文件按 task_id 先建 Map 分组：O(n+f)，不再每任务全扫 frows。 */
+    const filesByTask = new Map();
+    for (const f of frows){
+      if (!filesByTask.has(f.task_id)) filesByTask.set(f.task_id, []);
+      filesByTask.get(f.task_id).push(f);
+    }
 
     const tasks = rows.map(t => ({
       id: t.id,
@@ -115,6 +163,7 @@
       due: t.due || '',
       priority: t.priority == null ? 2 : +t.priority,
       completedAt: Number(t.completed_at) || 0,
+      completedBy: t.completed_by === 'agent' ? 'agent' : 'human',
       source: t.source || 'user',
       preview: t.preview || '',          // JSON 字符串：{ steps: [...] }
       agentSession: t.agent_session || '',
@@ -129,14 +178,17 @@
             done: !!x.done,
             due: x.due || '',
             priority: [1, 2, 3].includes(+x.priority) ? +x.priority : 2,
+            completedAt: Number(x.completedAt) || 0,
+            completedBy: x.completedBy === 'agent' ? 'agent' : 'human',
           })).filter(x => x.id && x.title) : [];
         } catch (_) { return []; }
       })(),
       sequential: !!t.sequential,
       views: Number(t.views) || 0,
       noveltyBonus: Number(t.novelty_bonus) || 0,
-      files: frows
-        .filter(f => f.task_id === t.id)
+      remindAt: Number(t.remind_at) || 0,
+      remindedAt: Number(t.reminded_at) || 0,
+      files: (filesByTask.get(t.id) || [])
         .map(f => ({
           name: f.name,
           size: f.size,
@@ -146,11 +198,176 @@
         })),
     }));
 
+    /* 播种脏行检测快照：以本次读到的库内状态为基准，
+       之后 saveAll 只发与基准不同的行（见 buildBatch）。
+       files 表里不在当前任务附件中的行（孤儿 / 旧格式 id）
+       以哨兵值登记，首次保存时会被 diff 出删除，口径与旧
+       全量 prune 一致，不会永久残留。 */
+    seedSavedRows(groups, tasks, frows);
+
     return { groups, tasks };
   }
 
-  /* 删除已不在内存中的旧行。表名是内部常量，不是用户输入，
-     所以可以直接拼进 SQL；id 列表一律走参数化占位符。 */
+  /* ============================================================
+     增量保存（批次1）：脏行检测 + 一次 IPC + Rust 单事务批量写。
+     ------------------------------------------------------------
+     旧路径每次保存 = groups+tasks+files 行数 + 3 次 prune，
+     每行一次 plugin-sql execute IPC（50 任务约 76 次）。
+     新路径：JS 把当前状态规范化成行对象，与上次成功落盘的
+     快照逐行比对，只把脏行（新增/变更）与删除 id 打成一个
+     batch，一次 invoke('save_batch') 发给 Rust；Rust 在单连接
+     单事务里 upsert + delete，原子提交（见 lib.rs save_batch）。
+     无变更时连 IPC 都不发（0 次）。
+
+     不变量：savedRows 恒等于「库里已知状态」。
+     - loadAll 成功时播种；保存成功后才更新为当前行集；
+     - 保存失败不更新，下次保存重新 diff 出同一批脏行重试；
+     - 从未播种（loadAll 失败/未调用）或 markFullReplace()
+       （导入/恢复/同步拉取等全量覆盖路径）时走 full 批次：
+       Rust 事务内先删三表再全量插入，与旧全量语义等价，
+       不依赖快照是否与库一致。
+     - batch IPC 失败时回退旧逐行全量写（saveAllLegacy）兜底
+       数据安全：事务要么全成要么全不成，回退重写幂等；
+       回退成功同样更新快照。正常路径不触发回退。
+     sort = 数组下标：拖拽排序会让受影响区间的行 sort 变化，
+     那些行本来就该写，仍只是一次 IPC。
+     ============================================================ */
+  let savedRows = null;      // { groups:Map, tasks:Map, files:Map } id -> 行 JSON 串（哨兵 null=待删残留行）
+  let forceFullSave = false; // 导入/同步等全量覆盖：下一次保存走 full 批次
+
+  function markFullReplace() { forceFullSave = true; }
+
+  /* 任务字段归一化（原 saveAllInner 的补值逻辑，口径不变）：
+     补 createdAt/completedAt、钳 priority/views 等，并写回
+     任务对象本身，下次保存沿用同一值不再改写。 */
+  function normalizeTasks(tasks, now) {
+    for (const t of tasks) {
+      if (!t.createdAt) t.createdAt = now;
+      if (t.done && !t.completedAt) t.completedAt = now;
+      if (!t.done) t.completedAt = 0;
+      if (![0, 1, 2, 3].includes(+t.priority)) t.priority = 2;
+      if (!(Number(t.views) >= 0)) t.views = 0;
+      if (!(Number(t.noveltyBonus) >= 0)) t.noveltyBonus = 0;
+      t.completedBy = t.completedBy === 'agent' ? 'agent' : 'human';
+      if (Array.isArray(t.subtasks)) t.subtasks.forEach(s => {
+        if (![1, 2, 3].includes(+s.priority)) s.priority = 2;
+        s.completedBy = s.completedBy === 'agent' ? 'agent' : 'human';
+      });
+    }
+  }
+
+  /* 规范行：字段名/类型与 Rust SaveBatch 的 serde 结构一一对应
+     （camelCase），数值列一律整数，布尔列 0/1。
+     files.checkedAt：已检测附件沿用快照里的原 checked_at
+     （不因无关保存被刷成新时间、也不误判脏行）；新检测的
+     才写 now。prevFiles 为快照 files Map（id -> 行 JSON 串）。 */
+  function buildRows(groups, tasks, now, prevFiles) {
+    const gRows = new Map(), tRows = new Map(), fRows = new Map();
+    (groups || []).forEach((g, i) => {
+      gRows.set(String(g.id), {
+        id: String(g.id), name: String(g.name == null ? '' : g.name),
+        sort: i, fixed: g.fixed ? 1 : 0,
+      });
+    });
+    (tasks || []).forEach((t, i) => {
+      tRows.set(String(t.id), {
+        id: String(t.id), gid: String(t.gid), title: String(t.title == null ? '' : t.title),
+        note: t.note || '', status: t.status || 'pending', done: t.done ? 1 : 0, sort: i,
+        createdAt: Number(t.createdAt) || now,
+        due: t.due || '', priority: +t.priority, completedAt: Number(t.completedAt) || 0,
+        source: t.source || 'user', preview: t.preview || '',
+        agentSession: t.agentSession || '',
+        subtasks: JSON.stringify(Array.isArray(t.subtasks) ? t.subtasks : []),
+        sequential: t.sequential ? 1 : 0,
+        views: Number(t.views) || 0, noveltyBonus: Number(t.noveltyBonus) || 0,
+        remindAt: Number(t.remindAt) || 0, remindedAt: Number(t.remindedAt) || 0,
+        completedBy: t.completedBy,
+      });
+      (t.files || []).forEach((f, fi) => {
+        // 文件 id 带下标：同任务重复添加同名同路径也不撞主键（旧口径）。
+        const fid = t.id + ':' + f.name + ':' + (f.path || '') + ':' + fi;
+        let checkedAt = 0;
+        if (f.checked) {
+          checkedAt = now;
+          const prev = prevFiles && prevFiles.get(fid);
+          if (prev) {
+            try {
+              const p = JSON.parse(prev);
+              if (Number(p.checkedAt) > 0) checkedAt = Number(p.checkedAt);
+            } catch (_) {}
+          }
+        }
+        fRows.set(fid, {
+          id: fid, taskId: String(t.id), name: f.name, size: f.size || '',
+          absPath: f.path || '', checkedAt, missing: f.missing ? 1 : 0,
+        });
+      });
+    });
+    // 重复 id 后者覆盖前者（Map.set），与旧 INSERT OR REPLACE 口径一致。
+    return { groups: gRows, tasks: tRows, files: fRows };
+  }
+
+  const rowStrings = rows => ({
+    groups: new Map([...rows.groups].map(([id, r]) => [id, JSON.stringify(r)])),
+    tasks: new Map([...rows.tasks].map(([id, r]) => [id, JSON.stringify(r)])),
+    files: new Map([...rows.files].map(([id, r]) => [id, JSON.stringify(r)])),
+  });
+
+  function seedSavedRows(groups, tasks, frows) {
+    const rows = buildRows(groups, tasks, Date.now(), null);
+    // 附件 checkedAt 用库内原值播种（buildRows 无 prev 时写 now，
+    // 不校正的话首次保存会把全部已检测附件误判为脏行）。
+    const rawCheckedAt = new Map((frows || []).map(f => [f.id, Number(f.checked_at) || 0]));
+    for (const [fid, row] of rows.files) {
+      if (rawCheckedAt.has(fid)) row.checkedAt = rawCheckedAt.get(fid);
+    }
+    savedRows = rowStrings(rows);
+    for (const f of frows || []) {
+      if (!savedRows.files.has(f.id)) savedRows.files.set(f.id, null); // 残留行哨兵：待删
+    }
+    forceFullSave = false;
+  }
+
+  /* 当前行集 vs 快照 -> batch。full 时发全部行、删除列表为空
+     （Rust 事务内清表重插）；增量时只发脏行 + 删除 id。 */
+  function buildBatch(rows, full) {
+    const cur = rowStrings(rows);
+    if (full || !savedRows) {
+      return {
+        batch: {
+          full: true,
+          groups: [...rows.groups.values()], tasks: [...rows.tasks.values()],
+          files: [...rows.files.values()],
+          deleteGroupIds: [], deleteTaskIds: [], deleteFileIds: [],
+        },
+        cur,
+      };
+    }
+    const diff = (curMap, prevMap, rowMap) => {
+      const upserts = [], deletes = [];
+      for (const [id, s] of curMap) if (prevMap.get(id) !== s) upserts.push(rowMap.get(id));
+      for (const id of prevMap.keys()) if (!curMap.has(id)) deletes.push(id);
+      return { upserts, deletes };
+    };
+    const g = diff(cur.groups, savedRows.groups, rows.groups);
+    const t = diff(cur.tasks, savedRows.tasks, rows.tasks);
+    const f = diff(cur.files, savedRows.files, rows.files);
+    return {
+      batch: {
+        full: false,
+        groups: g.upserts, tasks: t.upserts, files: f.upserts,
+        deleteGroupIds: g.deletes, deleteTaskIds: t.deletes, deleteFileIds: f.deletes,
+      },
+      cur,
+    };
+  }
+
+  const batchIsEmpty = b => !b.full
+    && !b.groups.length && !b.tasks.length && !b.files.length
+    && !b.deleteGroupIds.length && !b.deleteTaskIds.length && !b.deleteFileIds.length;
+
+  /* 删除已不在内存中的旧行（仅回退路径用）。表名是内部常量，
+     不是用户输入，所以可以直接拼进 SQL；id 走参数化占位符。 */
   async function pruneNotIn(d, table, ids) {
     if (!ids.length) {
       await d.execute('DELETE FROM ' + table);
@@ -163,54 +380,15 @@
     );
   }
 
-  /* 全量写回：本地任务量小（几十到几百条），
-     全量覆盖比增量 diff 更简单，且不可能出现状态不一致
-     ------------------------------------------------------------
-     为什么不用 BEGIN / COMMIT 包起来？
-     tauri-plugin-sql v2 底层是 sqlx 连接池（默认最多 10 个连接），
-     JS 侧没有事务 API，每次 db.execute() 都是独立地从池里取一个
-     连接。把 BEGIN、写操作、COMMIT 拆成多次 execute() 发出去，
-     它们可能落在不同的连接上：跑了 BEGIN 的那个连接会一直持有
-     SQLite 写锁、等一个永远到不了的 COMMIT，之后所有写操作都
-     报 "database is locked"。想真正用事务，得在 Rust 侧用单连接
-     跑完整段 SQL，那是 lib.rs 的事，不在本文件里做。
-     同理也不把整段 SQL 拼成一个多语句字符串一次 execute()：
-     各行 INSERT 需要逐行绑定参数，拼字符串就得把用户输入拼进
-     SQL，有注入风险，且插件是否执行多语句字符串未验证，不依赖它。
-
-     折中方案（本函数采用）：先 INSERT OR REPLACE、最后再删旧行。
-     - 任何一步失败时，旧数据都还在（DELETE 只发生在所有
-       INSERT 成功之后），绝不会出现“先删光、再写一半失败、
-       库被清空”的情况；scheduleSave 会把错误打到 console.warn。
-     - 失败时可能留下“新旧混合”（如 groups 已是新的、tasks
-       还是旧的），但每行本身都是完整的，不会丢整库。
-     - 连续两次 saveAll 不会交错执行：见下面的 saveChain 串行化。
-     ------------------------------------------------------------ */
-  async function saveAllInner(groups, tasks) {
-    const d = await open();
-    if (!d) return;
-
-    groups = groups || [];
-    tasks = tasks || [];
-
-    // 补创建时间：有就保留，没有（种子数据 / index.html 尚未补
-    // createdAt 的旧任务）才用当前时间，且写回任务对象本身，
-    // 这样下一次保存就会沿用同一个值，不再改写。
+  /* 回退路径（仅 save_batch IPC 失败时）：旧逐行全量写。
+     plugin-sql 是 sqlx 连接池、JS 侧无事务 API，BEGIN/COMMIT
+     拆多次 execute 可能落不同连接持锁不放，所以旧路径只能
+     先 INSERT OR REPLACE、最后 prune：失败时旧数据还在，
+     最坏新旧混合、每行完整，不丢整库。新路径的真事务在
+     Rust 单连接里做（lib.rs save_batch），本函数只兜底。 */
+  async function saveAllLegacy(d, groups, tasks) {
     const now = Date.now();
-    for (const t of tasks) {
-      if (!t.createdAt) t.createdAt = now;
-      // 完成态补完成时间（仅 done 为真时补一次），重开的任务清零；
-      // 优先级钳到 0–3，非法值回退 2（中）。
-      if (t.done && !t.completedAt) t.completedAt = now;
-      if (!t.done) t.completedAt = 0;
-      if (![0, 1, 2, 3].includes(+t.priority)) t.priority = 2;
-      // 0.4.1：views / noveltyBonus 只做数值兜底；子任务 priority 钳到 1–3，缺值默认 2。
-      if (!(Number(t.views) >= 0)) t.views = 0;
-      if (!(Number(t.noveltyBonus) >= 0)) t.noveltyBonus = 0;
-      if (Array.isArray(t.subtasks)) t.subtasks.forEach(s => {
-        if (![1, 2, 3].includes(+s.priority)) s.priority = 2;
-      });
-    }
+    normalizeTasks(tasks, now);
 
     // 1. 先写新数据（INSERT OR REPLACE：内存里若有重复 id，
     //    如历史 nid 撞号，也只会以后者覆盖前者，不会主键冲突
@@ -229,14 +407,15 @@
       const t = tasks[i];
       taskIds.push(t.id);
       await d.execute(
-        `INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+        `INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
         [t.id, t.gid, t.title, t.note || '', t.status, t.done ? 1 : 0, i,
          Number(t.createdAt) || now,
          t.due || '', +t.priority, Number(t.completedAt) || 0,
          t.source || 'user', t.preview || '', t.agentSession || '',
          JSON.stringify(Array.isArray(t.subtasks) ? t.subtasks : []),
-         t.sequential ? 1 : 0, Number(t.views) || 0, Number(t.noveltyBonus) || 0]
+         t.sequential ? 1 : 0, Number(t.views) || 0, Number(t.noveltyBonus) || 0,
+         Number(t.remindAt) || 0, Number(t.remindedAt) || 0, t.completedBy]
       );
       const files = t.files || [];
       for (let fi = 0; fi < files.length; fi++) {
@@ -264,10 +443,43 @@
     await pruneNotIn(d, 'groups', groups.map(g => g.id));
   }
 
-  /* 串行化保存：scheduleSave 是 400ms 防抖，但一次保存（每行都
-     是一次 IPC）可能超过 400ms；两次保存交错执行会让后一次的
-     prune 删掉前一次刚写入的行。用一条 Promise 链保证同一时刻
-     只有一次 saveAllInner 在跑，后来的排队等它完成。 */
+  /* 主路径：脏行 diff -> 一次 invoke('save_batch') -> Rust 单事务。
+     先 await open()：保证建表/迁移已完成、DB 文件已在
+     app_config_dir 就位，Rust 只管开同一文件写事务；
+     open 有备忘，首次之后零 IPC。 */
+  async function saveAllInner(groups, tasks) {
+    if (isWeb()){ webWrite({ groups: groups || [], tasks: tasks || [] }); return; }
+    const d = await open();
+    if (!d) return;
+    groups = groups || [];
+    tasks = tasks || [];
+
+    const now = Date.now();
+    normalizeTasks(tasks, now);
+    const rows = buildRows(groups, tasks, now, savedRows && savedRows.files);
+    const { batch, cur } = buildBatch(rows, forceFullSave);
+    if (batchIsEmpty(batch)) return; // 无变更：0 次 IPC
+
+    try {
+      await T.core.invoke('save_batch', { batch });
+    } catch (e) {
+      /* batch 失败（旧二进制无此命令 / Rust 写库报错）：事务
+         未提交或已提交但回执丢失，两种情况逐行全量重写都
+         幂等。回退也失败则抛错，快照不更新，下次重试。 */
+      console.warn('save_batch failed, falling back to legacy save', e);
+      await saveAllLegacy(d, groups, tasks);
+      /* 回退把已检测附件 checked_at 刷成新时间，快照按当前
+         行集记账即可：checkedAt 差异只会让该附件下次多写
+         一行，不影响正确性。 */
+    }
+    savedRows = cur;
+    forceFullSave = false;
+  }
+
+  /* 串行化保存：scheduleSave 是 400ms 防抖，保存与设置写共用
+     一条链，保证同一时刻只有一次写在跑：脏行 diff 的快照
+     不会被并发保存交错更新，Rust 事务与 plugin-sql 设置写
+     也不会同时抢 SQLite 写锁。 */
   let saveChain = Promise.resolve();
   async function saveAll(groups, tasks) {
     const run = saveChain.then(() => saveAllInner(groups, tasks));
@@ -295,6 +507,10 @@
      读-改-写（saveSetting）也在链里排队执行，不会交错。
      ============================================================ */
   async function loadSettingsInner() {
+    if (isWeb()){
+      const data = webRead();
+      return data && data.settings && typeof data.settings === 'object' ? data.settings : null;
+    }
     const d = await open();
     if (!d) return null;
     const rows = await d.select("SELECT value FROM settings WHERE key='all'");
@@ -302,6 +518,7 @@
     try { return JSON.parse(rows[0].value); } catch (_) { return null; }
   }
   async function saveSettingsInner(obj) {
+    if (isWeb()){ webWrite({ settings: obj || {} }); return; }
     const d = await open();
     if (!d) return;
     await d.execute(
@@ -327,5 +544,5 @@
     return queueSettings(() => saveSettingsInner(obj));
   }
 
-  window.LiteStore = { open, loadAll, saveAll, scheduleSave, loadSettings, saveSetting, saveSettingsAll };
+  window.LiteStore = { open, loadAll, saveAll, scheduleSave, markFullReplace, loadSettings, saveSetting, saveSettingsAll };
 })();

@@ -1,0 +1,264 @@
+/* Nexy styles-detail.css — 详情浮卡 + 材质 + 减少动效/G2/元信息尾段。批次4 拆分第 11/11，加载顺序见 styles-base.css 头注，勿重排。 */
+/* ============================================================
+   12b. 详情浮卡 — #dock 的子元素，位于主面板左侧
+   用户 2026-12-12 拍板：独立小浮卡，宽 232（< 主面板 260）、
+   与主面板留 8px 间隙（总宽 232+8+260=500）、四边圆角 20、柔和阴影、
+   高随内容上限 340 超出内部滚动。不是弹窗：无遮罩、列表仍可操作。
+   展开气泡 Q 弹（用户同日确认，参考 OriginOS 7）：以被点行靠主面板
+   一侧为原点（origin right + 行中心），起始 scale(.38) + translateX
+   (28px) 缩成小气泡贴主面板左侧、opacity 0，360ms --ease-bubble
+   过冲约 3% 放大回稳，内容延迟 60ms 淡入；关闭 180ms ease-in
+   吸回该行。只动 transform/opacity。过冲是弹簧规则第二个例外，
+   仅限本浮卡展开，lint 守着。切换任务/重绘跟随加 .moving 走
+   180ms ease-out 平滑移位，不重新气泡。anim-reduced 降为无过冲
+   140ms 淡入，anim-off 全关。
+   桌面定稿：窗口总宽 500，间隙不透桌面、填面板同色（下方
+   .dock.detail-open 底色），窗口 transparent:false。
+   收起时 .dock:not(.open) .detail-side{display:none} 兜底。
+   ============================================================ */
+.detail-side{
+  position:absolute; left:0; top:0; z-index:30;
+  will-change: transform, opacity;
+  width:232px; height:340px; /* 固定高（2026-12-12 用户定） */
+  display:flex; flex-direction:column;
+  border-radius:20px;
+  background: var(--c-surface-solid);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: var(--c-sh);
+  overflow:hidden;
+  opacity:0; pointer-events:none; visibility:hidden;
+  transform-origin: right var(--detail-origin-y, 50%);
+  transform: translateY(var(--detail-y, 0px)) translateX(18px) scale(.94);
+  /* 关闭：吸回该行，干脆 ease-in 无过冲；visibility 延迟到淡出完再隐藏，
+     关闭态不绘制四层阴影/不占合成层，展开瞬间立即恢复 */
+  transition: opacity 200ms var(--ease-in), transform 180ms var(--ease-in),
+              visibility 0s linear 180ms;
+}
+.detail-side.open{
+  opacity:1; pointer-events:auto; visibility:visible;
+  transform: translateY(var(--detail-y, 0px));
+  /* 展开：气泡 Q 弹（弹簧第二个例外，仅此处） */
+  transition: opacity 200ms var(--ease-out), transform 360ms var(--ease-bubble), visibility 0s;
+}
+.detail-side.open.moving{
+  /* 已展开时移位（切换任务/跟随）：平滑，不重新气泡 */
+  transition: opacity 200ms var(--ease-out), transform 180ms var(--ease-out), visibility 0s;
+}
+.dock:not(.open) .detail-side{ display:none; }
+.detail-side.no-anim{ transition:none; } /* 首开/滚动跟随设起始态，不跑过渡 */
+.dock.detail-open{ background: transparent; } /* 8px 间隙透桌面，浮卡与主面板分离（2026-12-12 真机截图修正） */
+.dock.detail-open .panel{ width: var(--panel-w); }
+.detail-card{
+  position:relative;
+  width:100%;
+  flex: 1 1 auto; min-height:0;
+  display:flex; flex-direction:column;
+  background: transparent;
+  border-radius:20px;
+  overflow:hidden;
+}
+/* ============================================================
+   面板材质 — 只保留实心（html[data-material="solid"] 恒定，
+   JS 把旧存值一律回落实心，设置里无材质切换）。
+   CSS backdrop-filter 永远模糊不了桌面壁纸（Tauri 维护者原话），
+   窗口本身已不透明（tauri.conf.json transparent:false，
+   windowEffects acrylic 已删，1类-2）；实心不透明底色、无
+   backdrop-filter，是唯一在任何机器上都可读的材质。
+   ============================================================ */
+html[data-material="solid"] .panel,
+html[data-material="solid"] .detail-side{
+  background: var(--c-surface-solid);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+/* solid 下 --c-surface 直接取实心底色，所有弹出层不透明、无 backdrop blur
+   （toast 例外：深色小 pill 浮在不透明面板上，保留小面积 blur）。 */
+html[data-material="solid"]{ --c-surface: var(--c-surface-solid); }
+/* 切换任务时内容 120ms 淡入 */
+.d-body.fading{ opacity:0; transition-delay:0ms; } /* 切换淡出不延迟，淡入才延迟 */
+/* × 浮在标题行右上角（32px 空顶栏已删）：相对面板绝对定位，不随内容滚动 */
+#detailClose{ position:absolute; top:10px; right:12px; z-index:2; }
+/* 详情面板内所有按钮：不参与 flex 收缩，尺寸只由自身定宽定高决定 */
+.detail-side button{ flex-shrink:0; }
+.detail-side .icon-btn{ flex:0 0 26px; width:26px; height:26px; }
+.detail-side button:focus-visible{ outline:2px solid var(--c-ink-3); outline-offset:1px; }
+.d-body{
+  flex:1 1 auto; min-height:0; overflow:hidden;
+  position:relative;
+  transition: opacity 180ms var(--ease-out) 60ms;
+}
+/* 详情双缓冲（2026-12-12 用户定）：两层叠放，新内容先在隐藏层
+   预渲染，切换时同一时钟 opacity 对调，不再单层定时器换内容。 */
+.d-layer{
+  position:absolute; inset:0; overflow:hidden;
+  display:flex; flex-direction:column; gap:0;
+  padding: 12px; /* 内容线左右 12（内容宽 208），上下 12 */
+}
+.d-layer.is-back{ opacity:0; visibility:hidden; pointer-events:none; }
+.detail-side:not(.open) .d-body{ opacity:0; transition-delay:0ms; }
+.detail-side.open .d-body{ opacity:1; transition: opacity 160ms var(--ease-out) 150ms; } /* 内容等外壳基本落定再淡入，不随Q弹缩放移动 */
+/* 不叠盒子：以下各区只有发丝线 / 间距分隔，无卡片底；标题行右侧留 32px 给浮动的 × */
+.d-title-row{ display:flex; align-items:center; gap:8px; padding:0 32px 0 0; min-width:0; }
+.d-title{
+  flex:1 1 auto; min-width:0;
+  font-size: 15px; line-height: 22px;
+  font-weight:600; letter-spacing:-.02em;
+  white-space:normal; overflow-wrap:anywhere; cursor:text;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+.d-title-edit{
+  width:100%; border:0; outline:0; box-shadow:none; background:none;
+  font-size: 15px; line-height: 22px; font-weight:600;
+  border-bottom:1px solid var(--c-ink-3); padding:0; letter-spacing:-.02em;
+}
+.ai-badge{
+  flex:0 0 auto; height:16px; padding:0 5px; border-radius:5px;
+  background: var(--c-fill-2); color: var(--c-ink-2);
+  font-size:9.5px; line-height:16px; font-weight:700; letter-spacing:.04em;
+}
+/* 备注无感编辑（2026-12-12）：平时纯文字，contenteditable 原地编辑，
+   无边框无背景无焦点框，字号/行高/位置编辑前后一致不跳动；
+   占满内容区中部（.d-sec-content .d-note flex:1）可滚动。 */
+.d-note{
+  flex:0 0 auto; min-height:19px; max-height:96px; overflow-y:auto; overscroll-behavior:contain;
+  margin-top:4px;
+  font-size: var(--fs-body); line-height: var(--lh-body);
+  color: var(--c-ink-body);
+  white-space: pre-wrap; word-break: break-word;
+  padding: 0;
+  cursor:text; border:0; outline:0; background:transparent;
+  caret-color: var(--c-ongoing);
+  -webkit-user-select:text; user-select:text;
+}
+.d-note:focus{ border:0; outline:0; background:transparent; box-shadow:none; }
+.d-note:empty::before{
+  content: attr(data-placeholder);
+  color: var(--c-ink-3); pointer-events:none;
+}
+/* 文件区标题行：标题左、“添加附件”右，按钮不再单独占一行 */
+.d-files-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:20px; }
+.d-files-title{
+  font-size:11px; line-height: var(--lh-micro); font-weight:500;
+  color: var(--c-ink-3); padding:0;
+}
+.d-files-empty{
+  display:flex; align-items:center; gap:12px; min-height:22px;
+  font-size: var(--fs-micro); line-height: var(--lh-micro);
+  color: var(--c-ink-3);
+}
+/* AI 步骤折叠行：仅 agent 任务有 */
+.d-fold-sum{
+  display:flex; align-items:center; gap:4px;
+  width:100%; min-height:28px; padding:0;
+  font-size: var(--fs-micro); line-height: var(--lh-micro);
+  color: var(--c-ink-2); border-radius:6px; text-align:left;
+}
+.d-fold-sum:hover{ background: var(--c-fill); }
+.d-fold-sum svg{
+  width:9px; height:9px; color: var(--c-ink-3); margin-left:auto;
+  transition: transform var(--d-2) var(--ease-out);
+}
+.d-fold-sum.open svg{ transform: rotate(90deg); }
+/* 关联文件小胶囊流式排列（2026-12-12）：高22 字号11，文件名省略号 */
+.d-files{ display:flex; flex-wrap:wrap; gap:6px; padding:0; width:100%; }
+.d-addfile{
+  display:inline-flex; align-items:center; gap:3px;
+  height:22px; padding:0 8px; margin-right:0; border-radius:999px; background:var(--c-fill); flex:0 0 auto;
+  font-size:11px; color: var(--c-ink-3);
+}
+.d-addfile:hover{ color: var(--c-ink-1); background: var(--c-fill-2); }
+.d-addfile svg{ width:8px; height:8px; }
+.d-preview{ display:flex; flex-direction:column; gap:8px; }
+.d-step{
+  display:flex; gap:8px; align-items:flex-start;
+  font-size: var(--fs-micro); line-height:18px;
+  color: var(--c-ink-2); padding:0;
+}
+.d-step-dot{ width:5px; height:5px; border-radius:50%; background: var(--c-ink-3); margin-top:6px; flex:0 0 5px; }
+/* 底部操作栏已删（0.4.0）：详情面板不再有“标记完成 / 删除”；
+   状态改列表圆圈，删除改行悬停（行悬停删除保留）。 */
+
+
+/* 详情极简分区（2026-12-12）：内容（标题/元信息/备注）> 文件，固定高不跳动 */
+.d-sec{ display:flex; flex-direction:column; width:100%; min-width:0; min-height:0; }
+.d-sec + .d-sec{ border-top:1px solid var(--c-line); margin-top:12px; padding-top:12px; }
+.d-sec-content{ flex:1 1 auto; gap:4px; }
+.d-sec-content .d-note{ flex:1 1 auto; min-height:0; max-height:none; overflow-y:auto; margin-top:4px; }
+.d-sec-files{ flex:0 1 auto; max-height:38%; gap:6px; overflow-y:auto; overscroll-behavior:contain; }
+.d-val-in{ display:inline-flex; align-items:center; gap:6px; }
+.d-prio-dot{ width:7px; height:7px; border-radius:50%; flex:0 0 7px; }
+@keyframes dValRollUp{ from{ transform:translateY(8px); opacity:0; } to{ transform:translateY(0); opacity:1; } }
+@keyframes dValRollDown{ from{ transform:translateY(-8px); opacity:0; } to{ transform:translateY(0); opacity:1; } }
+.d-val-in.roll-up{ animation:dValRollUp 140ms var(--ease-out); }
+.d-val-in.roll-down{ animation:dValRollDown 140ms var(--ease-out); }
+
+/* ============================================================
+   11. 减少动效偏好
+   ============================================================ */
+@media (prefers-reduced-motion: reduce){
+  *{ transition-duration: 1ms !important; animation-duration: 1ms !important; }
+}
+
+/* G2 连续曲率定版（用户 2026-12-12 看 A/B 选原生）：只用原生
+   corner-shape:squircle，动画全程不切 round。Chromium 139+（含新版
+   WebView2）支持；旧浏览器自动回落 border-radius 普通圆角，不破版。
+   只给大表面，控件小圆角保持普通圆弧避免发糊。 */
+@supports (corner-shape: squircle){
+  .panel, .detail-side, .detail-card, .settings-view,
+  .task, .sg-top, .sg-bot,
+  .cand-pop, .gmenu, .st-pop, .confirm-pop, .cal-pop, .view-menu{
+    corner-shape: squircle;
+  }
+}
+
+/* 详情元信息一行纯文字（2026-12-12 用户定）：时间/提醒/组/优先级，
+   无盒子无背景，nowrap 一行显示完；组名可省略号收缩，
+   日期/提醒/优先级不被挤掉。组纯显示不可操作。 */
+.d-meta{
+  display:flex; flex-wrap:nowrap; align-items:center;
+  gap:8px; padding:2px 0 4px; min-width:0;
+  font-size:11.5px; line-height:16px; color:var(--c-ink-3);
+  white-space:nowrap;
+}
+.d-meta-item{
+  display:inline-flex; align-items:center; gap:4px; flex:0 0 auto;
+  padding:2px 0; border:0; background:transparent;
+  font-size:11.5px; line-height:16px; color:var(--c-ink-2);
+  white-space:nowrap; cursor:pointer;
+}
+.d-meta-item:hover{ color:var(--c-ink-1); }
+.d-meta-group{ flex:0 1 auto; min-width:0; cursor:default; }
+.d-meta-group:hover{ color:var(--c-ink-2); }
+.d-meta-group .d-val-in{
+  display:block; min-width:0; overflow:hidden;
+  text-overflow:ellipsis; white-space:nowrap;
+}
+.d-meta-label{ color:var(--c-ink-3); }
+
+/* 动画期只挂临时合成层；阴影/filter 全程保留不摘除（用户 2026-12-12：
+   阴影消失再出现很割裂），原生 squircle 全程不切换。 */
+.composer.closing input,
+.composer.closing .split-btn,
+.composer.closing .composer-target{
+  opacity:0 !important; pointer-events:none; transition:none !important;
+}
+.composer.pressing .composer-inner,
+.composer.opening .cs-body, .composer.opening .cs-cap-r,
+.composer.opening .cs-face, .composer.opening .cs-face-body,
+.composer.opening .cs-face-cap-r,
+.composer.closing .cs-body, .composer.closing .cs-cap-r,
+.composer.closing .cs-face, .composer.closing .cs-face-body,
+.composer.closing .cs-face-cap-r{ will-change:transform, opacity; }
+.dock.animating .panel{ will-change:transform, opacity; }
+.detail-side.animating{ will-change:transform, opacity; }
+.task.animating{ will-change:contents; }
+.sub-row.lift{ will-change:transform; }
+.settings-view{ will-change:transform, opacity; }
+.view-menu, .cand-pop{ will-change:transform, opacity; }
+
+/* 真机修正：详情标题/备注无感编辑，WebView2 focus-visible 不画框 */
+.d-title-edit:focus,.d-title-edit:focus-visible,.d-title:focus,.d-title:focus-visible{outline:none!important;box-shadow:none!important;border-bottom-color:transparent}
+.detail-side{border:.5px solid var(--c-bd)}
+
+/* 拖高 resize 期关过渡：窗口逐帧改高时 transform/opacity 过渡会追赶闪烁 */
+body.win-resizing .panel, body.win-resizing .detail-side, body.win-resizing .head, body.win-resizing .composer{ transition:none !important; }

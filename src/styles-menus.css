@@ -1,0 +1,116 @@
+/* Nexy styles-menus.css — 视图下拉 + 候选浮层 + 目标/捕获标签。批次4 拆分第 9/11，加载顺序见 styles-base.css 头注，勿重排。 */
+/* ============================================================
+   11b. 视图下拉栏 + 候选浮层（0.4.0；组悬浮子菜单已删，见 2026-12-11 记录）
+   下拉栏：胶囊下方，智能在首行、组按序、末行新建组；点组名 = 切换视图。
+   组悬浮子菜单已删除：不再有悬停组时浮出子菜单显示该组任务的功能，
+   预测三角 / menu-aim 逻辑（triSign / pointInTri）随之一并删除。
+   下拉栏加 max-height + 内部滚动：组多时不再被面板 overflow:hidden 截断。
+   ============================================================ */
+.view-menu{
+  position:absolute; z-index:40; left:12px; right:12px; top:44px;
+  max-height: calc(100% - 52px); overflow-y:auto; overscroll-behavior:contain;
+  padding:4px; border-radius: var(--r-ctl);
+  background: var(--c-surface);
+  box-shadow: var(--sh-pop);
+  opacity:0; transform: translateY(-4px); pointer-events:none;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+.view-menu.show{ opacity:1; transform:none; pointer-events:auto; }
+.view-menu button{
+  display:flex; align-items:center; gap:8px;
+  width:100%; height:28px; padding:0 8px;
+  border-radius: var(--r-inner);
+  font-size: var(--fs-label); color: var(--c-ink-2); text-align:left;
+}
+.view-menu button:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.view-menu button .cnt{
+  margin-left:auto; font-family: var(--fnum); font-size:9.5px; color: var(--c-ink-3);
+}
+.view-menu button .dotmark{
+  width:5px; height:5px; border-radius:50%;
+  background: var(--c-ink-3); opacity:0; flex:0 0 5px;
+}
+.view-menu button[aria-selected="true"]{ color: var(--c-ink-1); font-weight:600; }
+.view-menu button[aria-selected="true"] .dotmark{ opacity:1; background: var(--c-ink-1); }
+.view-menu .vm-sep{ height:1px; margin:4px 6px; background: var(--c-line); }
+.view-menu .vm-hd{
+  font-size:9.5px; color: var(--c-ink-3); padding:3px 8px 5px; letter-spacing:.06em;
+}
+/* 下拉栏里就地新建组的输入框 */
+.gchip-input{
+  display:block; width:100%; height:28px; padding:0 9px;
+  border-radius: var(--r-inner);
+  border:0; outline:0; background: var(--c-fill);
+  box-shadow: 0 0 0 .5px var(--c-line-2);
+  font-size: var(--fs-label); color: var(--c-ink-1);
+}
+/* 候选浮层：输入框上方，固定 4 条，超出滚轮滚动；只动 transform/opacity */
+.cand-pop{
+  position:absolute; z-index:45; left:12px; right:12px; bottom: calc(100% + 8px);
+  max-height: 120px; /* 2类-6：4 行 × 28px + 上下各 4px padding = 120，不露出第 5 行 */
+  overflow-y:auto; overscroll-behavior:contain;
+  padding:4px; border-radius: var(--r-ctl);
+  /* 主题实心 token（日白/夜深灰自适应，同弹窗）：实心不透下层文字 */
+  background: var(--c-surface-solid); color: var(--c-ink-1);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: var(--sh-pop);
+  opacity:0; transform: translateY(4px); pointer-events:none;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+.cand-pop.show{ opacity:1; transform:none; pointer-events:auto; }
+.cand-pop button{
+  display:flex; align-items:center; gap:8px;
+  width:100%; height:28px; padding:0 8px;
+  border-radius: var(--r-inner);
+  font-size: var(--fs-label); color: var(--c-ink-2); text-align:left;
+}
+.cand-pop button:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.cand-pop .cand-title{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cand-pop .cand-meta{ margin-left:auto; font-size: var(--fs-micro); color: var(--c-ink-3); white-space:nowrap; }
+/* 子任务目标标签：添加栏上方，点标签切换父任务，× 切回普通待办 */
+.composer-target{
+  /* 实心底色+阴影+z 高于列表：半透明 --c-fill-2 会透出下方任务标题
+     重叠成双字（2026-12-12 用户截图），必须恒实心。 */
+  position:absolute; z-index:60; left:12px; bottom: calc(100% + 8px); pointer-events:auto;
+  display:inline-flex; align-items:center; max-width: calc(100% - 24px); height:22px;
+  border-radius:999px; background:var(--c-black);
+  box-shadow: var(--sh-target);
+  opacity:1; transition: opacity 90ms var(--ease-out);
+}
+.composer:not(.open) .composer-target{ opacity:0; pointer-events:none; }
+.composer.opening.open .composer-target{ transition: opacity 120ms var(--ease-out) 180ms; }
+.composer-target[hidden]{ display:none; }
+.composer-target-main{
+  min-width:0; height:100%; padding:0 4px 0 9px;
+  font-size: var(--fs-micro); line-height: var(--lh-micro); color:var(--c-on-solid);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.composer-target-x{
+  flex:0 0 20px; width:20px; height:100%; display:grid; place-items:center;
+  font-size:12px; color: var(--c-on-black-dim);
+}
+.composer.has-target .capture-chips{ bottom: calc(100% + 36px); }
+.composer.has-target .cand-pop{ bottom: calc(100% + 36px); }
+.composer.has-target.has-chips .cand-pop{ bottom: calc(100% + 64px); }
+.composer.sub-mode .split-caret, .composer.sub-mode .split-div{ display:none; }
+.cand-pop button.picker-active{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.cand-empty{ padding:6px 8px; font-size: var(--fs-label); color: var(--c-ink-3); }
+/* 0.5.7 一句话捕获预览标签：添加栏上方一排小标签，点一下取消该项解析。
+   添加栏钉在面板底部，下方无空间，故放上方；候选浮层在标签在时上移避让。
+   只动 opacity/transform，无颜色过渡（lint 锁零）。 */
+.capture-chips{
+  position:absolute; z-index:46; left:12px; right:12px; bottom: calc(100% + 8px); pointer-events:auto;
+  display:flex; flex-wrap:wrap; gap:4px;
+}
+.capture-chips[hidden]{ display:none; }
+.capture-chip{
+  display:inline-flex; align-items:center; gap:4px;
+  height:20px; padding:0 8px; border-radius:999px;
+  background:var(--c-black); color:var(--c-on-solid);
+  font-size: var(--fs-micro); line-height: var(--lh-micro); white-space:nowrap;
+}
+.capture-chip span{ color: var(--c-on-black-dim); }
+.composer.has-chips .cand-pop{ bottom: calc(100% + 36px); }
+
+/* 详情已瘦身：子任务只在行内展开展示 */

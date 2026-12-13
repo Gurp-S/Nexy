@@ -1,0 +1,185 @@
+/* Nexy styles-popups.css — 确认/日历弹窗 + 附件胶囊/toast/右键菜单。批次4 拆分第 7/11，加载顺序见 styles-base.css 头注，勿重排。 */
+/* ============================================================
+   删除确认小浮层：与状态弹窗同款视觉（删除/取消两个按钮），
+   不再让删除按钮原地变成光秃秃的“确认？”。
+   ============================================================ */
+.confirm-pop{
+  position:absolute; z-index:60; min-width:158px; padding:8px;
+  right:12px; bottom:52px; /* 默认：右下角浮层；行内用 in-row 形态（底部操作栏已于 0.4.0 删除） */
+  border-radius:12px;
+  background: var(--c-surface);
+  border:1px solid var(--c-pop-bd);
+  box-shadow: var(--sh-pop-strong);
+  opacity:0; transform: scale(.92); transform-origin: right bottom;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+  pointer-events:none;
+}
+.confirm-pop.show{ opacity:1; transform: scale(1); pointer-events:auto; }
+.confirm-pop.in-row{
+  right:32px; top:0; bottom:auto; /* top/right 由 placePopInPanel 覆盖 */
+  transform: scale(.92); transform-origin: right center;
+}
+
+.confirm-pop.in-row{ transform:scale(.92); }
+.confirm-pop.in-row.show{ transform:scale(1); }
+.confirm-pop .cf-t{
+  font-size: var(--fs-micro); color: var(--c-ink-2);
+  padding: 2px 4px 8px; white-space:nowrap;
+}
+.confirm-pop .cf-btns{ display:flex; gap:8px; justify-content:flex-end; }
+.confirm-pop .cf-btn{
+  height:26px; padding:0 10px; border-radius:8px;
+  font-size: var(--fs-micro); font-weight:600; cursor:pointer; border:0;
+}
+.confirm-pop .cf-cancel{ background: var(--c-fill); color: var(--c-ink-2); }
+.confirm-pop .cf-del{ background: var(--c-pending); color:var(--c-on-solid); }
+
+/* ============================================================
+   自定义日历弹窗（替代原生 date input）：208px 宽，塞得进 232px 详情浮卡（内容宽 208）
+   ============================================================ */
+.cal-pop{
+  position:absolute; z-index:4; width:208px; padding:10px 10px 8px;
+  border-radius:12px;
+  background: var(--c-surface);
+  border:1px solid var(--c-pop-bd);
+  box-shadow: var(--sh-pop-strong);
+  opacity:0; transform: translateY(-4px) scale(.98); transform-origin: top left;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+  pointer-events:none;
+}
+.cal-pop.show{ opacity:1; transform: none; pointer-events:auto; }
+.cal-head{ display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+.cal-title{ font-size: var(--fs-body); font-weight:600; color: var(--c-ink-1); }
+.cal-nav{
+  width:24px; height:24px; border-radius:7px; border:0; background: transparent;
+  color: var(--c-ink-2); cursor:pointer; display:flex; align-items:center; justify-content:center;
+}
+.cal-nav:hover{ background: var(--c-fill); }
+.cal-nav svg{ width:13px; height:13px; }
+.cal-week{ display:grid; grid-template-columns: repeat(7, 1fr); margin-bottom:2px; }
+.cal-week span{ text-align:center; font-size:10px; color: var(--c-ink-3); line-height:18px; }
+.cal-grid{ display:grid; grid-template-columns: repeat(7, 1fr); gap:2px; }
+.cal-day{
+  height:26px; border:0; border-radius:7px; background: transparent;
+  color: var(--c-ink-1); font-family: var(--fnum); font-size:11px; cursor:pointer; padding:0;
+}
+.cal-day:hover{ background: var(--c-fill); }
+.cal-day.out{ color: var(--c-ink-3); opacity:.45; }
+.cal-day.today{ box-shadow: inset 0 0 0 1.5px var(--c-ongoing); }
+.cal-day.sel{ background: var(--c-ink-1); color: var(--c-surface); font-weight:600; }
+.cal-foot{
+  display:flex; justify-content:space-between; margin-top:6px; padding-top:6px;
+  border-top:1px solid var(--c-line);
+}
+.cal-foot button{
+  border:0; background: transparent; color: var(--c-ongoing);
+  font-size: var(--fs-micro); font-weight:600; cursor:pointer; padding:2px 4px; border-radius:6px;
+}
+.cal-foot button:hover{ background: var(--c-fill); }
+
+/* .check 已删（1类-13）：无任何调用（子任务完成改为右拖消失）；
+   @keyframes pop 随之删除（仅 .check.on 使用）。 */
+
+
+/* ============================================================
+   8. 展开区（行内展开）已随 A 精修移除；.afile 保留，供详情面板复用
+   ============================================================ */
+/* 附件胶囊：轻，不抢正文 */
+.afile{
+  position:relative;
+  display:inline-flex; align-items:center; gap:4px;
+  width:auto; min-width:0; max-width:calc(50% - 3px); flex:0 1 auto;
+  height:22px; padding:0 8px;
+  border-radius:999px;
+  background: var(--c-fill);
+  box-shadow: 0 0 0 .5px var(--c-line) inset;
+  font-size:11px;
+  line-height:22px;
+  color: var(--c-ink-2);
+  cursor: context-menu;
+}
+.afile:hover{
+  background: var(--c-fill-2);
+  color: var(--c-ink-1);
+}
+.afile svg{ width:9px; height:9px; color: var(--c-ink-3); flex:0 0 auto; }
+.afile .nm{
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  min-width: 0;
+  flex:1;
+}
+
+/* 附件失效：整颗胶囊降透明度 + 文件名删除线，鼠标提示已丢失 */
+.afile.missing{
+  opacity: .62;
+}
+.afile.missing .nm{
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--c-pending);
+}
+.afile.missing svg{ color: var(--c-pending); opacity:.7; }
+.afile.missing:hover{ opacity: .8; }
+.afile .x{
+  position:absolute; right:2px; top:50%; transform:translateY(-50%);
+  width:14px; height:14px; border-radius:50%;
+  display:inline-grid; place-items:center;
+  color: var(--c-ink-2); opacity:0; pointer-events:none;
+  background:var(--c-fill-2);
+  transition: opacity var(--d-1);
+}
+.afile:hover .x{ opacity:1; pointer-events:auto; }
+.afile .x:hover{ background: var(--c-line-2); color: var(--c-ink-1); }
+.afile .x svg{ width: 7px; height: 7px; }
+
+/* ---------- 轻提示 ---------- */
+.toast{
+  position:fixed; left:50%; bottom:28px;
+  transform: translate3d(-50%, 8px, 0);
+  z-index:70;
+  padding: 7px 13px;
+  border-radius: var(--r-pill);
+  /* 独立实心层：不用 backdrop-filter。blur 会让合成器每帧采样/重栅格
+     背后整页，提醒 toast 出现时整表文字跟着闪。 */
+  background: var(--c-toast-bg);
+  color: var(--c-on-solid);
+  font-size: var(--fs-label); font-weight:500;
+  contain: layout paint;
+  will-change: opacity, transform;
+  box-shadow: var(--sh-toast);
+  opacity:0; pointer-events:none;
+  transition: opacity var(--d-2) var(--ease-out),
+              transform var(--d-3) var(--ease-out);
+}
+.toast.show{ opacity:1; transform: translate3d(-50%, 0, 0); }
+
+/* ---------- 附件右键菜单 ---------- */
+.ctx{
+  position:fixed; z-index:60;
+  min-width:148px; padding:4px;
+  border-radius:12px;
+  background:var(--c-surface-solid);
+  box-shadow: var(--sh-pop-lg);
+  opacity:0; transform: scale(.95);
+  transform-origin: top left;
+  transition: opacity var(--d-1) var(--ease-out),
+              transform var(--d-2) var(--ease-out);
+}
+.ctx.show{ opacity:1; transform:none; }
+.ctx button{
+  display:flex; align-items:center; gap:8px;
+  width:100%; height:26px; padding:0 8px;
+  border-radius: var(--r-inner);
+  font-size: var(--fs-label); color: var(--c-ink-2);
+  text-align:left;
+}
+.ctx button:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.ctx button:disabled{
+  opacity: .45; cursor: default;
+  background: transparent !important; color: var(--c-ink-3) !important;
+}
+.ctx button svg{ width:12px; height:12px; color: var(--c-ink-3); }
+.ctx button:hover svg{ color: var(--c-ink-1); }
+.ctx button.danger{ color: var(--c-pending); }
+.ctx button.danger svg{ color: var(--c-pending); }
+.ctx button.danger:hover{ background: var(--c-pending-fill); }

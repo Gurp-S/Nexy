@@ -1,0 +1,276 @@
+/* Nexy styles-settings.css — 设置页 + 手势示意 + anim-reduced/off。批次4 拆分第 10/11，加载顺序见 styles-base.css 头注，勿重排。 */
+/* ============================================================
+   12. 设置页 — 复用同一套 token；只用 transform/opacity 动
+   ============================================================ */
+.panel.show-settings .head > *,
+.panel.show-settings .composer-inner,
+.panel.show-settings .composer-target,
+.panel.show-settings .capture-chips{ pointer-events:none !important; }
+.panel.show-settings .head,
+.panel.show-settings .composer,
+.panel.show-settings .top-fade,
+.panel.show-settings .list-wrap{
+  transform: translateX(-16px);
+  opacity:0;
+  pointer-events:none;
+  transition: transform 98ms var(--ease-out), opacity 98ms var(--ease-out);
+}
+.panel.settings-returning .head,
+.panel.settings-returning .composer,
+.panel.settings-returning .top-fade,
+.panel.settings-returning .list-wrap{
+  transition: transform 140ms var(--ease-out) 140ms, opacity 140ms var(--ease-out) 140ms;
+}
+.settings-view{
+  position:absolute; inset:0; z-index:35; /* 分层：盖顶栏/添加栏浮层（z30），菜单弹窗 40+ 仍在其上 */
+  display:flex; flex-direction:column;
+  background: var(--c-surface-solid); /* 与主面板同实心底 */
+  border-radius: var(--r-panel); /* 四角圆角：贴边侧不再直角（2026-12-13 真机截图） */
+  transform: translateX(24px);
+  opacity:0; pointer-events:none; visibility:hidden;
+  transition: transform 98ms var(--ease-out), opacity 98ms var(--ease-out),
+              visibility 0s linear 98ms;
+}
+.panel.show-settings .settings-view{
+  transform:none; opacity:1; pointer-events:auto; visibility:visible;
+  transition: transform 140ms var(--ease-out) 140ms, opacity 140ms var(--ease-out) 140ms, visibility 0s;
+}
+.set-head{
+  height: var(--h-head); flex:0 0 var(--h-head);
+  display:flex; align-items:center; gap:8px;
+  padding: 0 var(--pad);
+}
+.set-head h1{
+  font-size: var(--fs-display); line-height: var(--lh-display);
+  font-weight:600; letter-spacing:-.02em; white-space:nowrap;
+}
+.set-saved{
+  margin-left:auto; font-size: var(--fs-micro); line-height: var(--lh-micro);
+  color: var(--c-done); opacity:0; transition: opacity var(--d-2);
+}
+.set-saved.show{ opacity:1; }
+/* 构建标记：设置页底部小字，验证新构建是否在跑 */
+.set-foot{
+  padding:2px 2px 4px; text-align:center;
+  font-family: var(--fnum); font-size: 10.5px; color: var(--c-ink-3);
+}
+.set-body{
+  flex:1; min-height:0; overflow-y:auto;
+  padding: 0 var(--pad) 12px;
+}
+.set-group{ margin-bottom:12px; }
+.set-group > h2{
+  font-size: var(--fs-micro); line-height: var(--lh-micro);
+  font-weight:600; letter-spacing:.1em; text-transform:uppercase;
+  color: var(--c-ink-3); padding:6px 2px 4px;
+}
+.set-card{ background: var(--c-fill); border-radius: var(--r-card); overflow:hidden; }
+.set-row{
+  display:flex; align-items:center; gap:8px;
+  min-height:40px; padding:6px 8px;
+}
+.set-row + .set-row{ box-shadow: inset 0 .5px 0 var(--c-line); }
+.set-label{ flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
+.set-t{ font-size: var(--fs-body); line-height: var(--lh-body); font-weight:500; color: var(--c-ink-1); }
+.set-d{ font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--c-ink-3); }
+/* 0.4.4：260px 窄面板下分段控件（3–4 个按钮）太宽，会把说明文字挤成
+   只有几十 px 的细条（默认视图行已在真机上截断）；带分段控件的行改上
+   下分行：标题 + 说明占满整行，控件另起一行左对齐。 */
+.set-row--stack{ flex-direction:column; align-items:stretch; gap:6px; }
+.set-row--stack .seg2{ align-self:flex-start; }
+.sw{
+  width:34px; height:20px; flex:0 0 34px;
+  border-radius:999px; background: var(--c-line-2);
+  position:relative;
+}
+.sw .knob{
+  position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%;
+  background: var(--c-surface); box-shadow:var(--sh-knob);
+  transition: transform var(--d-2) var(--ease-out);
+}
+.sw[aria-checked="true"]{ background: var(--c-accent); }
+.sw[aria-checked="true"] .knob{ transform: translateX(14px); background: var(--c-accent-ink); }
+.seg2{
+  display:flex; background: var(--c-fill-2);
+  border-radius:8px; padding:2px; gap:2px; flex:0 0 auto;
+}
+.seg2 button{
+  height:22px; padding:0 8px; border-radius:6px;
+  font-size: var(--fs-micro); line-height:22px; font-weight:500;
+  color: var(--c-ink-2); white-space:nowrap;
+}
+.seg2 button.on{ background: var(--c-surface); color: var(--c-ink-1); box-shadow:var(--sh-seg); }
+.slider{ width:110px; flex:0 0 110px; accent-color: var(--c-accent); cursor:pointer; }
+.hk{
+  min-width:76px; height:24px; padding:0 8px; border-radius:7px;
+  background: var(--c-fill-2); font-family: var(--fnum); font-size:11px;
+  color: var(--c-ink-1);
+  transition: transform var(--d-1) var(--ease-out);
+}
+.hk:active{ transform: scale(.94); }
+.hk.capturing{ background: var(--c-accent); color: var(--c-accent-ink); }
+.mini-btn{
+  height:24px; padding:0 10px; border-radius:7px; flex:0 0 auto;
+  background: var(--c-accent); color: var(--c-accent-ink);
+  font-size: var(--fs-label); font-weight:600;
+  transition: transform var(--d-1) var(--ease-out);
+}
+.mini-btn:active{ transform: scale(.94); }
+.mini-btn.danger{ background: var(--c-pending-fill); color: var(--c-pending); }
+.mini-btn.danger.armed{ background: var(--c-pending); color:var(--c-on-solid); }
+/* 独立优先级小圆点已删：优先级改由状态圈圆心填充表示 */
+
+/* 展开区截止日期 + 优先级样式已随行内展开移除；详情页用 .d-date / .d-due-row */
+.agent-badge{
+  flex:0 0 auto; height:14px; padding:0 4px; border-radius:4px;
+  background: var(--c-fill-2); color: var(--c-ink-2);
+  font-size:8.5px; line-height:14px; font-weight:600; letter-spacing:.02em;
+}
+.sync-input{
+  width:100%; height:28px; padding:0 8px; border-radius:7px;
+  background: var(--c-fill-2); color: var(--c-ink-1);
+  font-size: var(--fs-label); outline:none;
+}
+.set-btns{ display:flex; gap:8px; flex:0 0 auto; }
+/* 批次2 帧率实测：按钮可换行（260 窄面板 4 个按钮一行放不下）；
+   结果框只读等宽小字，可全选手动复制；hidden 时不占位。 */
+.perf-btns{ flex-wrap:wrap; }
+.mini-btn:disabled{ opacity:.45; cursor:default; }
+.mini-btn:disabled:active{ transform:none; }
+.perf-result{
+  width:100%; padding:8px; border:0; border-radius:var(--r-inner);
+  background:var(--c-fill-2); color:var(--c-ink-body);
+  font-family:var(--fnum); font-size:10.5px; line-height:16px;
+  resize:none; outline:none;
+}
+.perf-result[hidden]{ display:none; }
+/* 批次3 手势示意：盖住整个面板的一屏卡（设置页之上 z 40，
+   重看关闭后回到设置页）；只动 transform/opacity，阴影全程
+   保留；平时不存在于 DOM，零常驻噪点。 */
+.gesture-guide{
+  position:absolute; inset:0; z-index:40;
+  display:flex; align-items:center; justify-content:center;
+  padding:16px; overflow-y:auto; /* 面板拉矮时卡片可滚，按钮不被裁掉 */
+  background:var(--c-guide-scrim);
+  opacity:0; pointer-events:none;
+  transition:opacity var(--d-2) var(--ease-out);
+}
+.gesture-guide.show{ opacity:1; pointer-events:auto; }
+.gg-card{
+  width:100%; padding:16px; margin:auto 0;
+  border-radius:var(--r-card);
+  background:var(--c-surface-solid);
+  box-shadow:var(--c-sh);
+  transform:translateY(8px) scale(.98);
+  transition:transform var(--d-2) var(--ease-out);
+}
+.gesture-guide.show .gg-card{ transform:none; }
+.gg-title{ font-size:var(--fs-display); line-height:var(--lh-display); font-weight:600; letter-spacing:-.02em; color:var(--c-ink-1); }
+.gg-sub{ margin:4px 0 12px; font-size:var(--fs-micro); line-height:var(--lh-micro); color:var(--c-ink-3); }
+.gg-row{ display:flex; align-items:flex-start; gap:12px; padding:8px 0; }
+.gg-row + .gg-row{ box-shadow:inset 0 .5px 0 var(--c-line); }
+.gg-ico{
+  flex:0 0 32px; width:32px; height:32px;
+  display:flex; align-items:center; justify-content:center;
+  border-radius:var(--r-inner);
+  background:var(--c-fill-2); color:var(--c-ink-1);
+}
+.gg-ico svg{ width:18px; height:18px; }
+.gg-txt{ flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.gg-txt b{ font-size:var(--fs-body); line-height:var(--lh-body); font-weight:600; color:var(--c-ink-1); }
+.gg-txt span{ font-size:var(--fs-label); line-height:var(--lh-label); color:var(--c-ink-2); }
+.gg-txt kbd{
+  display:inline-block; padding:0 4px; border-radius:4px;
+  background:var(--c-fill-2); color:var(--c-ink-1);
+  font-family:var(--fnum); font-size:10.5px; font-weight:600;
+}
+.gg-plus{ margin:0 2px; color:var(--c-ink-3); }
+.gg-ok{
+  width:100%; height:32px; margin-top:12px;
+  border-radius:var(--r-inner);
+  background:var(--c-accent); color:var(--c-accent-ink);
+  font-size:var(--fs-body); font-weight:600;
+  transition:transform var(--d-1) var(--ease-out);
+}
+.gg-ok:active{ transform:scale(.97); }
+/* 动画强度：减弱 = 时长减半；关闭 = 全部 1ms（1类-8）。
+   变量 --d-1/--d-2/--d-3/--d-5/--d-collapse 覆盖大部分过渡；
+   硬编码时长（弹窗 160ms、详情 250ms、d-body 120ms、滚动条 220ms、
+   发送高亮 600ms、入场淡入 180ms）用下面的覆盖规则一并收敛。 */
+body.anim-reduced{ --d-2:100ms; --d-3:140ms; --d-5:225ms; --d-collapse:125ms; }
+body.anim-reduced .confirm-pop, body.anim-reduced .cal-pop,
+body.anim-reduced .view-menu, body.anim-reduced .cand-pop{ transition-duration:80ms; }
+body.anim-reduced .detail-side, body.anim-reduced .detail-side.open,
+body.anim-reduced .detail-side.open.moving{
+  transition-duration:140ms; transition-timing-function: var(--ease-out);
+}
+body.anim-reduced .d-body{ transition-delay:0ms; }
+body.anim-reduced .d-body{ transition-duration:60ms; }
+body.anim-reduced .detail-side.open .d-body{ transition-duration:80ms; transition-delay:0ms; }
+body.anim-reduced .sb{ transition-duration:110ms; }
+body.anim-reduced .composer-plus svg{ transition-duration:180ms; }
+body.anim-reduced .composer-inner{ transition-duration:60ms; }
+body.anim-reduced .cs-body, body.anim-reduced .cs-cap,
+body.anim-reduced .cs-face, body.anim-reduced .cs-face-body,
+body.anim-reduced .cs-face-cap{ transition-duration:180ms; }
+body.anim-reduced .composer.opening.open input,
+body.anim-reduced .composer.opening.open.active .split-btn,
+body.anim-reduced .composer.opening.open .composer-target{
+  transition-duration:60ms; transition-delay:120ms;
+}
+body.anim-reduced .sub-row.drag-shift, body.anim-reduced .task.drag-shift{ transition-duration:100ms; }
+body.anim-reduced .sub-row.completing{ transition-duration:80ms; }
+body.anim-reduced .sub-row-main.swipe-out{ transition-duration:120ms; }
+body.anim-reduced .sub-row.swipe-out-row{ transition-duration:120ms; }
+body.anim-reduced .sub-row-main.swipe-back{ transition-duration:80ms; }
+body.anim-reduced .sub-row.swipe-settling .sub-swipe-fill,
+body.anim-reduced .sub-row.swipe-settling .sub-swipe-label{ transition-duration:80ms; }
+body.anim-reduced .task.flash{ animation-duration:300ms; }
+body.anim-reduced .dock.enter .list > *, body.anim-reduced .dock.enter .head,
+body.anim-reduced .dock.enter .composer{ animation-duration:120ms; }
+/* 批次4 补覆盖：原 8 个选择器硬编码时长减弱档漏覆盖（箭头/任务行/
+   设置页进出/详情数值滚动），一并补 head/composer 入场与添加栏
+   内容 90ms——减弱档一律约减半，lint 精确匹配锁死，新增硬编码
+   时长不补减弱覆盖直接报错。 */
+body.anim-reduced .view-capsule .arr{ transition-duration:100ms; }
+body.anim-reduced .task-row{ transition-duration:110ms; }
+body.anim-reduced .head{ transition-duration:110ms,160ms; transition-delay:10ms,10ms; }
+body.anim-reduced .composer{ transition-duration:110ms,160ms; transition-delay:30ms,30ms; }
+body.anim-reduced .composer input,
+body.anim-reduced .split-btn,
+body.anim-reduced .composer-target{ transition-duration:45ms; }
+body.anim-reduced .panel.show-settings .head,
+body.anim-reduced .panel.show-settings .composer,
+body.anim-reduced .panel.show-settings .top-fade,
+body.anim-reduced .panel.show-settings .list-wrap{ transition-duration:49ms; }
+body.anim-reduced .panel.settings-returning .head,
+body.anim-reduced .panel.settings-returning .composer,
+body.anim-reduced .panel.settings-returning .top-fade,
+body.anim-reduced .panel.settings-returning .list-wrap{
+  transition-duration:70ms; transition-delay:70ms;
+}
+body.anim-reduced .settings-view{
+  transition-duration:49ms,49ms,0s; transition-delay:0ms,0ms,49ms;
+}
+body.anim-reduced .panel.show-settings .settings-view{
+  transition-duration:70ms,70ms,0s; transition-delay:70ms,70ms,0ms;
+}
+body.anim-reduced .d-val-in.roll-up,
+body.anim-reduced .d-val-in.roll-down{ animation-duration:70ms; }
+body.anim-off{ --d-1:1ms; --d-2:1ms; --d-3:1ms; --d-5:1ms; --d-collapse:1ms; }
+body.anim-off .confirm-pop, body.anim-off .cal-pop,
+body.anim-off .view-menu, body.anim-off .cand-pop,
+body.anim-off .detail-side, body.anim-off .d-body,
+body.anim-off .sb{ transition-duration:1ms !important; }
+body.anim-off .d-body{ transition-delay:0ms !important; }
+body.anim-off .task.flash, body.anim-off .dock.enter .list > *,
+body.anim-off .dock.enter .head, body.anim-off .dock.enter .composer{
+  animation-duration:1ms !important; animation-delay:0ms !important;
+}
+/* anim-off 全称兜底：硬编码时长（FAB 300ms、head/composer 220/320ms、
+   弹窗 160ms 等）逐个列举总会漏，关闭档就该全部 1ms（lint 守着）。 */
+body.anim-off *, body.anim-off *::before, body.anim-off *::after{
+  transition-duration:1ms !important; transition-delay:0ms !important;
+  animation-duration:1ms !important; animation-delay:0ms !important;
+}
+body.no-manual-sort .task-row{ cursor:pointer; }

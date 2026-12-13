@@ -1,0 +1,123 @@
+/* Nexy styles-list.css — 列表区 + 任务行。批次4 拆分第 4/11，加载顺序见 styles-base.css 头注，勿重排。 */
+/* ============================================================
+   6. List area — 固定行高，滚动区
+   ============================================================ */
+.list-wrap{
+  position:absolute; inset:0; z-index:1; /* 内容层：占满面板全高，浮层压在其上 */
+  overflow:hidden;
+}
+.list{
+  height:100%;
+  overflow-y:auto; overflow-x:hidden;
+  /* 上下内边距 = 浮层占位：静止时首/末行位置与分层前逐像素相同，
+     滚动时行可滑到顶栏/添加栏下方（顶部经渐变消隐） */
+  padding: var(--h-head) var(--pad) calc(var(--h-add) + var(--pad) + 8px) var(--inset-hl); /* 仅待办内容靠边：列表左缘 6，标题左线 6+行左 padding18=24（原 30） */
+  scroll-padding: var(--h-head) 0 calc(var(--h-add) + var(--pad) + 8px); /* scrollIntoView 不把行藏到浮层下 */
+  overscroll-behavior: contain;
+  /* 原生滚动条由顶部全局规则隐藏 */
+}
+/* 顶部渐变遮蔽（分层第 2 层）：纯视觉、点击穿透，盖内容不盖浮层 */
+.top-fade{
+  position:absolute; top:0; left:0; right:0; height: var(--h-fade);
+  z-index:10; pointer-events:none;
+  background: var(--fade-top);
+}
+
+/* 自绘滚动条：细、圆、无轨道、无箭头，滚动时出现，静止 900ms 后淡出 */
+/* 滚动条
+   上一版的错误：background 用了 currentColor，继承 body 的近黑色，
+   opacity 只能压暗、不能改色 → 看起来是一根深色实条；
+   且 height 初始为 auto，元素填满整个容器 → 一出现就是满高黑条。
+   现在：显式半透明色 + 默认 height:0 + 只用 transform/opacity 动，绝无闪烁 */
+.sb{
+  position:absolute; right:3px; top:calc(var(--h-head) + 6px); bottom:calc(var(--h-add) + var(--pad) + 6px); /* 轨道区与分层前相同（顶栏下~添加栏上） */
+  width: 2px; height: 0;
+  border-radius: 99px;
+  background: var(--c-sb);
+  opacity:0;
+  pointer-events:none;
+  transform-origin: right center; /* 加粗向左长，不顶出右缘 */
+  /* 1类-5：去掉 width 过渡，只用 transform/opacity（批次4 颜色过渡清零） */
+  transition: opacity 220ms var(--ease-out),
+              transform 140ms var(--ease-out);
+}
+/* 有内容可滚时才允许交互 */
+.sb.on{ pointer-events:auto; }
+/* 滚动中：轻轻浮现；静止后回落 */
+.sb.active{ opacity:1; }
+.list-wrap:hover .sb.on{ opacity:1; }
+.sb.on:not(.active):hover{ opacity:1; background: var(--c-sb-h); }
+/* 悬停加粗，方便拖拽：用 transform: scaleX(2)，不动 width（1类-5） */
+.sb:hover{ transform: scaleX(2); }
+.sb.dragging{ transform: scaleX(2); background: var(--c-sb-h); }
+
+/* 上下渐隐遮罩，暗示可滚动，不抢眼 */
+/* 列表上下淡入淡出遮罩已删除：半透明 surface 上的渐变会在边界留一条硬线（截图里上下两块“遮蔽”） */
+
+/* ---- section header ---- */
+/* 分组头只剩发丝线 + 计数：视图名与数量已在顶栏胶囊里，不重复。
+   计数右缘与折叠头计数同线（面板 242px：列表右缘 248 - 折叠头右 padding 6）。 */
+.sec{
+  display:flex; align-items:center; gap:8px;
+  height: 16px; padding-right:6px;
+}
+.sec .rule{
+  flex:1; height:1px; background: var(--c-line);
+}
+
+/* ============================================================
+   7. Task row — 固定 h-row，绝不因内容变形
+   ============================================================ */
+.task{
+  position:relative;
+  contain: layout style; /* 行内布局/样式不外溢；不加 paint 防裁弹窗。
+     禁 content-visibility auto（2026-12-13 真机：智能4只画出1行、
+     上方大片空白但高亮框在，行在布局里被 cv 跳过绘制；拖拽 transform/
+     region 裁剪/DPI 变化下 WebView2 判定屏外不重画。面板只露约6行，
+     cv 收益可忽略，正确性优先，lint 守着不许加回）。 */
+  min-height: var(--h-row);
+  border-radius: var(--r-hl);
+}
+.task:hover{ background: var(--c-hl-hover); }
+.task:has(.st-pop),.task:has(.confirm-pop){ contain:none; z-index:30; }
+.task.selected{ background: var(--c-hl); border-radius:var(--r-hl); }
+.task.selected:hover{ background: var(--c-hl); }
+/* 子任务展开时父行+展开区同属一块高亮（同宽同圆角），不另起灰块 */
+.task.has-sub-open{ background:transparent; border-radius:var(--r-hl); }
+/* 灰块三件套：顶帽上圆角/中段直边 scaleY/底帽下圆角 translateY，
+   圆角全程恒定 var(--r-card)，不被 scaleY 压扁（2026-12-12 深挖） */
+.sub-gray{ position:absolute; inset:0; z-index:0; pointer-events:none; }
+.sub-gray i{ position:absolute; left:0; right:0; display:block;
+  background:var(--bg-hl); }
+.sg-top{ top:0; height:var(--r-hl); border-radius:var(--r-hl) var(--r-hl) 0 0; }
+.sg-mid{ top:var(--r-hl); bottom:var(--r-hl); transform-origin:top center; }
+.sg-bot{ bottom:0; height:var(--r-hl); border-radius:0 0 var(--r-hl) var(--r-hl); }
+.task.has-sub-open::before{ display:none; }
+.task.has-sub-open .task-row,.task.has-sub-open .sub-inline{ position:relative; z-index:1; }
+.task.animating{ z-index:2; }
+.flip-sib{ position:relative; z-index:1; }
+/* 跳转/发送高亮：只用 opacity/transform（1类-6）。新任务从输入框方向
+   （下方）升进列表顶部：translateY(12px)→0 + 淡入，600ms，JS 到时去类 */
+.list-no-trans .task,.list-no-trans .task *{ transition:none !important; animation:none !important; }
+.task.flash{ animation: flashRise 600ms var(--ease-out); }
+@keyframes flashRise{ from{ opacity:.35; transform: translateY(12px); } to{ opacity:1; transform:none; } }
+/* 小字行（标题下第二行）：左智能原因（仅智能列表，无胶囊纯排版，
+   11px 次级灰 + 4px 类别圆点）+ 右子任务入口。普通分组无原因时，
+   有子任务才出现小字行（.has-meta），只放子任务入口靠右；
+   其余普通行单行 44px 不变。 */
+.task.has-meta .task-row{ height: var(--h-row-smart); }
+.meta-line{
+  display:flex; align-items:center; gap:8px;
+  width:100%; min-width:0; height:14px;
+}
+.reason-line{
+  display:flex; align-items:center; gap:6px;
+  flex:1 1 auto; min-width:0;
+  font-size:11px; line-height:14px; font-weight:400;
+  color: var(--c-ink-3);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.reason-dot{ width:4px; height:4px; flex:0 0 4px; border-radius:50%; background: var(--c-ink-3); }
+.reason-line.kind-overdue .reason-dot, .reason-line.kind-priority .reason-dot{ background: var(--c-pending); }
+.reason-line.kind-due .reason-dot, .reason-line.kind-ongoing .reason-dot{ background: var(--c-ongoing); }
+.reason-line.kind-agent .reason-dot, .reason-line.kind-subtask .reason-dot{ background: var(--c-brand-x); }

@@ -1,0 +1,383 @@
+/* ============================================================
+   0.5.6 数据安全：自动备份 / 真实导出导入 / 通用同步文件夹。
+   纯逻辑在 src/data-safety.js（快照格式、冲突判断、Markdown），
+   文件读写走 Rust 命令（tauri-bridge.js 的 file.*），无新依赖。
+   同步不绑定任何网盘：用户填任意文件夹，网盘负责搬文件，
+   Nexy 只读写其中的 nexy-sync.json。冲突以 updatedAt 为准，
+   较新覆盖较旧，覆盖前先留本地备份；两边都改过则不覆盖、提示。
+   ============================================================ */
+const DS = () => window.NexyDataSafety;
+const fileBridge = () => (window.LiteNote && window.LiteNote.file) || null;
+function currentSnapshotText(compact){
+  return DS().snapshotText(groups, tasks, settings.dataUpdatedAt || Date.now(), null, compact);
+}
+/* 设置落盘防抖合并：一次数据变更链里备份/同步/时间戳多次改 settings，
+   合并成一次 saveSettings（300ms），不再每步一次 IPC。 */
+let _queueSaveSettingsTimer = 0;
+function queueSaveSettings(){
+  clearTimeout(_queueSaveSettingsTimer);
+  _queueSaveSettingsTimer = setTimeout(() => saveSettings(true), 300);
+}
+/* 备份与同步共用同一份紧凑快照字符串（scheduleDataSafety 传入）：
+   一次变更只序列化一次，备份文件也小约 40%（恢复解析口径不变；
+   手动导出 JSON 仍带缩进可读）。deferSave=true 时落盘走防抖合并。 */
+async function writeBackupNow(text, deferSave){
+  const f = fileBridge();
+  if (!f || !window.LiteNote.IS_TAURI) return null;
+  const name = DS().backupFileName(Date.now());
+  await f.writeBackup(name, text || currentSnapshotText(true), 7);
+  settings.lastBackupAt = Date.now();
+  if (deferSave) queueSaveSettings(); else saveSettings(true);
+  syncSettingsUI();
+  return name;
+}
+function syncFilePath(){
+  const dir = (settings.syncDir || '').trim().replace(/[\\/]+$/, '');
+  if (!dir) return '';
+  const sep = dir.includes('\\') ? '\\' : '/';
+  return dir + sep + DS().NEXY_SYNC_FILE;
+}
+/* 把快照应用为当前数据（同步拉取/导入/恢复共用） */
+function applySnapshot(snap, label){
+  groups = snap.groups;
+  tasks = snap.tasks;
+  if (!groups.some(g => g.id === activeGid)) activeGid = groups[0].id;
+  recentViewed = recentViewed.filter(id => tasks.some(t => t.id === id));
+  settings.recentViewed = recentViewed;
+  closeDetail();
+  syncUid();
+  /* 全量覆盖路径（导入/恢复/同步拉取）：下一次保存走 full
+     批次清表重插，不依赖增量快照与库是否一致。 */
+  if (window.LiteStore && window.LiteStore.markFullReplace) window.LiteStore.markFullReplace();
+  _applyingSnapshotAt = snap.updatedAt || Date.now();
+  persist();
+  _applyingSnapshotAt = 0;
+  render();
+  toast(label + '完成，共 ' + tasks.length + ' 条任务');
+}
+/* 同步一次：读同步文件 → decideSync → pull/push/conflict/none。
+   auto=true 时（数据变更后）只推不拉：远程更新只提示，不自动覆盖
+   正在编辑的本机数据；拉取只发生在启动和手动点“保存并同步”。 */
+let _syncBusy = false;
+async function syncNow(manual, quiet, presetText, deferSave){
+  const path = syncFilePath();
+  if (!path){ if (manual) toast('同步文件夹为空，未启用'); return; }
+  const f = fileBridge();
+  if (!f || !window.LiteNote.IS_TAURI){ if (manual) toast('同步需要在桌面版里使用'); return; }
+  if (_syncBusy) return;
+  _syncBusy = true;
+  try {
+    const text = await f.readText(path);
+    const remote = text ? DS().parseSnapshot(text) : null;
+    if (text && !remote){ toast('同步文件已损坏，未做任何覆盖'); return; }
+    const action = DS().decideSync(settings.dataUpdatedAt, remote ? remote.updatedAt : null, settings.lastSyncSeenAt);
+    if (action === 'pull'){
+      if (!manual){ toast('同步文件有更新，点“保存并同步”拉取'); return; }
+      await writeBackupNow(null, deferSave).catch(() => {}); /* 覆盖前留本地备份 */
+      settings.lastSyncSeenAt = remote.updatedAt;
+      applySnapshot(remote, '同步拉取');
+      if (deferSave) queueSaveSettings(); else saveSettings(true);
+    } else if (action === 'push'){
+      await f.writeText(path, presetText || currentSnapshotText(true)); /* 同步文件紧凑 JSON */
+      settings.lastSyncSeenAt = settings.dataUpdatedAt;
+      if (deferSave) queueSaveSettings(); else saveSettings(true);
+      if (manual && !quiet) toast('已同步到文件夹');
+    } else if (action === 'conflict'){
+      toast('本机和同步文件都改过，未覆盖；先导出一份再手动处理');
+    } else if (manual && !quiet){
+      toast('已经是最新，无需同步');
+    }
+  } catch (e) {
+    console.warn('sync failed', e);
+    if (manual) toast('同步失败：' + (e && e.message ? e.message : e));
+  } finally { _syncBusy = false; }
+}
+/* 数据变更后防抖：自动备份 + 同步推送（2 秒，只推不拉） */
+let _dataSafetyTimer = 0;
+function scheduleDataSafety(){
+  clearTimeout(_dataSafetyTimer);
+  _dataSafetyTimer = setTimeout(async () => {
+    /* 备份+同步共用一份紧凑快照：只序列化一次；设置落盘防抖合并
+       （dataUpdatedAt/lastBackupAt/lastSyncSeenAt 一次写回）。 */
+    const text = (settings.autoBackup || settings.syncDir) ? currentSnapshotText(true) : null;
+    if (settings.autoBackup){
+      try { await writeBackupNow(text, true); } catch (e) { console.warn('backup failed', e); }
+    }
+    if (settings.syncDir) syncNow(false, false, text, true);
+    queueSaveSettings(); /* 落盘 dataUpdatedAt，重启后冲突判断才有依据 */
+  }, 2000);
+}
+
+/* ---------- 导出：保存对话框选路径 + Rust 写文件；非 Tauri 回退下载 ---------- */
+function downloadFile(name, text, mime){
+  const blob = new Blob([text], { type: mime + ';charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+async function exportFile(kind){
+  const isJson = kind === 'json';
+  const name = isJson ? 'nexy-export.json' : 'nexy-export.md';
+  const text = isJson ? currentSnapshotText() : DS().buildMarkdown(groups, tasks, Date.now());
+  const f = fileBridge();
+  if (f && window.LiteNote.IS_TAURI){
+    try {
+      const picked = await f.pickSave(name, isJson ? 'JSON' : 'Markdown', isJson ? 'json' : 'md');
+      if (!picked){ toast('已取消导出'); return; }
+      await f.writeText(picked, text);
+      toast('已导出到 ' + picked);
+      return;
+    } catch (e) {
+      console.warn('export failed', e);
+      toast('导出失败：' + (e && e.message ? e.message : e));
+      return;
+    }
+  }
+  downloadFile(name, text, isJson ? 'application/json' : 'text/markdown');
+  toast('已改为浏览器下载');
+}
+/* 导入 JSON / 从最近备份恢复：两步确认（armed），覆盖前先备份当前数据 */
+async function importJSON(){
+  const f = fileBridge();
+  if (!f || !window.LiteNote.IS_TAURI){ toast('导入需要在桌面版里使用'); return; }
+  const picked = await f.pickOne('JSON', 'json').catch(() => null);
+  if (!picked){ toast('已取消导入'); return; }
+  const text = await f.readText(picked).catch(() => null);
+  const snap = text ? DS().parseSnapshot(text) : null;
+  if (!snap){ toast('文件不是有效的 Nexy JSON，未覆盖'); return; }
+  await writeBackupNow().catch(() => {});
+  applySnapshot(snap, '导入');
+}
+async function restoreLatestBackup(){
+  const f = fileBridge();
+  if (!f || !window.LiteNote.IS_TAURI){ toast('恢复需要在桌面版里使用'); return; }
+  const names = await f.listBackups();
+  if (!names.length){ toast('还没有备份'); return; }
+  const text = await f.readBackup(names[names.length - 1]).catch(() => null);
+  const snap = text ? DS().parseSnapshot(text) : null;
+  if (!snap){ toast('最近备份已损坏，未覆盖'); return; }
+  await writeBackupNow().catch(() => {}); /* 恢复前把当前数据也留一份 */
+  applySnapshot(snap, '恢复备份');
+}
+
+/* ---------- 设置页事件委托：开关 / 分段 / 按键行 / 操作行 ---------- */
+const settingsView = document.getElementById('settingsView');
+settingsView.addEventListener('click', e => {
+  const sw = e.target.closest('[data-set]');
+  if (sw){
+    const key = sw.dataset.set;
+    settings[key] = !settings[key];
+    saveSettings();
+    applySettings();
+    syncSettingsUI();
+    if (key === 'manualSort' || key === 'prioShow') render();
+    if (key === 'subtasks') render(); /* 子任务开关控制行上标记/详情子任务区的显示 */
+    if (key === 'autoBackup' && settings.autoBackup){
+      writeBackupNow().then(n => toast(n ? '已备份一份快照' : '备份需要在桌面版里使用'))
+        .catch(e => toast('备份失败：' + (e && e.message ? e.message : e)));
+    }
+    if (key === 'remind'){
+      toast(settings.remind ? '任务提醒已开启' : '任务提醒已关闭');
+      if (settings.remind) checkReminders();
+    }
+    if (key === 'winNotify') toast(settings.winNotify ? '提醒走 Windows 通知' : '提醒改面板内提示');
+    if (key === 'globalHotkeyOn') applyGlobalHotkey(true);
+    return;
+  }
+  const segBtn = e.target.closest('[data-seg] button');
+  if (segBtn){
+    const g = segBtn.closest('[data-seg]');
+    const key = g.dataset.seg;
+    settings[key] = key === 'archiveDays' ? +segBtn.dataset.val : segBtn.dataset.val;
+    saveSettings();
+    applySettings();
+    syncSettingsUI();
+    if (key === 'view'){
+      /* 默认视图改的是“打开面板时的视图”：同时切当前视图 */
+      currentView = { type: settings.view };
+      closeDetail();
+      render();
+    }
+    if (key === 'archiveDays'){
+      const n = pruneArchived();
+      if (detailId && !detailTask()) closeDetail();
+      if (n){ render(); toast('已清理 ' + n + ' 条超期已归档'); }
+    }
+    return;
+  }
+  const hk = e.target.closest('[data-hotkey]');
+  if (hk){
+    if (capturing) return;
+    capturing = hk;
+    hk.classList.add('capturing');
+    hk.textContent = '按下按键…';
+    return;
+  }
+  const act = e.target.closest('[data-act]');
+  if (act){
+    const a = act.dataset.act;
+    if (a === 'export-json'){ exportFile('json'); }
+    else if (a === 'export-md'){ exportFile('md'); }
+    else if (a === 'import-json' || a === 'restore-backup'){
+      /* 覆盖类操作两步确认，与清空已归档同一模式 */
+      if (!act.classList.contains('armed')){
+        act.classList.add('armed');
+        act.dataset.orig = act.textContent;
+        act.textContent = '确认覆盖？';
+        setTimeout(() => { act.classList.remove('armed'); act.textContent = act.dataset.orig; }, 3000);
+        return;
+      }
+      act.classList.remove('armed'); act.textContent = act.dataset.orig;
+      if (a === 'import-json') importJSON(); else restoreLatestBackup();
+    }
+    else if (a === 'pick-sync-dir'){
+      const f = fileBridge();
+      if (!f || !window.LiteNote.IS_TAURI){ toast('选择文件夹需要在桌面版里使用，可直接粘贴路径'); return; }
+      f.pickDir().then(dir => {
+        if (!dir) return;
+        const input = document.getElementById('syncDirInput');
+        if (input) input.value = dir;
+        settings.syncDir = dir;
+        saveSettings(); syncSettingsUI();
+        syncNow(true);
+      }).catch(() => toast('选择文件夹失败'));
+    }
+    else if (a === 'sync-now'){
+      const input = document.getElementById('syncDirInput');
+      settings.syncDir = input ? input.value.trim() : settings.syncDir;
+      saveSettings(); syncSettingsUI();
+      syncNow(true);
+    }
+    else if (a === 'clear-archive'){
+      if (!act.classList.contains('armed')){
+        act.classList.add('armed'); act.textContent = '确认清空？';
+        setTimeout(() => { act.classList.remove('armed'); act.textContent = '清空'; }, 3000);
+        return;
+      }
+      const n = tasks.filter(t => t.done).length;
+      tasks = tasks.filter(t => !t.done);
+      closeDetail(); archiveOpen = false;
+      persist(); render();
+      act.classList.remove('armed'); act.textContent = '清空';
+      toast(n ? ('已清空 ' + n + ' 条已归档') : '没有已归档任务');
+    } else if (a === 'reset-smart-score'){
+      /* 0.4.1：智能评分配置恢复默认（threshold 20 / maxShown 10 / 全部权重与窗口） */
+      settings.smartScore = cloneSmartScore();
+      saveSettings();
+      syncSettingsUI();
+      render();
+      toast('智能评分已恢复默认');
+    }
+    return;
+  }
+});
+/* 滑杆：拖动实时生效，松手落盘 */
+settingsView.addEventListener('input', e => {
+  const sr = e.target.closest('[data-smart-range]');
+  if (sr){
+    /* 0.4.1 智能评分滑杆：拖动即改配置并重排智能列表，松手落盘 */
+    const key = sr.dataset.smartRange;
+    settings.smartScore = mergeSmartScore(Object.assign({}, smartScoreCfg(), { [key]: +sr.value }));
+    const lab = document.getElementById('smart' + key[0].toUpperCase() + key.slice(1) + 'Val');
+    if (lab) lab.textContent = sr.value;
+    scheduleRender(); /* 滑杆 input 高频：一帧合并一次，change 时再同步 render 落定 */
+    return;
+  }
+});
+settingsView.addEventListener('change', e => {
+  const sr = e.target.closest('[data-smart-range]');
+  if (sr){ saveSettings(); render(); return; }
+});
+
+/* ---------- 改键捕获：只收 Ctrl/Alt/Shift + 单键，Esc 取消，冲突不保存 ---------- */
+let capturing = null;
+const HK_NAMES = { global:'全局唤出', add:'快速添加', complete:'完成当前任务', search:'搜索' };
+const BLOCKED_COMBOS = new Set([
+  'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Z', 'Ctrl+A', 'Ctrl+S',
+  'Ctrl+W', 'Ctrl+T', 'Ctrl+N', 'Ctrl+R', 'Alt+Tab', 'Alt+F4', 'Ctrl+Alt+Delete'
+]);
+document.addEventListener('keydown', e => {
+  if (!capturing) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.key === 'Escape'){ capturing.classList.remove('capturing'); syncSettingsUI(); capturing = null; return; }
+  if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+  const parts = [];
+  if (e.ctrlKey || e.metaKey) parts.push('Ctrl');
+  if (e.altKey) parts.push('Alt');
+  if (e.shiftKey) parts.push('Shift');
+  if (!parts.length) return;
+  if (e.key === 'Tab') return;
+  const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  const combo = parts.join('+') + '+' + k;
+  const key = capturing.dataset.hotkey;
+  capturing.classList.remove('capturing');
+  if (BLOCKED_COMBOS.has(combo)){
+    toast('系统组合不可用，未保存');
+    syncSettingsUI();
+  } else {
+    const conflict = Object.entries(settings.hotkeys).find(([kk, vv]) => kk !== key && vv === combo);
+    if (conflict){
+      toast('与「' + HK_NAMES[conflict[0]] + '」冲突，未保存');
+      syncSettingsUI();
+    } else if (key === 'global') {
+      /* 全局键改完即时注册；失败回退旧组合并明确提示 */
+      const prev = settings.hotkeys.global;
+      settings.hotkeys.global = combo;
+      applyGlobalHotkey(true, prev).then(ok => {
+        if (ok){ saveSettings(); toast('全局快捷键已改为 ' + combo); }
+        else { settings.hotkeys.global = prev; }
+        syncSettingsUI();
+      });
+    } else {
+      settings.hotkeys[key] = combo;
+      saveSettings();
+      syncSettingsUI();
+    }
+  }
+  capturing = null;
+}, true);
+
+/* ---------- 快捷键真实生效（页内部分）：快速添加 / 完成当前 / 搜索提示 ----------
+   全局唤出捕获走官方 global-shortcut 插件（见 applyGlobalHotkey），
+   不在页内拦截。 ---------- */
+function comboMatches(e, combo){
+  if (!combo) return false;
+  const parts = combo.split('+');
+  const key = parts.pop();
+  const wantCtrl = parts.includes('Ctrl'), wantAlt = parts.includes('Alt'), wantShift = parts.includes('Shift');
+  if (wantCtrl !== (e.ctrlKey || e.metaKey)) return false;
+  if (wantAlt !== e.altKey) return false;
+  if (wantShift !== e.shiftKey) return false;
+  if (key === 'Space') return e.key === ' ' || e.code === 'Space';
+  if (key === 'Enter') return e.key === 'Enter';
+  const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  return k === key;
+}
+function completeCurrent(){
+  const t = (detailId && tasks.find(x => x.id === detailId && !x.done))
+    || tasks.find(x => scopeIncludes(x));
+  if (!t){ toast('没有可完成的任务'); return; }
+  const title = t.title;
+  setState(t, 'done');
+  toast('已完成「' + title.slice(0, 12) + '」');
+}
+document.addEventListener('keydown', e => {
+  if (capturing) return;
+  if (e.target && e.target.tagName === 'TEXTAREA') return; /* 备注编辑里 Ctrl+Enter 是保存备注 */
+  const hk = settings.hotkeys || {};
+  if (comboMatches(e, hk.add)){
+    e.preventDefault();
+    setOpen(true);
+    requestAnimationFrame(() => document.getElementById('addInput').focus({ preventScroll:true }));
+  } else if (comboMatches(e, hk.complete)){
+    if (e.target && e.target.tagName === 'INPUT') return; /* 添加框里 Ctrl+Enter 不抢 */
+    e.preventDefault();
+    completeCurrent();
+  } else if (comboMatches(e, hk.search)){
+    e.preventDefault();
+    setOpen(true);
+    setComposerSubParent(null); setComposerOpen(true, { context: false }); /* 搜索 = 添加栏候选浮层：输入即出候选 */
+  }
+});
+

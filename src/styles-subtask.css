@@ -1,0 +1,223 @@
+/* Nexy styles-subtask.css — 子任务区块。批次4 拆分第 5/11，加载顺序见 styles-base.css 头注，勿重排。 */
+/* ============================================================
+   子任务区块 CSS（2026-12-12 新交互，用户明说后面可能整体换——
+   与 index.html 子任务区块 JS 对应，替换时整块换）：
+   入口在小字行右侧纯文字（无胶囊），展开区行内手风琴；
+   无顺序开关/添加按钮，天然顺序明暗 + 长按拖动。
+   ============================================================ */
+.sub-entry{
+  flex:0 0 auto; margin-left:auto;
+  display:inline-flex; align-items:center; gap:2px;
+  height:24px; margin:-5px 0; padding:0 6px; border-radius:6px;
+  /* 热区加高到 24px（视觉文字仍 11px）：14px 在手机上点不中 */
+  font-size:11px; line-height:14px; color: var(--c-ink-3);
+  font-variant-numeric: tabular-nums; white-space:nowrap;
+}
+.sub-entry:hover{ color: var(--c-ink-1); }
+.sub-entry-arr{
+  display:inline-flex; width:10px; height:10px;
+  transition: transform var(--d-2) var(--ease-out);
+}
+.sub-entry-arr svg{ width:10px; height:10px; display:block; }
+.sub-entry.open .sub-entry-arr{ transform: rotate(90deg); }
+/* 行内展开：与父行同属 .task 高亮块。无六点后子行左 padding 12，
+   子任务标题仍 18 起（面板 24，与父标题/小字左线对齐）；右留 8px。
+   右拖露出绿色完成底，长按上下拖排序。
+   入场/手势只动 transform/opacity。 */
+.sub-inline{
+  /* 行间 4px 间隙：每行独立圆角灰底不连片。展开/收起全 GPU
+     FLIP（animateSubBox）：布局一次到位，下方行 translateY
+     假推开，子行 transform/opacity 错开入场，可打断反向。 */
+  padding: 2px var(--inset-sub-r) 4px var(--inset-hl); display:flex; flex-direction:column; gap:4px;
+}
+.sub-empty{
+  padding:2px 0 2px 24px; font-size:11px; line-height:16px;
+  color: var(--c-ink-3); white-space:nowrap;
+}
+/* 子任务行高 25px，行间 4px 间隙（见 .sub-inline gap） */
+.sub-row{
+  position:relative; border-radius:var(--r-sub); touch-action:pan-y; /* 纵滚放行，横拖完成/长按排序 */
+  height:25px; font-size:12px; line-height:16px; color: var(--c-ink-2);
+  outline:none;
+}
+.sub-row:focus-visible{ box-shadow: inset 0 0 0 1.5px var(--c-focus); }
+/* 右拖完成底：绿色随拖动距离渐进露出，不是一移动整块出现
+   （用户 2026-12-12）。fill 用 scaleX 从左生长、opacity 渐强，
+   label（对勾+完成）translateX+opacity 同步显现，数值由 JS
+   subSwipeStyle 按 dx/行宽比例逐帧写入；只动 transform/opacity。 */
+.sub-swipe-bg{
+  position:absolute; inset:0; border-radius:var(--r-sub); overflow:hidden;
+  pointer-events:none;
+}
+.sub-swipe-fill{
+  position:absolute; inset:0; border-radius:var(--r-sub);
+  background: var(--c-done); opacity:.35;
+  transform: scaleX(0); transform-origin: left center;
+}
+.sub-swipe-label{
+  /* 绝对定位于绿色区左缘，JS 按 labelCenterX-自身宽/2 平移，
+     使“✓ 完成”中心始终等于已露出绿色区中心（用户 2026-12-12） */
+  position:absolute; left:0; top:0; display:flex; align-items:center; gap:4px;
+  height:100%; width:max-content;
+  color:var(--c-on-solid); font-size:11px; font-weight:600; white-space:nowrap;
+  opacity:0; transform: translateX(-20px);
+}
+.sub-swipe-label svg{ width:12px; height:12px; }
+.sub-row.swipe-complete{ overflow:hidden; }
+/* 松手收尾（滑出补满/弹回收回）：fill 与 label 同步过渡 */
+.sub-row.swipe-settling .sub-swipe-fill,
+.sub-row.swipe-settling .sub-swipe-label{
+  transition: transform 220ms var(--ease-out), opacity 220ms var(--ease-out);
+}
+.sub-row-main{
+  position:relative; z-index:1;
+  display:flex; align-items:center; gap:2px; height:100%;
+  padding-left:calc(var(--content-x) - var(--inset-hl) * 2); /* 无六点，标题左线不变 */
+  background: var(--c-sub-row); border-radius:var(--r-sub);
+}
+.sub-row-main.swipe-back{ transition: transform 220ms var(--ease-out), opacity 220ms var(--ease-out); }
+.sub-row-main.swipe-out{ transition: transform 180ms var(--ease-out), opacity 180ms var(--ease-out); }
+/* 整行滑出：绿色完成底/标题随行一起消失，不残留绿色条 */
+.sub-row.swipe-out-row{
+  transition: transform 180ms var(--ease-out), opacity 180ms var(--ease-out);
+  pointer-events:none;
+}
+.sub-prio-dot{ width:5px; height:5px; flex:0 0 5px; margin:0 1px; border-radius:50%; }
+.sub-prio-dot.p1{ background: var(--c-pending); }
+.sub-prio-dot.p3{ background: var(--c-ink-3); }
+.sub-title{ flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sub-complete-act svg{ width:11px; height:11px; display:block; }
+.sub-spacer{ flex:1; min-width:4px; }
+/* 日期靠右：标题左、日期右对齐行右线（用户 2026-12-12） */
+.sub-due-inline{
+  flex:0 0 auto; min-width:0; height:20px; padding:0 6px 0 2px; border-radius:6px;
+  font-size:11px; line-height:14px; color:var(--c-ink-3); white-space:nowrap;
+  font-variant-numeric: tabular-nums; text-align:right;
+}
+.sub-row.completing{ opacity:0; transform: translateX(6px); transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out); }
+.sub-row.done .sub-title{ color: var(--c-ink-3); text-decoration:line-through; }
+/* 天然顺序：第一个未完成之后略淡，不锁定 */
+.sub-row.later .sub-title{ color: var(--c-ink-3); }
+.sub-row.later .sub-prio-dot{ opacity:.6; }
+/* 拖动反馈：行跟随指针（JS translateY）+ 半透明，落点发丝线 */
+.sub-row.dragging{ z-index:2; }
+/* 固定浮起（用户 2026-12-12）：排序拖动整行抬离列表，实心底+
+   阴影+放大，钉在指针上；原位空隙占位，其他行 drag-shift 让位 */
+.sub-row.lift{ z-index:5; cursor:grabbing; }
+.sub-row.lift .sub-row-main{
+  background: var(--c-surface-solid);
+  box-shadow: var(--sh-lift-sub);
+}
+.sub-row.drag-shift, .task.drag-shift{ transition: transform 200ms var(--ease-out); }
+/* will-change 只在拖动中挂：展开多少行都不常驻合成层 */
+.sub-row.dragging .sub-row-main, .sub-row.dragging .sub-swipe-fill,
+.sub-row.dragging .sub-swipe-label{ will-change: transform, opacity; }
+/* 右拖完成时整行不压暗，绿色底强度只由渐进比例决定 */
+.sub-row.dragging.swipe-complete{ opacity:1; }
+.sub-row.drop-before::before, .sub-row.drop-after::after{
+  content:""; position:absolute; left:12px; right:0; height:2px;
+  background: var(--c-ink-1); border-radius:2px; pointer-events:none;
+}
+.sub-row.drop-before::before{ top:-1px; }
+.sub-row.drop-after::after{ bottom:-1px; }
+/* 优先级/删除只在真悬停设备上悬停露出，聚焦也可达；已设日期常显。
+   触屏 tap 的粘滞 hover 不得让操作钮常显（见下方 media）。 */
+.sub-act{
+  flex:0 0 auto; height:20px; padding:0 4px; border-radius:6px;
+  font-size:var(--fs-micro); color:var(--c-ink-3); white-space:nowrap;
+  opacity:0; pointer-events:none;
+  transition: opacity var(--d-1);
+}
+.sub-row:focus-within .sub-act{
+  opacity:1; pointer-events:auto;
+}
+@media (hover:hover) and (pointer:fine){
+  .sub-row:hover .sub-act{ opacity:1; pointer-events:auto; }
+}
+.sub-act:hover{ background:var(--c-fill); color:var(--c-ink-1); }
+.sub-act.p1{ color:var(--c-pending); } .sub-act.p2{ color:var(--c-ongoing); }
+.task.lift{
+  contain:none; /* 浮起行不许被 containment 跳过绘制（拖起消失） */
+  cursor:grabbing;
+  z-index:5; background: var(--c-surface-solid);
+  box-shadow: var(--sh-lift);
+  will-change: transform;
+}
+/* 分隔线已删（2026-12-12 用户定）：靠行距与选中高亮分层，高亮上下不再被横线穿过 */
+/* 逾期标记：10px 红字，唯一的行内彩色文字 */
+.overdue-tag{
+  flex:0 0 auto;
+  font-size: var(--fs-micro); line-height: var(--lh-micro);
+  font-weight:600; color: var(--c-pending);
+  white-space:nowrap;
+}
+/* 主待办右拖删除（2026-12-12 用户定）：行面无 ×，右拖整行露出
+   左侧红色「删除」，再点一下才真删；点别处收回。只动 transform。
+   删除层在行下，行面实心底盖住它，滑开才露出。 */
+.task-del-reveal{
+  position:absolute; left:0; top:0; z-index:0;
+  width:64px; height:var(--h-row);
+  display:grid; place-items:center;
+  border-radius:var(--r-hl);
+  /* 柔和红底融入行面（2026-12-12 真机：实心陶土红整块与行面割裂）：
+     pending 色掺进表面色，同行高同圆角，细红环收边，文字同色系居中 */
+  background:color-mix(in srgb, var(--c-pending) 16%, var(--c-surface-solid));
+  box-shadow:inset 0 0 0 .5px color-mix(in srgb, var(--c-pending) 38%, transparent);
+  color:var(--c-pending);
+  font-size:12px; font-weight:600; letter-spacing:.04em;
+  opacity:0; pointer-events:none;
+  transition:opacity var(--d-1);
+}
+.task.has-meta .task-del-reveal{ height:var(--h-row-smart); }
+.task.del-open .task-del-reveal,
+.task.swiping .task-del-reveal,
+.task:has(.task-del-reveal:focus-visible) .task-del-reveal{ opacity:1; }
+.task.del-open .task-del-reveal,
+.task:has(.task-del-reveal:focus-visible) .task-del-reveal{ pointer-events:auto; }
+.task-del-reveal:hover{ background:color-mix(in srgb, var(--c-pending) 24%, var(--c-surface-solid)); }
+.task-del-reveal:focus-visible{ outline:none; box-shadow:inset 0 0 0 2px var(--c-pending); }
+
+/* 布局：主区(flex) | check | chev  —— 主区固定宽度预算，状态变化不影响标题 */
+.task-row{
+  height: var(--h-row);
+  display:flex; align-items:center; gap:2px;
+  /* 右 padding 3：状态钮右缘 245，16px 环在 22px 钮内居中，环右缘 = 242，
+     与齿轮图标右缘（248-6）、添加按钮右缘（248-6）同线 */
+  padding: 0 3px 0 calc(var(--content-x) - var(--inset-hl)); /* 无六点，标题左线面板 24 不变 */
+  cursor:pointer; user-select:none;
+  border-radius: var(--r-hl);
+  position:relative; z-index:1;
+  background:var(--c-surface-solid); /* 实心盖住行下删除层 */
+  touch-action:pan-y; /* 竖滚放行，横拖归右拖删除 */
+  transition:transform 220ms var(--ease-out);
+}
+.task:hover .task-row{ background:linear-gradient(var(--c-hl-hover),var(--c-hl-hover)),var(--c-surface-solid); }
+.task.selected .task-row,.task.has-sub-open .task-row{ background:var(--bg-hl); }
+.task.del-open .task-row,
+.task:has(.task-del-reveal:focus-visible) .task-row{ transform:translateX(64px); }
+.task.swiping .task-row{ transition:none; will-change:transform; }
+
+
+/* 主区：两行固定高度（20 + 14 + gap 2 = 36），永远两行占位 → 无跳动 */
+.task-main{
+  flex:1; min-width:0; /* 标题独占第一行，原因小字在第二行，不再互相挤 */
+  display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:2px;
+  height: 100%;
+}
+.task-title{
+  display:block;
+  font-family: var(--f);
+  text-wrap: nowrap;
+  font-size: var(--fs-title); line-height: var(--lh-title);
+  font-weight: var(--fw-title);
+  letter-spacing:-.005em;
+  color: var(--c-ink-1);
+  height: var(--lh-title); max-width:100%;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.task.done .task-title{
+  color: var(--c-ink-3);
+  text-decoration: line-through;
+  text-decoration-thickness:1.5px;
+  text-decoration-color: var(--c-ink-3);
+}

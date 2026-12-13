@@ -1,0 +1,129 @@
+/* Nexy styles-status.css — 状态圈 + 状态弹窗。批次4 拆分第 6/11，加载顺序见 styles-base.css 头注，勿重排。 */
+/* ---------- 状态圈：点击弹出两项选择 ---------- */
+.st-dot{
+  position:relative;
+  width:22px; height:22px; flex:0 0 22px;
+  border-radius:50%;
+  display:grid; place-items:center;
+}
+.st-dot:hover{ background: var(--c-fill-2); }
+.st-dot .ring{
+  /* 合并圆圈：外环/填充 = 状态，中心小点 = 优先级（8px 实心圆） */
+  width:16px; height:16px; border-radius:50%;
+  position:relative; /* 半填充 ::before / 中心小点 ::after 的定位参照 */
+  display:grid; place-items:center;
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--c-ring, var(--c-ink-3));
+  /* 1类-7：transition 去掉 box-shadow，只留 transform（批次4 颜色过渡清零）；
+     进行中泛光仍是静态 box-shadow，不参与过渡 */
+  transition: transform var(--d-3) var(--ease-out);
+}
+.st-dot .ring::after{
+  content:""; position:absolute; left:50%; top:50%;
+  width:8px; height:8px; border-radius:50%;
+  transform: translate(-50%,-50%);
+  background: var(--c-prio-fill, transparent);
+  pointer-events:none;
+}
+.st-dot .ring svg{
+  width:9px; height:9px;
+  color: var(--c-on-solid);
+  stroke-width:3.4;
+  display: block;              /* 消除 inline 元素基线偏移 */
+  position:relative; z-index:1;
+  margin-top: -1px;            /* 对勾视觉中心略低于几何中心，回补 1px */
+}
+/* 优先级填充（prioShow 关时由 .no-prio 覆盖为透明） */
+.st-dot.p1 .ring{ --c-prio-fill: var(--c-pending); }
+.st-dot.p2 .ring{ --c-prio-fill: var(--c-ongoing); }
+.st-dot.p3 .ring{ --c-prio-fill: var(--c-ink-3); }
+.st-dot.no-prio .ring{ --c-prio-fill: transparent; }
+/* 未开始：完整细灰环 + 中心优先级小点 */
+.st-dot.pending .ring{ --c-ring: var(--c-ink-3); }
+/* 进行中（2026-12-12 重做，半弧/半填充都像加载圈被否）：
+   完整雾蓝环 2px + 环外极淡雾蓝光晕 + 中心优先级小点，静态
+   无动画。完整环=已启动锁定，颜色区分状态，中心点保留优先级。
+   待办细灰环、进行中蓝环、完成全绿，三态 16px 下可分辨；
+   高优先级进行中红点在白底中心、蓝环在外，不冲突。 */
+.st-dot.ongoing .ring{
+  box-shadow: inset 0 0 0 2px var(--c-ongoing),
+              0 0 0 3px var(--c-ongoing-fill);
+}
+/* 中心优先级小点 5px，带底色描边与蓝环分开；
+   无优先级/关优先级显示时不留点，蓝环本身表达进行中。 */
+.st-dot.ongoing .ring::after{
+  width:5px; height:5px; z-index:1;
+  box-shadow: 0 0 0 1.5px var(--c-surface-solid);
+}
+.st-dot.ongoing.p0 .ring::after,
+.st-dot.ongoing.no-prio .ring::after{ background: transparent; box-shadow:none; }
+/* 已完成：以绿色对勾为主，优先级填充隐藏 */
+.st-dot.done .ring{
+  background: var(--c-done-human);
+  box-shadow: none;
+}
+.st-dot.done.done-by-agent .ring{ background: var(--c-done-agent); }
+.st-dot.done .ring::after{ background: transparent; }
+.st-dot.done .ring svg{ color: var(--c-on-solid); }
+.st-dot:active .ring{ transform: scale(.78); }
+
+/* 悬浮整行时，未开始才露出红色的提示（读起来是"待处理"而不是满屏报警） */
+.task:hover .st-dot.pending .ring{
+  --c-ring: var(--c-pending);
+}
+
+/* 弹出菜单：从圆圈向左弹出 */
+.st-pop{
+  position:absolute; z-index:60;
+  right: 32px; top: 50%; /* 2A：right 34px→32px，回到 4px 系 */
+  transform: translateY(-50%) scale(.92);
+  transform-origin: right center;
+  display:flex; flex-direction:column;
+  min-width: 116px; padding: 4px;
+  border-radius: var(--r-ctl);
+  background: var(--c-surface);
+  border:1px solid var(--c-pop-bd-soft);
+  box-shadow: var(--sh-st-pop);
+  opacity:0; pointer-events:none;
+  transition: opacity var(--d-2) var(--ease-out),
+              transform var(--d-3) var(--ease-out);
+}
+.st-pop.show{
+  opacity:1; pointer-events:auto;
+  transform: translateY(-50%) scale(1);
+}
+/* 面板层定位：top/right 由 placePopInPanel 写入并钳制，transform 只做缩放入场 */
+.st-pop{ transform:scale(.92); }
+.st-pop.show{ transform:scale(1); }
+.st-pop button{
+  display:flex; align-items:center; gap:8px;
+  height: 32px; padding: 0 8px;
+  border-radius: var(--r-inner);
+  font-size: var(--fs-label); color: var(--c-ink-2);
+  text-align:left;
+}
+.st-pop button:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.st-pop button i{
+  width:7px; height:7px; border-radius:50%;
+  box-shadow: inset 0 0 0 1.5px var(--c-ink-3);
+}
+.st-pop button i.i-pending{ box-shadow: inset 0 0 0 1.5px var(--c-pending); }
+.st-pop button i.i-ongoing{ box-shadow: inset 0 0 0 1.5px var(--c-ongoing), 0 0 0 2px var(--c-ongoing-fill); background: transparent; }
+.st-pop button i.i-done{ background: var(--c-done); box-shadow:none; }
+.st-pop button[aria-selected="true"]{ color: var(--c-ink-1); font-weight:500; background: var(--c-fill); }
+.st-pop button kbd{
+  margin-left:auto; font-size:9px; font-family: var(--f);
+  color: var(--c-ink-3); opacity:.7;
+}
+/* 状态/优先级两组选项的组标题与分隔线 */
+.st-pop .st-pop-label{
+  font-size: 10px; color: var(--c-ink-3); font-weight: 600;
+  padding: 4px 8px 2px; letter-spacing: .02em;
+}
+.st-pop .st-pop-group + .st-pop-group{
+  border-top: 1px solid var(--c-line); margin-top: 2px; padding-top: 2px;
+}
+.st-pop button i.i-p0{ box-shadow: inset 0 0 0 1.5px var(--c-ink-3); background: transparent; }
+.st-pop button i.i-p1{ background: var(--c-pending); box-shadow: none; }
+.st-pop button i.i-p2{ background: var(--c-ongoing); box-shadow: none; }
+.st-pop button i.i-p3{ background: var(--c-ink-3); box-shadow: none; }

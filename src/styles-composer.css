@@ -1,0 +1,190 @@
+/* Nexy styles-composer.css — 添加栏 FLIP + 选组弹层。批次4 拆分第 3/11，加载顺序见 styles-base.css 头注，勿重排。 */
+/* ============================================================
+   5. Composer — 添加待办
+   ============================================================ */
+.composer{
+  position:absolute; left:0; right:0; bottom: var(--pad); z-index:30;
+  pointer-events:none; /* 浮层空隙点击穿透到待办，控件自身恢复 auto */
+  min-width:0;
+  /* 底部钉死：样式与原来一模一样（右边仍有添加和选组），只是位置从标题行下方移到面板底部。
+     收起态 = 左下角一个 36px 浮动“＋”圆钮（.composer-inner 本身就是圆钮）；
+     点它以约 300ms 横向长开、圆角变小，变成完整添加栏，“＋”转 45° 变“×”。 */
+  /* 候选浮层的定位参照 = 本浮层（absolute 同样建立定位上下文） */
+  display:block;
+  padding: 0 var(--pad); /* FAB/添加栏边距恢复 12，plus 中心面板 30 */
+}
+/* FLIP 版（2026-12-12）：终态 236×36 胶囊预画，展开收起
+   只动 transform/opacity，零 width/background 过渡。
+   形状 = 左圆帽 + 中段 + 右圆帽三件套：圆帽直径恒 36
+   （半圆端永不变形），中段 scaleX 0->1、右帽 translateX
+   0->200px 同曲线同步；进度 t 时总宽 = 36+200t，t=0 是
+   真圆、t=1 是 236 胶囊，过冲 t>1 弹性拉长。黑底三件套
+   = 1.5px 黑边 + 收起黑圆；白面三件套内缩 1.5px（圆帽
+   33、中段高 33）opacity 交叉淡入。点击先 .pressing
+   小幅竖压 120ms，再弹性展开；plus 中心恒 18 靠左。 */
+.composer-inner{ pointer-events:auto;
+  position: relative;
+  display:flex; align-items:center; gap:2.5px;
+  height: 36px; width:236px; padding: 0 6px;
+  color:var(--c-ink-1);
+  cursor:pointer; transform-origin:left center;
+  transition: transform 120ms cubic-bezier(.22,1,.36,1);
+}
+.composer.open .composer-inner{ cursor:default; }
+/* 收起态 236 宽的透明盒不挡列表点击，只圆钮区可点 */
+.composer:not(.open) .composer-inner{ pointer-events:none; }
+.composer.pressing .composer-inner{ transform:scale(.94,.88); }
+.composer-shape{
+  position:absolute; inset:0; z-index:0; pointer-events:none;
+  filter: var(--sh-composer);
+}
+.cs-body,.cs-cap,.cs-face-body,.cs-face-cap{ position:absolute; display:block; }
+.cs-body{
+  left:18px; top:0; width:200px; height:36px; background:var(--c-black);
+  transform:scaleX(0); transform-origin:left center;
+  transition: transform 360ms var(--ease-morph);
+}
+.cs-cap{
+  left:0; top:0; width:36px; height:36px; border-radius:50%; background:var(--c-black);
+  transition: transform 360ms var(--ease-morph);
+}
+.cs-cap-l{ pointer-events:auto; }
+.cs-cap-r{ transform:translateX(0); }
+.cs-face{ position:absolute; inset:0; opacity:0; transition: opacity 360ms cubic-bezier(.22,1,.36,1); }
+.cs-face-body{
+  left:18px; top:1.5px; width:200px; height:33px; background:var(--c-surface-solid);
+  transform:scaleX(0); transform-origin:left center;
+  transition: transform 360ms var(--ease-morph);
+}
+.cs-face-cap{
+  left:1.5px; top:1.5px; width:33px; height:33px; border-radius:50%;
+  background:var(--c-surface-solid);
+  transition: transform 360ms var(--ease-morph);
+}
+.cs-face-cap-r{ transform:translateX(0); }
+.composer.open .cs-body,.composer.open .cs-face-body{ transform:scaleX(1); }
+.composer.open .cs-cap-r,.composer.open .cs-face-cap-r{ transform:translateX(200px); }
+.composer.open .cs-face{ opacity:1; }
+.composer:not(.open) .cs-body,.composer:not(.open) .cs-cap,.composer:not(.open) .cs-face-body,.composer:not(.open) .cs-face-cap,.composer:not(.open) .composer-plus svg{ transition-timing-function:cubic-bezier(.22,1,.36,1); }
+.composer-plus{
+  position:relative; z-index:1;
+  width:24px; height:24px; flex:0 0 24px;
+  border-radius:6px;
+  display:grid; place-items:center;
+  pointer-events:auto;
+}
+.composer.open .composer-plus{ cursor:pointer; }
+.composer-plus svg{
+  width:11px; height:11px; grid-area:1/1;
+  transition: transform 360ms var(--ease-morph), opacity 360ms cubic-bezier(.22,1,.36,1);
+}
+.composer-plus .plus-light{ color:var(--c-on-solid); opacity:1; }
+.composer-plus .plus-dark{ color:var(--c-ink-1); opacity:0; }
+.composer.open .plus-light{ opacity:0; }
+.composer.open .plus-dark{ opacity:1; }
+/* “＋”转 45° 变“×”，再点缩回 */
+.composer.open .composer-plus svg{ transform: rotate(45deg); }
+/* 收起态：输入框与拆分按钮不可见、不可点（内容层不缩放） */
+.composer:not(.open) input{ opacity:0; pointer-events:none; transform:translateX(-10px); }
+.composer:not(.open) .split-btn, .composer.closing .split-btn{ opacity:0; pointer-events:none; }
+/* 内容编排：morph 450ms 前段只长形状，input/占位 300ms 后
+   120ms 淡入，动画结束前刚好完整；收起无延迟 90ms 先淡出。
+   .opening 只在展开那 340ms 存在，正常打字时拆分按钮不被延迟。 */
+.composer.opening.open input{ transition: opacity 120ms var(--ease-out) 180ms, transform 160ms var(--ease-out) 180ms; }
+.composer input{
+  position:relative; z-index:1;
+  flex:1; min-width:0; height:100%;
+  opacity:1; transform:translateX(0); transition: opacity 90ms var(--ease-out), transform 90ms var(--ease-out);
+  border:0; outline:0; background:transparent; color:var(--c-ink-1);
+  font-size: var(--fs-body); line-height: var(--lh-body);
+  /* 右侧恒预留拆分按钮位（按钮宽约 63 + right 6 - 内栏右 padding 6 + 间隙 5 = 68）：
+     按钮出现不挤文字、文字不被按钮盖住 */
+  padding: 0 68px 0 0;
+}
+.composer input::placeholder{ color: var(--c-ink-3); }
+/* 占位只在空输入时出现，此时拆分按钮隐藏，不必预留 68px：
+   “一句话添加待办，> 添加子待办”全长约 172px，预留位会截断，
+   空输入时收回预留位即可完整显示；开始打字恢复预留防盖字。 */
+.composer input:placeholder-shown{ padding-right: 0; }
+/* 拆分按钮：[添加 | ⌄] 左提交右选组 */
+.split-btn{
+  position: absolute;            /* 脱离文档流，绝不被挤出容器 */
+  right: 6px; top: 50%; /* 按钮右缘 = 面板 248-6=242，与状态环/齿轮图标右缘同线 */
+  transform: translateY(-50%) scale(.9);
+  display:flex; align-items:center;
+  height: 26px; border-radius: 999px;
+  background:var(--c-black); color:var(--c-on-solid); z-index:1;
+  overflow:hidden;
+  opacity:0;
+  pointer-events:none;
+  transition: opacity 90ms var(--ease-out),
+              transform 90ms var(--ease-out);
+}
+.composer.opening.open.active .split-btn{
+  transition: opacity 120ms var(--ease-out) 180ms,
+              transform 120ms var(--ease-out) 180ms;
+}
+.composer.open.active:not(.closing) .split-btn{
+  opacity:1;
+  transform: translateY(-50%) scale(1);
+  pointer-events:auto;
+}
+
+.split-main{
+  height:100%; padding: 0 8px 0 9px;
+  display:flex; align-items:center;
+  font-size: var(--fs-label); font-weight:600; letter-spacing:-.005em;
+}
+.split-main:hover{ background: var(--c-split-hover); }
+.split-main:active{ background: var(--c-split-active); }
+
+.split-div{
+  width:1px; height:12px; flex:0 0 1px;
+  background: currentColor; opacity:.28;
+}
+
+.split-caret{
+  height:100%; width:22px;
+  display:grid; place-items:center;
+}
+.split-caret:hover{ background: var(--c-split-hover); }
+.split-caret:active{ background: var(--c-split-active); }
+.split-caret svg{ width:9px; height:9px; }
+
+/* 选组弹层（从拆分按钮下方展开） */
+.gmenu{
+  position:absolute; z-index:40;
+  min-width: 132px; padding: 4px;
+  /* 2类-4：加高度上限 + 内部滚动（与 .view-menu 同款），组多时不溢出面板底部 */
+  max-height: calc(100% - 52px); overflow-y:auto; overscroll-behavior:contain;
+  border-radius: var(--r-ctl);
+  background: var(--c-surface);
+  box-shadow: var(--sh-pop);
+  opacity:0; transform: translateY(-4px) scale(.96);
+  transform-origin: bottom right;
+  transition: opacity var(--d-2) var(--ease-out), transform var(--d-3) var(--ease-out);
+}
+.gmenu.show{ opacity:1; transform:none; }
+.gmenu .gmenu-hd{
+  font-size: 9.5px; color: var(--c-ink-3);
+  padding: 3px 8px 5px;
+  letter-spacing:.06em;
+}
+.gmenu button{
+  display:flex; align-items:center; gap:8px;
+  width:100%; height: 32px; padding: 0 8px;
+  border-radius: var(--r-inner);
+  font-size: var(--fs-label); color: var(--c-ink-2);
+  text-align:left;
+}
+.gmenu button:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.gmenu button .dotmark{
+  width:5px; height:5px; border-radius:50%;
+  background: var(--c-ink-3); opacity:0; flex:0 0 5px;
+}
+.gmenu button[aria-selected="true"]{ color: var(--c-ink-1); font-weight:600; }
+.gmenu button[aria-selected="true"] .dotmark{ opacity:1; background: var(--c-ink-1); }
+.gmenu button .cnt{
+  margin-left:auto;
+  font-family: var(--fnum); font-size:9.5px; color: var(--c-ink-3);
+}

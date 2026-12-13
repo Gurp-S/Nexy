@@ -1,11 +1,20 @@
 {
   "name": "litenote",
   "private": true,
-  "version": "0.4.5",
+  "version": "0.5.7",
   "description": "贴边待办 · 屏幕右边缘吸附的桌面待办小部件",
   "scripts": {
     "dev": "tauri dev",
-    "build": "tauri build"
+    "build": "tauri build",
+    "minify": "node scripts/minify-frontend.mjs",
+    "build:release": "node scripts/minify-frontend.mjs && tauri build --config \"{\\\"build\\\":{\\\"frontendDist\\\":\\\"../dist-frontend\\\"}}\"",
+    "lint": "node scripts/lint-layout.mjs",
+    "check:smart": "node scripts/check-smart-score.mjs",
+    "check:data": "node scripts/check-data-safety.mjs",
+    "check:capture": "node scripts/check-capture.mjs",
+    "check:boot": "node scripts/check-boot.mjs",
+    "check:store": "node scripts/check-store-batch.mjs",
+    "check:perf": "node scripts/check-perf-guide.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

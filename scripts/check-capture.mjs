@@ -1,0 +1,140 @@
+#!/usr/bin/env node
+// Nexy 一句话捕获解析 + 提醒判断检查（零依赖 Node）。
+// 固定时间：2026-12-11 是周五（本地时间构造，不依赖时区日期漂移）。
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { parseCapture, reminderDecision, presetRemindAt, remindPresetOf, stepRemindPreset, REMIND_PRESETS } = require('../src/capture-parse.js');
+
+let checks = 0; const errors = [];
+function ok(cond, msg){ checks++; if (!cond) errors.push(msg); }
+function eq(actual, expected, msg){
+  checks++;
+  if (actual !== expected) errors.push(`${msg}：期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}`);
+}
+
+const groups = [{ id: 'g0', name: '收件箱' }, { id: 'g1', name: '设计' }, { id: 'g2', name: '开发' }];
+const NOW = new Date(2026, 11, 11, 10, 0).getTime(); /* 2026-12-11 周五 10:00 */
+const P = (s, exclude) => parseCapture(s, groups, NOW, exclude);
+
+/* 日期 */
+eq(P('明天交周报').due, '2026-12-12', '明天');
+eq(P('明天交周报').title, '交周报', '标题去掉日期片段');
+eq(P('后天开会').due, '2026-12-13', '后天');
+eq(P('今天买菜').due, '2026-12-11', '今天');
+eq(P('周六去爬山').due, '2026-12-12', '周六（本周最近一次）');
+eq(P('周五复盘').due, '2026-12-11', '周五就是今天');
+eq(P('周一晨会').due, '2026-12-14', '周一滚到下周一');
+eq(P('下周一晨会').due, '2026-12-14', '下周一');
+eq(P('下周五交稿').due, '2026-12-18', '下周五');
+eq(P('20号发工资').due, '2026-12-20', '20号本月');
+eq(P('5号交房租').due, '2027-01-05', '5号已过滚下月');
+eq(P('1月5号体检').due, '2027-01-05', '1月5号滚下一年');
+eq(P('12月25号圣诞').due, '2026-12-25', '12月25号');
+eq(P('2月30号开会').due, '', '无效日期不解析');
+eq(P('2月30号开会').title, '2月30号开会', '无效日期原样留标题');
+
+/* 时间 */
+let r = P('明天下午3点交周报');
+eq(r.due, '2026-12-12', '明天下午3点 due');
+eq(r.time, '15:00', '下午3点=15:00');
+eq(r.title, '交周报', '明天下午3点标题');
+eq(r.remindAt, new Date(2026, 11, 12, 15, 0).getTime(), '解析时间默认作提醒');
+r = P('晚上8点半打电话');
+eq(r.time, '20:30', '晚上8点半');
+eq(r.due, '2026-12-11', '只写时间且未过=今天');
+r = P('早上8点晨跑');
+eq(r.due, '2026-12-12', '只写时间已过=明天');
+eq(r.time, '08:00', '早上8点');
+r = P('15:00开会');
+eq(r.time, '15:00', '15:00');
+eq(r.due, '2026-12-11', '15:00今天未过');
+r = P('中午12点吃饭');
+eq(r.time, '12:00', '中午12点');
+r = P('明天开会');
+eq(r.remindAt, 0, '只解析日期不设提醒');
+r = P('下午3点20分出发');
+eq(r.time, '15:20', '下午3点20分');
+
+/* 优先级 */
+eq(P('紧急修复线上问题').priority, 1, '紧急=高');
+eq(P('紧急修复线上问题').title, '修复线上问题', '紧急片段去掉');
+eq(P('高优先级 交报告').priority, 1, '高优先级');
+eq(P('这个不急，慢慢来').priority, 3, '不急=低');
+eq(P('不紧急的文档整理').priority, 3, '不紧急不命中紧急');
+eq(P('中优先级 买键盘').priority, 2, '中优先级');
+eq(P('普通任务').priority, null, '无优先级词=null');
+
+/* 分组 */
+r = P('#开发 修登录bug');
+eq(r.gid, 'g2', '#开发 匹配分组');
+eq(r.title, '修登录bug', '#片段去掉');
+r = P('#不存在的组 买牛奶');
+eq(r.gid, null, '#匹配不上不设组');
+eq(r.title, '#不存在的组 买牛奶', '#匹配不上原样留标题');
+
+/* 组合与兜底 */
+r = P('明天下午3点 #开发 紧急 交周报');
+eq(r.title, '交周报', '组合标题');
+eq(r.due, '2026-12-12', '组合 due');
+eq(r.priority, 1, '组合优先级');
+eq(r.gid, 'g2', '组合分组');
+eq(r.chips.map(c => c.kind).join(','), 'date,time,priority,group', 'chip 顺序');
+r = P('买牛奶');
+eq(r.title, '买牛奶', '纯标题原样');
+eq(r.chips.length, 0, '纯标题无 chip');
+r = P('明天');
+eq(r.title, '明天', '整句是日期片段时原样作标题');
+eq(r.due, '', '整句是日期片段时不应用解析');
+r = P('明天下午3点交周报', ['time']);
+eq(r.time, '', '点掉时间标签后不解析时间');
+eq(r.due, '2026-12-12', '点掉时间后日期仍解析');
+ok(r.title.includes('下午3点'), '点掉时间后片段留标题');
+r = P('明天交周报', ['date']);
+eq(r.due, '', '点掉日期标签后不解析日期');
+eq(r.title, '明天交周报', '点掉日期后整句留标题');
+
+/* 提醒判断 */
+const H = 3600 * 1000;
+eq(reminderDecision({ remindAt: NOW + H, remindedAt: 0, done: false }, NOW), 'wait', '未来提醒等待');
+eq(reminderDecision({ remindAt: NOW, remindedAt: 0, done: false }, NOW), 'fire', '到点弹');
+eq(reminderDecision({ remindAt: NOW - 23 * H, remindedAt: 0, done: false }, NOW), 'fire', '过期23h补弹');
+eq(reminderDecision({ remindAt: NOW - 25 * H, remindedAt: 0, done: false }, NOW), 'expire', '过期25h静默');
+eq(reminderDecision({ remindAt: NOW - H, remindedAt: NOW, done: false }, NOW), 'none', '已弹过不再弹');
+eq(reminderDecision({ remindAt: NOW - H, remindedAt: 0, done: true }, NOW), 'none', '已完成不弹');
+eq(reminderDecision({ remindAt: 0, remindedAt: 0, done: false }, NOW), 'none', '无提醒不弹');
+eq(reminderDecision(null, NOW), 'none', '空任务不弹');
+
+/* 提醒预设：提前量相对截止当天 9:00，无 due 相对当天 9:00 */
+eq(REMIND_PRESETS.map(x => x.label).join(','),
+  '无,10分钟,30分钟,1小时,2小时,4小时,8小时,1天,2天,3天,4天,5天,6天,1周,2周,3周,1月',
+  '预设表完整且顺序固定');
+const DUE9 = new Date(2026, 11, 12, 9, 0).getTime();
+eq(presetRemindAt('2026-12-12', 'none', NOW), 0, '无=清除');
+eq(presetRemindAt('2026-12-12', '10m', NOW), DUE9 - 10 * 60 * 1000, '提前10分钟');
+eq(presetRemindAt('2026-12-12', '1h', NOW), new Date(2026, 11, 12, 8, 0).getTime(), '提前1小时=当天8点');
+eq(presetRemindAt('2026-12-12', '8h', NOW), new Date(2026, 11, 12, 1, 0).getTime(), '提前8小时');
+eq(presetRemindAt('2026-12-12', '1d', NOW), new Date(2026, 11, 11, 9, 0).getTime(), '提前1天');
+eq(presetRemindAt('2026-12-12', '1w', NOW), new Date(2026, 11, 5, 9, 0).getTime(), '提前1周');
+eq(presetRemindAt('2026-12-12', '1mo', NOW), new Date(2026, 10, 12, 9, 0).getTime(), '提前1月（日历月）');
+eq(presetRemindAt('2026-03-31', '1mo', NOW), new Date(2026, 1, 28, 9, 0).getTime(), '提前1月月末钳制');
+eq(presetRemindAt('', '1h', NOW), new Date(2026, 11, 11, 8, 0).getTime(), '无 due 相对当天9点');
+eq(remindPresetOf({ due: '2026-12-12', remindAt: presetRemindAt('2026-12-12', '1h', NOW) }, NOW), '1h', '档位识别 1h');
+eq(remindPresetOf({ due: '2026-12-12', remindAt: new Date(2026, 11, 12, 15, 0).getTime() }, NOW), 'custom', '旧具体时刻识别 custom');
+eq(remindPresetOf({ due: '', remindAt: 0 }, NOW), 'none', '档位识别 none');
+/* 步进：滚轮钳制不回绕，点击末档回无 */
+const taskAt = key => ({ due: '2026-12-12', remindAt: presetRemindAt('2026-12-12', key, NOW) });
+eq(stepRemindPreset(taskAt('none'), 1, false, NOW), '10m', '无→10分钟');
+eq(stepRemindPreset(taskAt('1h'), 1, false, NOW), '2h', '1小时→2小时');
+eq(stepRemindPreset(taskAt('1h'), -1, false, NOW), '30m', '1小时→30分钟');
+eq(stepRemindPreset(taskAt('1mo'), 1, false, NOW), '1mo', '滚轮到头钳制不回绕');
+eq(stepRemindPreset(taskAt('none'), -1, false, NOW), 'none', '滚轮到头钳制（无）');
+eq(stepRemindPreset(taskAt('1mo'), 1, true, NOW), 'none', '点击末档回无');
+eq(stepRemindPreset({ due: '2026-12-12', remindAt: DUE9 - 45 * 60 * 1000 }, 1, false, NOW), '1h', 'custom 步进找相邻大档');
+eq(stepRemindPreset({ due: '2026-12-12', remindAt: DUE9 - 45 * 60 * 1000 }, -1, false, NOW), '30m', 'custom 步进找相邻小档');
+
+if (errors.length){
+  for (const e of errors) console.error('错误：' + e);
+  console.error(`\ncapture 检查失败：${errors.length} 个错误（共 ${checks} 项检查）`);
+  process.exit(1);
+}
+console.log(`capture 检查通过：${checks} 项检查，0 错误`);

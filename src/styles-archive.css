@@ -1,0 +1,115 @@
+/* Nexy styles-archive.css — 归档 + 拖拽指示 + 错开入场。批次4 拆分第 8/11，加载顺序见 styles-base.css 头注，勿重排。 */
+/* ============================================================
+   9. Archive + empty + footer
+   ============================================================ */
+.archive-btn{
+  display:flex; align-items:center; gap:4px;
+  width:100%; height:30px; padding: 0 6px;
+  border-radius:7px;
+  font-size: var(--fs-label); color: var(--c-ink-3); font-weight:500;
+}
+.archive-btn:hover{ background: var(--c-fill); color: var(--c-ink-2); }
+.archive-btn svg{ width:8px; height:8px; transition: transform var(--d-2) var(--ease-out); }
+.archive-btn.open svg{ transform: rotate(90deg); }
+.archive-btn b{ margin-left:auto; font-weight:500; font-variant-numeric: tabular-nums; }
+
+.archive-list{ display:none; }
+.archive-list.open{ display:block; }
+/* 归档子任务：与已归档正常任务同语言——标题左（划线淡色，左线与
+   主任务标题同为面板 24px = 列表边距 6 + 左 padding 16+2）、小字
+   父任务在标题下、绿色对勾圆圈在右（16px 环与主任务状态环同列：
+   右 padding 3 + margin 3 + 环 16，环右缘面板 242px）。点整行恢复。 */
+.arch-sub{
+  display:flex; align-items:center; gap:8px;
+  width:100%; min-height:40px; padding:4px 3px 4px 16px; border-radius:8px;
+  text-align:left;
+}
+.arch-sub:hover{ background: var(--c-fill); }
+.arch-sub-check{
+  width:16px; height:16px; flex:0 0 16px; margin:0 3px; border-radius:50%;
+  display:grid; place-items:center; color:var(--c-on-solid); background: var(--c-done-human);
+}
+/* 对勾几何居中：与主任务 .st-dot .ring svg 同参数——display:block
+   消 inline 基线偏移（旧样式缺此项，对勾在圆内偏位），9px 图标、
+   线宽 3.4、margin-top -1px 回补视觉中心 */
+.arch-sub-check.by-agent{ background: var(--c-done-agent); }
+.arch-sub-check svg{
+  width:9px; height:9px; display:block;
+  stroke-width:3.4; margin-top:-1px;
+}
+.arch-sub-main{ flex:1; display:flex; flex-direction:column; gap:1px; min-width:0; padding-left:2px; }
+.arch-sub-title{
+  font-size:12px; line-height:16px; color: var(--c-ink-3);
+  text-decoration:line-through; text-decoration-thickness:1px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.arch-sub-parent{
+  font-size:11px; line-height:14px; color: var(--c-ink-3);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+
+.empty{
+  height: 132px;
+  text-wrap: balance;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:8px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  text-align:center;
+}
+.empty svg{ width:20px; height:20px; opacity:.45; }
+
+/* .foot 已删：底部状态栏随 0.4.0 布局改版移除，DOM 里已无 .foot 元素
+   （只剩日历里的 .cal-foot，那是另一个独立样式，不受影响）。 */
+
+/* ============================================================
+   10. 拖拽指示
+   ============================================================ */
+.task.drop-before::before,
+.task.drop-after::after{
+  content:""; position:absolute; left:8px; right:8px; height:2px;
+  background: var(--c-ink-1); border-radius:2px;
+  animation: lineIn var(--d-2) var(--ease-out);
+}
+.task.drop-before::before{ top:-1px; }
+.task.drop-after::after{ bottom:-1px; }
+@keyframes lineIn{
+  from{ transform: scaleX(.2); opacity:0; }
+  to{ transform: scaleX(1); opacity:1; }
+}
+
+/* ============================================================
+   10.5 错开入场 (stagger)
+   面板打开时行逐条淡入上移；用 CSS 变量 --i 控制延迟，
+   最多延后 6 行，再多的行不再错开，避免长列表拖慢
+   ============================================================ */
+/* 底座即不透明：只有收起态才隐藏，首帧/动画被打断都不会停在半透明 */
+.head, .composer{ opacity:1; }
+.dock:not(.open) .head, .dock:not(.open) .composer{ opacity:0; }
+.dock:not(.open) .head > *, .dock:not(.open) .composer-inner,
+.dock:not(.open) .composer-target, .dock:not(.open) .capture-chips{ pointer-events:none !important; }
+/* 收起态窄条必须可见：它之前被上面这组错开入场规则连带设成 opacity:0，
+   且没有任何规则把它恢复成 1，导致收起时屏幕右缘什么都看不到。 */
+.dock:not(.open) .rail{ opacity:1; transform: translateY(-50%); }
+.dock.open .rail{ opacity:0; }
+.dock.open .head,
+.dock.open .composer{ opacity:1; transform:none; }
+/* 1类-12：transition 放到底座选择器上，关闭时也有淡出，不再瞬切 */
+.head{ transition: opacity 220ms var(--ease-out) 20ms, transform 320ms var(--ease-out) 20ms; }
+.composer{ transition: opacity 220ms var(--ease-out) 60ms, transform 320ms var(--ease-out) 60ms; }
+
+/* 入场动画只在"面板从关到开"时跑一次。
+   触发条件挂在 .dock.enter 上，开场 620ms 后由 JS 移除该类
+   → 之后任何重绘都不会再触发 animation，杜绝整屏刷新感 */
+/* 展开：弹簧只在 .panel 容器上；内容只做快速淡入，不位移、不遮挡。
+   旧的 slideIn（横向 5px）与 staggerIn（逐条上移 5px）会在面板弹簧
+   过程中把内容推出容器边缘、互相遮挡，故全部改为纯透明度淡入。 */
+.dock.enter .list > *{
+  animation: fadeIn 180ms var(--ease-out) both;
+  animation-delay: calc(30ms + var(--i, 0) * 16ms);
+}
+.dock.enter .head{ animation: fadeIn 180ms var(--ease-out) both; }
+.dock.enter .composer{ animation: fadeIn 180ms var(--ease-out) 20ms both; }
+@keyframes fadeIn{ from{ opacity:0; } to{ opacity:1; } }
+
