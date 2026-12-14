@@ -143,6 +143,18 @@
 .board-group:active{ transform: scale(.98); }
 .board-group-n{ flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .board-group-c{ font-size: var(--fs-micro); color: var(--c-ink-3); }
+/* 组管理：行容器主按钮 + 悬停/选中才浮出改名/删除（常态零额外占位） */
+.board-group-row{ display:flex; align-items:center; gap:2px; }
+.board-group-row > .board-group{ flex:1; min-width:0; width:auto; }
+.board-gop{ display:none; flex:0 0 24px; width:24px; height:28px; padding:0; border:0; background:transparent; align-items:center; justify-content:center; border-radius:6px; color:var(--c-ink-3); cursor:pointer; }
+.board-gop svg{ width:12px; height:12px; }
+.board-gop:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.board-gop-del:hover{ color: var(--c-pending); }
+.board-group-row:hover .board-gop, .board-group-row:focus-within .board-gop, .board-group-row.sel .board-gop{ display:flex; }
+.board-group-row:hover .board-group-c, .board-group-row.sel .board-group-c{ display:none; }
+.board-newgroup{ margin-top:4px; border:0; background:transparent; cursor:pointer; color:var(--c-ink-3); font-family:var(--f); font-size:var(--fs-body); font-weight:500; text-align:left; }
+.board-newgroup:hover{ background: var(--c-fill); color: var(--c-ink-1); }
+.board-rail .gchip-input, .board-rail .board-group-row .gchip-input{ height:32px; width:100%; }
 .board-cols{
   flex:1; display:grid; grid-template-columns: repeat(3, minmax(0,1fr));
   gap:12px; min-width:0; min-height:0;
@@ -171,21 +183,9 @@
 .board-col.pending{ background: linear-gradient(180deg, var(--c-board-pending-wash), transparent 46%); }
 .board-col.ongoing{ background: linear-gradient(180deg, var(--c-board-ongoing-wash), transparent 46%); }
 .board-col.done{ background: linear-gradient(180deg, var(--c-board-done-wash), transparent 46%); }
-.board-col.pending::before{
-  border-color: var(--c-board-pending);
-  box-shadow: 0 0 26px -2px var(--c-board-pending-glow),
-              inset 0 0 24px -6px var(--c-board-pending-glow);
-}
-.board-col.ongoing::before{
-  border-color: var(--c-ongoing);
-  box-shadow: 0 0 26px -2px var(--c-board-ongoing-glow),
-              inset 0 0 24px -6px var(--c-board-ongoing-glow);
-}
-.board-col.done::before{
-  border-color: var(--c-done);
-  box-shadow: 0 0 26px -2px var(--c-board-done-glow),
-              inset 0 0 24px -6px var(--c-board-done-glow);
-}
+.board-col.pending::before{ border-color: var(--c-board-pending); box-shadow: 0 0 16px -4px var(--c-board-pending-glow); }
+.board-col.ongoing::before{ border-color: var(--c-ongoing); box-shadow: 0 0 16px -4px var(--c-board-ongoing-glow); }
+.board-col.done::before{ border-color: var(--c-done); box-shadow: 0 0 16px -4px var(--c-board-done-glow); }
 .board-col.pending.drop-hint{ box-shadow: inset 0 0 0 1.5px var(--c-board-pending), 0 0 24px -2px var(--c-board-pending-glow); border-color: var(--c-board-pending); }
 .board-col.ongoing.drop-hint{ box-shadow: inset 0 0 0 1.5px var(--c-ongoing), 0 0 24px -2px var(--c-board-ongoing-glow); border-color: var(--c-ongoing); }
 .board-col.done.drop-hint{ box-shadow: inset 0 0 0 1.5px var(--c-done), 0 0 24px -2px var(--c-board-done-glow); border-color: var(--c-done); }

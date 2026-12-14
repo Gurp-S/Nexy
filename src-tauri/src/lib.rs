@@ -539,9 +539,13 @@ fn apply_board_state(window: &WebviewWindow) {
 /// height=None 保留当前高度；Some 为用户拖高目标（钳制）。
 fn apply_window_state(window: &WebviewWindow, geom: WindowGeom, height: Option<u32>) {
     if geom == WindowGeom::Board {
+        /* 看板与贴边面板是同一个窗口：dock 常驻置顶，切到看板大窗时
+           取消置顶，否则看板会盖在所有窗口之上；切回贴边状态再恢复。 */
+        let _ = window.set_always_on_top(false);
         apply_board_state(window);
         return;
     }
+    let _ = window.set_always_on_top(true);
     let (wl, wt, wr, wb, scale) = work_area(window);
     let w = DETAIL_TOTAL_W; // 窗口恒500，状态只改region命中区
     let max_h = (((wb - wt) as f64 / scale).floor() as u32).clamp(MIN_H, MAX_H);
@@ -912,6 +916,7 @@ pub fn run() {
             reveal_in_folder,
             open_parent_folder,
             set_window_state,
+            set_material,
             toggle_visible,
             show_panel,
             init_dock,
@@ -972,6 +977,42 @@ fn show_panel(window: WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 fn mcp_config_text() -> String {
     mcp::config_text()
+}
+
+/// 材质切换（用户 2026-12-14 定：A+C，默认 A 原生亚克力，失败回落 C 预烘焙）。
+/// mode = "glass" | "solid"；dark 仅影响亚克力着色。
+/// 返回实际生效材质："acrylic" | "baked" | "solid"，前端据此挂 mat-* 类。
+/// 远程桌面会话（SM_REMOTESESSION）下 DWM 亚克力不生效，直接返回 baked，
+/// 不让面板发灰；apply_acrylic 报错同样回落 baked。
+#[tauri::command]
+fn set_material(window: WebviewWindow, mode: String, dark: bool) -> String {
+    if mode == "solid" {
+        #[cfg(target_os = "windows")]
+        {
+            let _ = window_vibrancy::clear_acrylic(&window);
+        }
+        return "solid".into();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
+        const SM_REMOTESESSION: i32 = 0x1000;
+        let remote = unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0;
+        if !remote {
+            // 日间浅白罩 / 夜间深灰罩（ARGB，alpha 越低越透）
+            let tint: (u8, u8, u8, u8) = if dark { (22, 22, 26, 168) } else { (246, 247, 250, 158) };
+            if window_vibrancy::apply_acrylic(&window, Some(tint)).is_ok() {
+                return "acrylic".into();
+            }
+        }
+        let _ = window_vibrancy::clear_acrylic(&window);
+        return "baked".into();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, dark);
+        "baked".into()
+    }
 }
 
 /// 前端就绪后调用：补齐 setup 里本该做的事（置顶、托盘、初始贴边）。

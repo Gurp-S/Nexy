@@ -93,7 +93,7 @@ function render(){
     const _emptyText = currentView.type === 'smart' ? '没有需要关注的任务'
       : currentView.type === 'today' ? '今天没有待办'
       : currentView.type === 'overdue' ? '没有逾期任务' : '还没有待办';
-    html += `<div class="empty">${I.inbox}<span>${_emptyText}</span></div>`;
+    html += `<div class="empty">${I.inbox}<span>${_emptyText}</span><span class="empty-hint">点左下角 + 或按 Ctrl+K 添加一条</span></div>`;
   }
   /* 智能首页的“最近查看”小分区：样式与“已归档”折叠行一样，可折叠 */
   if (currentView.type === 'smart'){

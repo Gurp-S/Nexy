@@ -3,8 +3,9 @@
    ============================================================ */
 /* ============================================================
    视图下拉栏（胶囊入口）
-   下拉栏：首行“智能”（回默认视图，带数量），然后全部组（带数量），
-   最下一行“新建组”。点组名 = 切换列表到该组。
+   下拉栏：首行“智能”（回默认视图，带数量），然后是各组（带数量）。
+   点组名 = 切换列表到该组。组的改名/删除/新建统一在轻量面板左侧分组栏，
+   主界面下拉栏只做视图切换（保持小巧）。
    组悬浮子菜单已删除（2026-12-11）：悬停组不再浮出子菜单，点组即切换；
    预测三角 / menu-aim（triSign / pointInTri / hoverGid / aimTri）已一并删除。
    候选浮层（添加栏上方、点候选跳转高亮）是另一个独立功能，不受影响。
@@ -21,7 +22,6 @@ function openViewMenu(){
     const sel = currentView.type === 'group' && currentView.gid === g.id;
     return `<button data-gid="${g.id}" aria-selected="${sel}"><span class="dotmark"></span>${esc(g.name)}<span class="cnt">${n}</span></button>`;
   }).join('');
-  h += `<div class="vm-sep"></div><button data-act="new-group">＋ 新建组</button>`;
   viewMenuEl.innerHTML = h;
   viewMenuEl.hidden = false;
   attachSlideInd(viewMenuEl,'button[data-view],button[data-gid]');
@@ -52,41 +52,8 @@ viewMenuEl.addEventListener('click', e => {
   if (smartBtn){ switchView({ type:'smart' }); closeViewMenu(); return; }
   const row = e.target.closest('[data-gid]');
   if (row){ switchView({ type:'group', gid: row.dataset.gid }); closeViewMenu(); return; }
-  if (e.target.closest('[data-act="new-group"]')){ startNewGroupInMenu(); return; }
 });
-/* 下拉栏里新建组：就地输入框，回车/失焦提交并切到新组 */
-function startNewGroupInMenu(){
-  if (viewMenuEl.querySelector('.gchip-input')) return;
-  const btn = viewMenuEl.querySelector('[data-act="new-group"]');
-  const inp = document.createElement('input');
-  inp.className = 'gchip-input';
-  inp.setAttribute('data-tauri-drag-region', 'false');
-  inp.placeholder = '组名';
-  inp.maxLength = 12;
-  btn.replaceWith(inp);
-  inp.focus();
-  const done = commit => {
-    /* 点外面会先触发 pointerdown 关菜单、随后才触发 blur：菜单已关时
-       不再 reopen（否则空名字也会把菜单弹回来，之前就是这个 bug）。 */
-    if (!viewMenuEl.classList.contains('show')) return;
-    const name = inp.value.trim();
-    if (commit && name){
-      const g = { id:'g' + Date.now(), name };
-      groups.push(g);
-      persist();
-      closeViewMenu();
-      switchView({ type:'group', gid: g.id });
-      toast(`已新建组「${name}」`);
-      return;
-    }
-    openViewMenu();
-  };
-  inp.addEventListener('blur', () => done(true), { once:true });
-  inp.addEventListener('keydown', ev => {
-    if (ev.key === 'Enter'){ ev.preventDefault(); inp.blur(); }
-    if (ev.key === 'Escape'){ ev.preventDefault(); inp.value = ''; inp.blur(); }
-  });
-}
+/* 主界面下拉栏只做视图切换；组的改名/删除/新建统一在轻量面板左侧分组栏 */
 document.addEventListener('pointerdown', e => {
   if (viewMenuEl.classList.contains('show')
       && !viewMenuEl.contains(e.target)

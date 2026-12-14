@@ -1,0 +1,58 @@
+/* Nexy styles-material.css — 材质（2026-12-14 用户定 A+C，默认 A 玻璃）
+   html[data-material="glass"]：半透明主题面，叠在 A 原生亚克力（DWM）或
+   C 预烘焙毛玻璃底图上；A 失败/远程会话时 Rust 返回 baked，body 挂
+   mat-baked 画内置渐变光斑底图（零 backdrop-filter，软件渲染也能跑）。
+   html[data-material="solid"]：原黑白实心 token（styles-base.css 默认值）。
+   颜色字面量只许写在 --* token 里；无 transition/动画声明。 */
+
+/* ---- 玻璃表面 token（日/夜）：半透明面让亚克力/预烘焙底透出来 ---- */
+html[data-theme="day"][data-material="glass"]{
+  --c-surface-solid: rgba(255,255,255,.66);
+  --c-surface: rgba(255,255,255,.80);
+  --c-sh: 0 0 0 1px rgba(255,255,255,.48), 0 8px 22px -12px rgba(31,38,52,.22), 0 24px 48px -26px rgba(31,38,52,.22);
+  --c-glass-hi: rgba(255,255,255,.62);
+  --c-glass-edge: rgba(255,255,255,.42);
+  --c-glass-bg:
+    radial-gradient(120% 72% at 10% 0%, rgba(160,190,240,.86) 0%, transparent 62%),
+    radial-gradient(92% 62% at 102% 30%, rgba(240,186,214,.78) 0%, transparent 64%),
+    radial-gradient(110% 72% at 26% 102%, rgba(160,224,204,.82) 0%, transparent 62%),
+    linear-gradient(160deg, #eef1f8 0%, #e1e5f0 100%);
+}
+html[data-theme="night"][data-material="glass"]{
+  --c-surface-solid: rgba(26,26,30,.64);
+  --c-surface: rgba(26,26,30,.78);
+  --c-sh: 0 0 0 1px rgba(255,255,255,.07), 0 10px 24px -12px rgba(0,0,0,.5), 0 24px 48px -26px rgba(0,0,0,.55);
+  --c-glass-hi: rgba(255,255,255,.14);
+  --c-glass-edge: rgba(255,255,255,.08);
+  --c-glass-bg:
+    radial-gradient(120% 72% at 10% 0%, rgba(60,90,150,.78) 0%, transparent 62%),
+    radial-gradient(92% 62% at 102% 30%, rgba(126,62,116,.6) 0%, transparent 64%),
+    radial-gradient(110% 72% at 26% 102%, rgba(36,112,100,.66) 0%, transparent 62%),
+    linear-gradient(160deg, #14161f 0%, #191b25 100%);
+}
+
+/* ---- 玻璃面高光：顶部内亮边 + 外缘描边（静态，不参与动画） ---- */
+html[data-material="glass"] .panel,
+html[data-material="glass"] .detail-side,
+html[data-material="glass"] .settings-view,
+html[data-material="glass"] .board-view{
+  box-shadow: var(--c-sh), inset 0 1px 0 var(--c-glass-hi);
+}
+html[data-material="glass"] .panel{ background: var(--c-surface-solid); }
+
+/* ---- C 预烘焙底图：A 不可用时只绘这一层；有自定义背景图时仍用用户图 ---- */
+body.mat-baked .panel-bg{ opacity:1; }
+body.mat-baked .panel-bg:not(.has-bg)::before{
+  content:""; position:absolute; inset:0;
+  background: var(--c-glass-bg);
+}
+/* 亚克力生效时不给未设图的面板铺底图，让真实模糊透出来 */
+body.mat-acrylic .panel-bg:not(.has-bg){ opacity:0; }
+
+/* ---- 玻璃模式下弹层保持更实的表面，保证小字可读 ---- */
+html[data-material="glass"] .view-menu,
+html[data-material="glass"] .cand-pop,
+html[data-material="glass"] .confirm-pop,
+html[data-material="glass"] .st-pop{
+  background: color-mix(in srgb, var(--c-surface-solid) 88%, var(--c-bg));
+}

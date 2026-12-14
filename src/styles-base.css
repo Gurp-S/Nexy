@@ -48,13 +48,15 @@
   --fs-title: 13px;    --lh-title: 20px;  --fw-title: 600;
   --fs-body: 12.5px;  --lh-body: 19px;
   --fs-label: 11.5px;  --lh-label: 16px;
-  --fs-micro: 10px;    --lh-micro: 14px;
+  --fs-micro: 11px;    --lh-micro: 15px;
   --fs-display: 14px;  --lh-display: 21px;
 
   /* 字体栈：西文/数字优先 Consolas，中文回落苹方，再回落微软雅黑。
      顺序很关键——Consolas 没有中文字形，浏览器会自动用后面的中文字体渲染汉字，
      于是同一行里数字英文走 Consolas、中文走苹方，实现混排 */
-  /* 方案 C：正文（含标题）统一苹方/雅黑，只有"纯数字"用 Consolas。
+  /* 字体栈实际口径（与下方实现一致）：正文含标题统一微软雅黑/Segoe，
+     不引入苹方回退；只有纯数字/代码走 Consolas。 */
+  /* 方案 C：正文（含标题）统一雅黑，只有"纯数字"用 Consolas。
      避免中英混排时基线不齐、粗细不一导致的"糊"感 */
   --f: "Microsoft YaHei UI", "Microsoft YaHei", "微软雅黑",
        "Segoe UI", system-ui, sans-serif;
@@ -105,7 +107,7 @@
   --h-chip: 28px;
   --c-chip-bg: var(--c-surface-solid);
   --bg-chip-hover: linear-gradient(var(--c-fill-2),var(--c-fill-2)),var(--c-chip-bg);
-  --sh-chip: 0 0 0 .5px var(--c-bd), 0 2px 8px -2px rgba(0,0,0,.18),
+  --sh-chip: 0 0 0 1px var(--c-bd), 0 2px 8px -2px rgba(0,0,0,.18),
              0 6px 16px -8px rgba(0,0,0,.22);
   /* 自定义背景模式行面：去实心白底，悬停/选中半透明主题面（有效色叠在模糊图+色罩上） */
   --bg-row-hover: color-mix(in srgb, var(--c-surface-solid) 42%, transparent);
@@ -118,7 +120,7 @@
   /* --- 固定色/阴影 token（批次4 清债）：原散落硬编码收进 token，
      值与原字面量逐字相同、日夜不切换（与原行为一致）；同义共用
      同一 token，改色只改这里。主题相关色在下方 day/night 块。 --- */
-  --c-black: #000;            /* 纯黑面：添加栏黑底三件套/拆分按钮/目标标签/捕获标签 */
+  --c-black: #111;            /* 统一强调深色：与 --c-accent 同值（深面仍用 --c-add-bg #2b2b2e） */
   --c-on-solid: #fff;         /* 实色面上的白字/白勾（黑/绿/红底） */
   --c-on-black-dim: rgba(255,255,255,.6); /* 黑标签上的次级白字 */
   --c-rail-hl: rgba(255,255,255,.7);      /* 收起窄条左缘高光 */
@@ -128,9 +130,9 @@
   --c-pop-bd-soft: rgba(0,0,0,.14);       /* 状态弹窗描边 */
   --c-toast-bg: rgba(20,20,22,.94);       /* toast 深色 pill */
   --c-grid-line: rgba(255,0,0,.10);       /* 栅格参考线（调试） */
-  --sh-pop: 0 0 0 .5px var(--c-bd), 0 8px 20px -6px rgba(0,0,0,.2),
+  --sh-pop: 0 0 0 1px var(--c-bd), 0 8px 20px -6px rgba(0,0,0,.2),
             0 24px 44px -14px rgba(0,0,0,.24); /* 组菜单/视图菜单/候选浮层共用 */
-  --sh-pop-lg: 0 0 0 .5px var(--c-bd), 0 8px 22px -6px rgba(0,0,0,.2),
+  --sh-pop-lg: 0 0 0 1px var(--c-bd), 0 8px 22px -6px rgba(0,0,0,.2),
                0 26px 48px -16px rgba(0,0,0,.24); /* 附件右键菜单（略大一档） */
   --sh-pop-strong: 0 2px 6px rgba(0,0,0,.18), 0 14px 32px -6px rgba(0,0,0,.38), 0 24px 48px -12px rgba(0,0,0,.34); /* 确认/日历弹窗共用 */
   --sh-st-pop: 0 2px 6px rgba(0,0,0,.16), 0 12px 28px -6px rgba(0,0,0,.32),
@@ -159,14 +161,14 @@ html[data-theme="day"]{
   --c-ink-1: #0b0b0c;
   --c-ink-body: rgba(0,0,0,.78); /* 正文层：弱于标题、强于标签 */
   --c-ink-2: rgba(0,0,0,.52);
-  --c-ink-3: rgba(0,0,0,.45); /* 3B（用户 2026-12-11 确认）：微文字由 .32 提到 .45，10px 字能读，仍是次要信息 */
+  --c-ink-3: rgba(0,0,0,.56); /* 2026-12-14 可读性：.45 在白底约 3.4:1 不达 AA，提到 .56（约 4.8:1） */
   --c-line: rgba(0,0,0,.06);
   --c-line-2: rgba(0,0,0,.11);
   --c-fill: rgba(0,0,0,.042);
   --c-fill-2: rgba(0,0,0,.072);
   --c-bd: rgba(0,0,0,.07);
-  --c-sh: 0 0 0 .5px rgba(31,38,52,.05), 0 1px 2px rgba(31,38,52,.04),
-          0 12px 28px -10px rgba(31,38,52,.12), 0 40px 72px -28px rgba(31,38,52,.14);
+  --c-sh: 0 0 0 1px rgba(31,38,52,.06), 0 1px 2px rgba(31,38,52,.04),
+          0 12px 28px -10px rgba(31,38,52,.14);
   --c-rail: #dbdbdf; /* 0.4.4：比原来略深，亮壁纸上也看得见；窄条是唯一入口，必须一眼看见 */
   --c-surface-solid: #ffffff;
   --c-rail-h: #c6c6cc;
@@ -216,14 +218,13 @@ html[data-theme="night"]{
   --c-ink-1: #f4f4f6;
   --c-ink-body: rgba(255,255,255,.84);
   --c-ink-2: rgba(255,255,255,.54);
-  --c-ink-3: rgba(255,255,255,.46); /* 3B：夜间同比例上调（日间 .32→.45，夜间 .33→.46，保持夜间略高于日间） */
+  --c-ink-3: rgba(255,255,255,.58); /* 2026-12-14 可读性：与日间同档提到 AA 以上 */
   --c-line: rgba(255,255,255,.075);
   --c-line-2: rgba(255,255,255,.14);
   --c-fill: rgba(255,255,255,.055);
   --c-fill-2: rgba(255,255,255,.095);
   --c-bd: rgba(255,255,255,.085);
-  --c-sh: 0 0 0 .5px rgba(0,0,0,.5), 0 12px 28px -10px rgba(0,0,0,.55),
-          0 40px 72px -28px rgba(0,0,0,.65);
+  --c-sh: 0 0 0 1px rgba(0,0,0,.5), 0 12px 28px -10px rgba(0,0,0,.55);
   --c-rail: #3a3a40; /* 0.4.4：提亮，暗壁纸上也看得见 */
   --c-surface-solid: #1d1d20;
   --c-rail-h: #48484f;

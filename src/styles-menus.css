@@ -41,7 +41,7 @@
   display:block; width:100%; height:28px; padding:0 9px;
   border-radius: var(--r-inner);
   border:0; outline:0; background: var(--c-fill);
-  box-shadow: 0 0 0 .5px var(--c-line-2);
+  box-shadow: 0 0 0 1px var(--c-line-2);
   font-size: var(--fs-label); color: var(--c-ink-1);
 }
 /* 候选浮层：输入框上方，固定 4 条，超出滚轮滚动；只动 transform/opacity */

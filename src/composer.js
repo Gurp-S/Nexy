@@ -425,7 +425,7 @@ document.getElementById('addBtn').addEventListener('click', addTask);
 let addGid = null;        /* null = 默认组（后台） */
 let gmenuEl = null;
 
-function targetGid(){ return addGid || 'g0'; }
+function targetGid(){ return addGid || defaultGid(); }
 
 function closeGmenu(){
   if (!gmenuEl) return;

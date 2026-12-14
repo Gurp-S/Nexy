@@ -54,7 +54,7 @@ function syncUid(){
 
 /* 组：id + 名称。默认一个"收件箱"，不可删除 */
 const seedGroups = () => ([
-  { id:'g0', name:'收件箱', fixed:true },
+  { id:'g0', name:'收件箱' },
   { id:'g1', name:'设计' },
   { id:'g2', name:'开发' }
 ]);
@@ -125,6 +125,55 @@ function groupOpenCounts(){
   for (const t of tasks) if (!t.done) counts.set(t.gid, (counts.get(t.gid) || 0) + 1);
   return counts;
 }
+/* ---------- 组管理（新建 / 重命名 / 删除，入口在轻量面板左侧分组栏） ----------
+   收件箱不再是特殊组（智能视图下它只是新任务的后台默认组），可改名可删除；
+   删除组不删任务，任务迁入第一个剩余分组；仅剩一个组时禁止删除。
+   默认组 = groups[0]，不再硬编码 'g0'。 */
+const defaultGid = () => (groups[0] && groups[0].id) || 'g0';
+function groupNameError(name, exceptId){
+  const n = String(name == null ? '' : name).trim();
+  if (!n) return '组名不能为空';
+  if (n.length > 12) return '组名最多 12 个字';
+  if (n.includes('#')) return '组名不能包含 #';
+  if (groups.some(g => g.id !== exceptId && g.name === n)) return '已有同名分组';
+  return '';
+}
+function createGroup(name){
+  if (groupNameError(name, null)) return null;
+  const g = { id: 'g' + Date.now(), name: String(name).trim() };
+  groups.push(g);
+  persist();
+  render();
+  return g;
+}
+function renameGroup(id, name){
+  const g = groups.find(x => x.id === id);
+  if (!g || groupNameError(name, id)) return false;
+  g.name = String(name).trim();
+  persist();
+  render();
+  return true;
+}
+function deleteGroup(id){
+  if (groups.length <= 1){ toast('至少保留一个分组'); return false; }
+  const g = groups.find(x => x.id === id);
+  if (!g) return false;
+  const fallback = groups.find(x => x.id !== id);
+  let moved = 0;
+  for (const t of tasks) if (t.gid === id){ t.gid = fallback.id; moved++; }
+  groups = groups.filter(x => x.id !== id);
+  if (activeGid === id) activeGid = fallback.id;
+  if (typeof addGid !== 'undefined' && addGid === id) addGid = null;
+  if (currentView.type === 'group' && currentView.gid === id) currentView = { type: 'smart' };
+  if (typeof boardGid !== 'undefined' && boardGid === id) boardGid = 'all';
+  if (typeof boardAddGid !== 'undefined' && boardAddGid === id) boardAddGid = null;
+  persist();
+  render();
+  if (typeof boardOpen !== 'undefined' && boardOpen && typeof syncBoardComposer === 'function') syncBoardComposer();
+  toast('已删除分组「' + g.name + '」' + (moved ? '，' + moved + ' 条任务移入「' + fallback.name + '」' : ''));
+  return true;
+}
+
 /* 子任务归一化：旧数据 / 外部写入缺字段时兜底 */
 const subtasksOf = t => Array.isArray(t.subtasks) ? t.subtasks : [];
 const subDoneCount = t => subtasksOf(t).filter(x => x.done).length;
@@ -143,14 +192,15 @@ function archivedSubItems(list){
    Icons（统一 24 网格、1.8~2.6 线宽、round 圆角）
    ============================================================ */
 const I = {
-  chev:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
-  file:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/></svg>',
-  x:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>',
-  plus:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
-  inbox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.4 5.8L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.4-6.2A2 2 0 0016.8 4H7.2a2 2 0 00-1.8 1.8z"/></svg>',
-  checkSmall: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>',
-  copy:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg>',
-  folder:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>',
+  chev:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+  file:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/></svg>',
+  x:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>',
+  edit:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>',
+  plus:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  inbox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.4 5.8L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.4-6.2A2 2 0 0016.8 4H7.2a2 2 0 00-1.8 1.8z"/></svg>',
+  checkSmall: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5 10-11"/></svg>',
+  copy:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg>',
+  folder:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>',
 };
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

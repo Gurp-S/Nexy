@@ -104,28 +104,9 @@ document.addEventListener('pointercancel', () => { pointerDown = false; }, true)
 window.addEventListener('blur', () => { pointerDown = false; });
 function cancelAutoCollapse(){ if (autoCollapseTimer){ clearTimeout(autoCollapseTimer); autoCollapseTimer = 0; } }
 function autoCollapseBlocked(){
-  if (detailNoteEditing || detailTitleEditing) return true;
-  /* 焦点本身不再挡收起（鼠标离开时输入框已失焦，见 armAutoCollapse）；
-     只有 3 秒内刚打过字才挡：刚输完就收起会打断连续输入 */
-  if (Date.now() - lastTypingAt < 3000) return true;
-  /* 发送高亮 600ms 内不收起：键盘添加时鼠标可能已在窗外（lastTypingAt 已超 3 秒），
-     没这道 guard，500ms 收起会把高亮截断、用户看不到发送反馈 */
-  if (Date.now() - lastSendAt < 700) return true;
-  /* 浮层若已被重绘销毁（元素已脱离文档），视为已关闭：
-     状态弹窗挂在任务行里、日历挂在详情卡片里、删除确认挂在行/详情里，
-     列表或详情一重绘（innerHTML 重建）就会销毁元素、但变量还指着它，
-     不清掉会自动收起被永久挡住。 */
-  if (popEl && !popEl.isConnected) popEl = null;
-  if (calPopEl && !calPopEl.isConnected){ calPopEl = null; calTaskId = null; calSubIdx = -1; }
-  if (confirmPopEl && !confirmPopEl.isConnected) confirmPopEl = null;
-  if (popEl || calPopEl || confirmPopEl) return true;
-  if (document.querySelector('.view-menu.show') || document.querySelector('.cand-pop.show')) return true;
-  if (document.querySelector('.gesture-guide.show')) return true; /* 手势示意看着时不自动收起 */
-  if (typeof boardOpen !== 'undefined' && boardOpen) return true; /* 看板看着时不自动收起 */
-  if (document.getElementById('panel').classList.contains('show-settings')) return true;
-  if (pointerDown) return true; /* 正在拖窗口/拖排序/框选文字 */
-  if (document.querySelector('.gmenu.show')) return true;
-  return false;
+  /* 用户 2026-12-14 定：只有详情打开时不自动收起；其余（菜单/浮层/设置/看板/
+   * 打字/发送高亮/按下拖拽）一律不挡收起，鼠标离开即按 500ms 收起。 */
+  return !!detailId;
 }
 /* 打字计时：任何输入框/备注的输入都刷新 lastTypingAt */
 document.addEventListener('input', e => {

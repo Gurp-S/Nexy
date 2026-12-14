@@ -42,6 +42,9 @@ function applySnapshot(snap, label){
   groups = snap.groups;
   tasks = snap.tasks;
   if (!groups.some(g => g.id === activeGid)) activeGid = groups[0].id;
+  /* 当前分组视图指向已不存在的组（导入/恢复/拉取后）：回落智能视图 */
+  if (currentView.type === 'group' && !groups.some(g => g.id === currentView.gid))
+    currentView = { type: 'smart' };
   recentViewed = recentViewed.filter(id => tasks.some(t => t.id === id));
   settings.recentViewed = recentViewed;
   closeDetail();
@@ -462,6 +465,7 @@ document.addEventListener('keydown', e => {
    ============================================================ */
 let _mcpRevApplied = null;
 let _mcpWatchBusy = false;
+let _mcpDeferSince = 0; /* 首次因编辑被推迟的时刻：超 30s 不再等，防永远不刷新 */
 function startMcpWatch(){
   if (!window.LiteNote || !window.LiteNote.IS_TAURI) return;
   if (!window.LiteStore || !window.LiteStore.getMcpRev) return;
@@ -472,15 +476,27 @@ function startMcpWatch(){
       const rev = await window.LiteStore.getMcpRev();
       if (rev == null) return;
       if (_mcpRevApplied === null){ _mcpRevApplied = rev; return; } /* 首轮只记基准 */
-      if (rev === _mcpRevApplied) return;
+      if (rev === _mcpRevApplied){ _mcpDeferSince = 0; return; }
       if (window.LiteStore.isSavePending && window.LiteStore.isSavePending()) return;
+      /* 只有真有未提交草稿/在编辑备注标题才等：添加栏发完仍保持焦点但输入框已空，
+         不能再拿「焦点在 INPUT」当挡箭牌（否则 MCP 写入永远不刷新）。 */
       const ae = document.activeElement;
-      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
+      const hasDraft = ae && (ae.tagName === 'TEXTAREA' || ae.isContentEditable
+        || (ae.tagName === 'INPUT' && ae.value && ae.value.trim()));
+      const editingDetail = typeof detailNoteEditing !== 'undefined'
+        && (detailNoteEditing || detailTitleEditing);
+      if (hasDraft || editingDetail){
+        if (!_mcpDeferSince) _mcpDeferSince = Date.now();
+        if (Date.now() - _mcpDeferSince < 30000) return;
+      }
+      _mcpDeferSince = 0;
       const data = await window.LiteStore.loadAll();
       if (!data || !data.groups.length) return;
       groups = data.groups;
       tasks = data.tasks;
       if (!groups.some(g => g.id === activeGid)) activeGid = groups[0].id;
+      if (currentView.type === 'group' && !groups.some(g => g.id === currentView.gid))
+        currentView = { type: 'smart' };
       recentViewed = recentViewed.filter(id => tasks.some(t => t.id === id));
       settings.recentViewed = recentViewed;
       syncUid();

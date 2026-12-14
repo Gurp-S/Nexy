@@ -77,7 +77,7 @@ eq(D.parseSnapshot('不是JSON'), null, '坏 JSON 返回 null');
 eq(D.parseSnapshot('{"groups":[]}'), null, '缺 tasks 返回 null');
 eq(D.parseSnapshot('null'), null, 'null 返回 null');
 
-// 归一化兜底：缺 g0 自动补、坏 gid 回收件箱、坏优先级回中、坏任务过滤
+// 归一化兜底：不再强制补回收件箱、坏 gid 归首个分组、坏优先级回中、坏任务过滤
 const norm = D.normalizeSnapshot({
   updatedAt: 5,
   groups: [{ id: 'g9', name: '项目' }, { name: '无 id' }],
@@ -87,10 +87,10 @@ const norm = D.normalizeSnapshot({
     { id: 'b', gid: 'g9', title: 'y', subtasks: '坏的', files: null },
   ],
 });
-eq(norm.groups[0].id, 'g0', '缺 g0 自动补收件箱');
-eq(norm.groups.length, 2, '无 id 分组被过滤');
+eq(norm.groups.length, 1, '无 id 分组被过滤，且不自动补收件箱');
+eq(norm.groups[0].id, 'g9', '保留原有首个分组');
 eq(norm.tasks.length, 2, '无 id 任务被过滤');
-eq(norm.tasks[0].gid, 'g0', '坏 gid 回收件箱');
+eq(norm.tasks[0].gid, 'g9', '坏 gid 归首个分组');
 eq(norm.tasks[0].priority, 2, '坏优先级回中');
 eq(norm.tasks[0].status, 'pending', '坏状态回 pending');
 eq(norm.tasks[1].subtasks.length, 0, '坏 subtasks 回空数组');

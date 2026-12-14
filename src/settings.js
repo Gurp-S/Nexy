@@ -19,7 +19,7 @@ function renderBuildMark(){
 }
 
 const SET_DEFAULTS = {
-  theme:'day', grid:false, panelW:260, anim:'full', material:'solid',
+  theme:'day', grid:false, panelW:260, anim:'full', material:'glass',
   view:'smart', prioShow:true, subtasks:true, manualSort:true, archiveDays:30,
   recentViewed:[],
   /* 0.4.1 智能评分配置：默认值见 SMART_SCORE_DEFAULTS；threshold / maxShown
@@ -48,9 +48,10 @@ function mergeSettings(saved){
   delete m.mcp; delete m.mcpTier; delete m.mcpConfirm;
   /* 面板宽固定 260（1类-11）：旧存值忽略，不再跟滑杆/拖拽走 */
   m.panelW = 260;
-  /* 材质只保留实心：旧存值任意（旧玻璃档/非法值/非字符串）一律回落实心，
-     不崩、不透壁纸；旧一次性迁移标记一并清掉。 */
-  m.material = 'solid';
+  /* 材质（2026-12-14 用户定 A+C，默认 A）：glass=原生亚克力优先、失败回落
+     预烘焙毛玻璃；solid=实心黑白。旧存值（liquid/bogus/空）一律回默认 glass；
+     旧一次性迁移标记清掉。 */
+  m.material = (saved && saved.material === 'solid') ? 'solid' : 'glass';
   delete m._materialMigrated044;
   if (!Array.isArray(m.recentViewed)) m.recentViewed = [];
   m.recentViewed = m.recentViewed.filter(id => typeof id === 'string').slice(0, 5);
@@ -86,8 +87,8 @@ async function loadStoredSettings(){
   } catch (e) { console.warn('loadSettings failed', e); }
   if (stored && typeof stored === 'object'){
     settings = mergeSettings(stored);
-    /* 旧材质存值已被 mergeSettings 回落实心：回写进库，下次启动即干净 */
-    if (stored.material !== 'solid' || stored._materialMigrated044) saveSettings();
+    /* 旧材质存值已被 mergeSettings 规范为 glass/solid：回写一次，下次启动即干净 */
+    if ((stored.material !== 'glass' && stored.material !== 'solid') || stored._materialMigrated044) saveSettings();
     if (!stored.theme){
       try { const t = localStorage.getItem('litenote-theme'); if (t === 'day' || t === 'night') settings.theme = t; } catch (_) {}
     }
@@ -120,6 +121,29 @@ function effectiveTheme(){
     return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'night' : 'day';
   }
   return settings.theme === 'night' ? 'night' : 'day';
+}
+/* 材质生效（A+C）：glass 先让 Rust 尝试原生亚克力，Rust 返回最终生效材质
+   （acrylic / baked / solid），前端只挂 data-material 与 mat-* 类决定样式。
+   网页预览无 Tauri：glass 直接走 baked。序号防主题快切时旧回执覆盖新结果。 */
+let _materialSeq = 0;
+async function applyMaterial(){
+  const mode = settings.material === 'solid' ? 'solid' : 'glass';
+  document.documentElement.dataset.material = mode;
+  if (mode === 'solid'){
+    document.body.classList.remove('mat-acrylic', 'mat-baked');
+    if (window.LiteNote && window.LiteNote.IS_TAURI && window.LiteNote.setMaterial)
+      window.LiteNote.setMaterial('solid', false).catch(() => {});
+    return;
+  }
+  const seq = ++_materialSeq;
+  let eff = 'baked';
+  if (window.LiteNote && window.LiteNote.IS_TAURI && window.LiteNote.setMaterial){
+    try { eff = await window.LiteNote.setMaterial('glass', effectiveTheme() === 'night') || 'baked'; }
+    catch (_) { eff = 'baked'; }
+  }
+  if (seq !== _materialSeq || settings.material === 'solid') return;
+  document.body.classList.toggle('mat-acrylic', eff === 'acrylic');
+  document.body.classList.toggle('mat-baked', eff !== 'acrylic');
 }
 function applyThemeMode(){
   document.documentElement.dataset.theme = effectiveTheme();
@@ -165,7 +189,7 @@ function applySettings(){
   document.body.classList.toggle('anim-reduced', settings.anim === 'reduced');
   document.body.classList.toggle('anim-off', settings.anim === 'off');
   document.body.classList.toggle('no-manual-sort', !settings.manualSort);
-  document.documentElement.dataset.material = 'solid'; /* 材质只实心，不跟设置走；--rail-w 固定 20px（CSS 默认值） */
+  applyMaterial();
   document.documentElement.style.setProperty('--panel-w', settings.panelW + 'px');
   renderBuildMark();
   syncSettingsUI();
@@ -253,7 +277,7 @@ document.getElementById('settingsBtn').addEventListener('click', () => {
 document.getElementById('backBtn').addEventListener('click', closeSettings);
 if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').addEventListener){
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    if (settings.theme === 'system') applyThemeMode();
+    if (settings.theme === 'system'){ applyThemeMode(); applyMaterial(); }
   });
 }
 

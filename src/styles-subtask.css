@@ -162,7 +162,7 @@
   /* 柔和红底融入行面（2026-12-12 真机：实心陶土红整块与行面割裂）：
      pending 色掺进表面色，同行高同圆角，细红环收边，文字同色系居中 */
   background:color-mix(in srgb, var(--c-pending) 16%, var(--c-surface-solid));
-  box-shadow:inset 0 0 0 .5px color-mix(in srgb, var(--c-pending) 38%, transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--c-pending) 38%, transparent);
   color:var(--c-pending);
   font-size:12px; font-weight:600; letter-spacing:.04em;
   opacity:0; pointer-events:none;

@@ -187,7 +187,7 @@ async function openDetail(t){
      左侧只是透明区扩出，浮卡随后纯 transform 气泡展开。 */
   await expandForDetail();
   if (detailId !== t.id) return;
-  dock.classList.add('detail-open'); fitWebPreview(); render();
+  dock.classList.add('detail-open'); fitWebPreview(); /* 列表渲染统一在 commitSideEffects 一次完成 */
   positionDetail(true);
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   if (detailId !== t.id) return;

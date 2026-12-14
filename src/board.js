@@ -91,10 +91,17 @@ function renderBoard(animate){
     '<button type="button" class="board-group' + (boardGid === 'all' ? ' sel' : '') +
     '" data-board-gid="all"><span class="board-group-n">全部</span>' +
     '<span class="board-group-c num">' + totalOpen + '</span></button>' +
-    groups.map(g =>
-      '<button type="button" class="board-group' + (boardGid === g.id ? ' sel' : '') +
-      '" data-board-gid="' + esc(g.id) + '"><span class="board-group-n">' + esc(g.name) + '</span>' +
-      '<span class="board-group-c num">' + (openCounts.get(g.id) || 0) + '</span></button>').join('');
+    groups.map(g => {
+      const sel = boardGid === g.id;
+      return '<div class="board-group-row' + (sel ? ' sel' : '') + '">' +
+        '<button type="button" class="board-group' + (sel ? ' sel' : '') +
+        '" data-board-gid="' + esc(g.id) + '"><span class="board-group-n">' + esc(g.name) + '</span>' +
+        '<span class="board-group-c num">' + (openCounts.get(g.id) || 0) + '</span></button>' +
+        '<button type="button" class="board-gop" data-board-grename="' + esc(g.id) + '" title="重命名分组" aria-label="重命名分组 ' + esc(g.name) + '">' + I.edit + '</button>' +
+        '<button type="button" class="board-gop board-gop-del" data-board-gdel="' + esc(g.id) + '" title="删除分组" aria-label="删除分组 ' + esc(g.name) + '">' + I.x + '</button>' +
+        '</div>';
+    }).join('') +
+    '<button type="button" class="board-newgroup" data-board-newgroup>＋ 新建组</button>';
   let shown = 0;
   boardColsEl.innerHTML = BOARD_COLS.map(col => {
     const list = tasks.filter(t => boardColOf(t) === col.key && boardVisible(t))
@@ -171,7 +178,72 @@ async function closeBoard(){
 }
 
 document.getElementById('boardBackBtn').addEventListener('click', closeBoard);
+/* 分组栏就地输入（重命名复用组名 / 新建组）：回车或失焦提交，Esc 取消 */
+function boardStartGroupInput(rowEl, value, placeholder, commit){
+  if (!rowEl || rowEl.querySelector('.gchip-input')) return;
+  rowEl.innerHTML = '';
+  const inp = document.createElement('input');
+  inp.className = 'gchip-input';
+  inp.setAttribute('data-tauri-drag-region', 'false');
+  inp.value = value || '';
+  inp.placeholder = placeholder;
+  inp.maxLength = 12;
+  rowEl.appendChild(inp);
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = ok => {
+    if (done) return; done = true;
+    if (commit(ok, inp.value.trim()) === false) renderBoard(false);
+  };
+  inp.addEventListener('blur', () => finish(true), { once: true });
+  inp.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter'){ ev.preventDefault(); inp.blur(); }
+    if (ev.key === 'Escape'){ ev.preventDefault(); ev.stopPropagation(); inp.value = ''; finish(false); }
+  });
+}
 boardRailEl.addEventListener('click', e => {
+  /* 组管理（轻量面板是唯一入口）：重命名 / 删除 / 新建 */
+  const rn = e.target.closest('[data-board-grename]');
+  if (rn){
+    const g = groups.find(x => x.id === rn.dataset.boardGrename);
+    const rowEl = rn.closest('.board-group-row');
+    if (g && rowEl) boardStartGroupInput(rowEl, g.name, '组名', (ok, name) => {
+      if (!ok || name === g.name) return false;
+      const err = groupNameError(name, g.id);
+      if (err){ toast(err); return false; }
+      renameGroup(g.id, name);
+      toast('已重命名为「' + name + '」');
+      return true;
+    });
+    return;
+  }
+  const del = e.target.closest('[data-board-gdel]');
+  if (del){
+    const g = groups.find(x => x.id === del.dataset.boardGdel);
+    if (!g) return;
+    if (groups.length <= 1){ toast('至少保留一个分组'); return; }
+    const moved = tasks.filter(t => t.gid === g.id).length;
+    const fallback = groups.find(x => x.id !== g.id);
+    openConfirmPop({
+      container: boardViewEl,
+      title: '删除「' + g.name + '」？' + (moved ? moved + ' 条任务移入「' + fallback.name + '」' : ''),
+      confirmText: '删除',
+      onConfirm: () => { deleteGroup(g.id); },
+    });
+    return;
+  }
+  if (e.target.closest('[data-board-newgroup]')){
+    boardStartGroupInput(boardRailEl, '', '新分组名', (ok, name) => {
+      if (!ok) return false;
+      const err = groupNameError(name, null);
+      if (err){ toast(err); return false; }
+      const g = createGroup(name);
+      if (!g) return false;
+      toast('已新建分组「' + name + '」');
+      return true;
+    });
+    return;
+  }
   const b = e.target.closest('[data-board-gid]');
   if (!b || b.dataset.boardGid === boardGid) return;
   boardGid = b.dataset.boardGid;
@@ -242,7 +314,7 @@ function renderBoardAttrs(){
   const caret = document.getElementById('boardAddGroupBtn');
   if (caret){
     const g = groupOf((parsed && parsed.gid) || boardAddGid ||
-      (boardGid !== 'all' ? boardGid : 'g0'));
+      (boardGid !== 'all' ? boardGid : defaultGid()));
     caret.title = '添加到「' + (g ? g.name : '收件箱') + '」，点按选组';
   }
 }
@@ -348,7 +420,7 @@ function boardAddTask(){
   const parsed = boardCapture() || { title: v, due: '', remindAt: 0, priority: null, gid: null, repeat: '' };
   const eff = boardEffectiveAttrs(parsed);
   const now = Date.now();
-  const gid = parsed.gid || boardAddGid || (boardGid !== 'all' ? boardGid : 'g0');
+  const gid = parsed.gid || boardAddGid || (boardGid !== 'all' ? boardGid : defaultGid());
   const t = {
     id: nid(), title: parsed.title || v, note: '', status: 'pending', done: false, files: [],
     gid, createdAt: now, due: eff.due,
@@ -368,7 +440,7 @@ function boardAddTask(){
   if (eff.status === 'done') setState(t, 'done'); /* 人绿勾/重复生成下一条全复用 */
   else if (eff.status === 'ongoing'){ t.status = 'ongoing'; persist(); render(); }
   else { persist(); render(); }
-  renderBoard(false);
+  /* render() 内已 renderBoard()（boardOpen 时），不再重复整板重建 */
   flashBoardCard(t.id); /* 同主界面发送高亮，只闪新卡自己 */
   boardAddEl.focus({ preventScroll: true });
 }
@@ -407,7 +479,7 @@ document.getElementById('boardAddGroupBtn').addEventListener('click', e => {
   const menu = document.createElement('div');
   menu.className = 'gmenu';
   const counts = groupOpenCounts();
-  const cur = boardAddGid || (boardGid !== 'all' ? boardGid : 'g0');
+  const cur = boardAddGid || (boardGid !== 'all' ? boardGid : defaultGid());
   menu.innerHTML = '<div class="gmenu-hd">添加到</div>' +
     groups.map(g =>
       '<button data-board-pickgid="' + esc(g.id) + '" aria-selected="' + (g.id === cur) + '">' +
@@ -581,7 +653,7 @@ function endBoardDrag(commit){
     } else {
       persist(); render();
     }
-    renderBoard(false);
+    /* render() 内已 renderBoard()，不再重复整板重建 */
   };
   /* 落列归位：ghost 飞到占位矩形再提交。松手即收阴影——
      boxShadow 与 transform 同步 190ms 收掉，不再落位后阴影还拖着

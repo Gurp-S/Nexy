@@ -92,7 +92,7 @@
   height:22px; padding:0 8px;
   border-radius:999px;
   background: var(--c-fill);
-  box-shadow: 0 0 0 .5px var(--c-line) inset;
+  box-shadow: 0 0 0 1px var(--c-line) inset;
   font-size:11px;
   line-height:22px;
   color: var(--c-ink-2);

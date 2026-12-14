@@ -45,13 +45,15 @@ function normalizeSnapshot(raw){
   const groups = raw.groups
     .filter(g => g && g.id && typeof g.name === 'string')
     .map(g => ({ id: String(g.id), name: g.name, fixed: !!g.fixed }));
-  if (!groups.some(g => g.id === 'g0')) groups.unshift({ id: 'g0', name: '收件箱', fixed: true });
+  /* 分组不再强制补回收件箱（用户可删除）：仅在分组为空时兜底建一个默认组 */
+  if (!groups.length) groups.push({ id: 'g0', name: '收件箱', fixed: false });
   const gids = new Set(groups.map(g => g.id));
+  const fallbackGid = groups[0].id;
   const tasks = raw.tasks
     .filter(t => t && t.id && typeof t.title === 'string')
     .map(t => ({
       id: String(t.id),
-      gid: gids.has(t.gid) ? t.gid : 'g0',
+      gid: gids.has(t.gid) ? t.gid : fallbackGid,
       title: t.title,
       note: typeof t.note === 'string' ? t.note : '',
       status: ['pending', 'ongoing', 'done'].includes(t.status) ? t.status : 'pending',

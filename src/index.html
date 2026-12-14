@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="day" data-material="solid">
+<html lang="zh-CN" data-theme="day" data-material="glass">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="styles-menus.css">
 <link rel="stylesheet" href="styles-settings.css">
 <link rel="stylesheet" href="styles-detail.css">
-<link rel="stylesheet" href="styles-board.css">
+<link rel="stylesheet" href="styles-board.css"><link rel="stylesheet" href="styles-material.css">
 </head>
 <body>
 
@@ -37,11 +37,11 @@
         <h1 class="brand">Ne<span class="brand-x">x</span>y</h1>
       </div>
       <button class="view-capsule" id="viewCapsule" title="切换视图" data-tauri-drag-region="false">
-        <span class="cap-name" id="capName">智能</span><span class="n num" id="capCount">0</span><span class="arr" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+        <span class="cap-name" id="capName">智能</span><span class="n num" id="capCount">0</span><span class="arr" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
       </button>
       <div class="head-actions">
         <button class="icon-btn" id="settingsBtn" title="设置" data-tauri-drag-region="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3.2"/>
             <path d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.7 1.7 0 00-1.87-.34 1.7 1.7 0 00-1 1.55V21a2 2 0 11-4 0v-.09a1.7 1.7 0 00-1-1.55 1.7 1.7 0 00-1.87.34l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.7 1.7 0 004.6 15a1.7 1.7 0 00-1.55-1H3a2 2 0 110-4h.09A1.7 1.7 0 004.6 9a1.7 1.7 0 00-.34-1.87l-.06-.06a2 2 0 112.83-2.83l.06.06A1.7 1.7 0 009 4.6a1.7 1.7 0 001-1.55V3a2 2 0 114 0v.09a1.7 1.7 0 001 1.55 1.7 1.7 0 001.87-.34l.06-.06a2 2 0 112.83 2.83l-.06.06A1.7 1.7 0 0019.4 9c.23.6.83 1 1.55 1H21a2 2 0 110 4h-.09a1.7 1.7 0 00-1.51 1z"/>
           </svg>
@@ -62,8 +62,8 @@
       <div class="composer-inner">
         <span class="composer-shape" aria-hidden="true"><span class="cs-body"></span><span class="cs-cap cs-cap-l"></span><span class="cs-cap cs-cap-r"></span><span class="cs-face"><span class="cs-face-body"></span><span class="cs-face-cap cs-face-cap-l"></span><span class="cs-face-cap cs-face-cap-r"></span></span></span>
         <span class="composer-plus">
-          <svg class="plus-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-          <svg class="plus-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <svg class="plus-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <svg class="plus-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
         </span>
         <input id="addInput" type="text" placeholder="一句话添加待办，> 添加子待办" autocomplete="off" spellcheck="false">
 
@@ -72,7 +72,7 @@
           <button class="split-main" id="addBtn">添加</button>
           <span class="split-div"></span>
           <button class="split-caret" id="addGroupBtn" title="选择分组" aria-label="选择分组">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
                  stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
           </button>
         </div>
@@ -107,6 +107,7 @@
             </div>
             <input type="file" id="bgFileInput" accept="image/*" hidden>
           </div>
+          <div class="set-row set-row--stack"><div class="set-label"><span class="set-t">材质</span><span class="set-d">玻璃：原生亚克力，不可用时回退预烘焙</span></div><div class="seg2" data-seg="material"><button data-val="glass">玻璃</button><button data-val="solid">实心</button></div></div>
           <div class="set-row set-row--stack">
             <div class="set-label"><span class="set-t">动画</span></div>
             <div class="seg2" data-seg="anim">
@@ -263,7 +264,7 @@
     <div class="detail-card" role="dialog" aria-label="任务详情">
       <!-- × 浮在标题行右上角（空顶栏已删），不随内容滚动 -->
       <button class="icon-btn" id="detailClose" title="关闭">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>
       </button>
       <div class="d-body" id="detailBody"><div class="d-layer"></div><div class="d-layer is-back" aria-hidden="true"></div></div>
       <!-- 底部操作栏已删（0.4.0）：状态改列表圆圈，删除改行悬停 -->
@@ -278,10 +279,10 @@
       <!-- 搜索+添加合一（2026-12-14 用户定）：同主界面逻辑，下方候选复用 candMatches/.cand-pop，右侧只状态/到期/优先级 3 chip，添加钮复用 .split-btn -->
       <div class="board-composer" id="boardComposer" data-tauri-drag-region="false">
         <div class="board-composer-inner">
-          <button type="button" class="composer-plus board-plus" id="boardPlus" title="清空" aria-label="清空输入"><svg class="plus-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><svg class="plus-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button type="button" class="composer-plus board-plus" id="boardPlus" title="清空" aria-label="清空输入"><svg class="plus-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><svg class="plus-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
           <input id="boardAdd" type="text" placeholder="搜索或一句话添加待办，明天高优先级 #开发" autocomplete="off" spellcheck="false">
           <div class="board-attrs" role="group" aria-label="添加属性"><button type="button" class="board-attr" data-board-attr="status" title="点按切换状态"></button><button type="button" class="board-attr" data-board-attr="due" title="点按切换到期"></button><button type="button" class="board-attr" data-board-attr="priority" title="点按切换优先级"></button></div>
-          <div class="split-btn board-split"><button class="split-main" id="boardAddBtn" type="button">添加</button><span class="split-div"></span><button class="split-caret" id="boardAddGroupBtn" type="button" title="选择分组" aria-label="选择分组"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></div>
+          <div class="split-btn board-split"><button class="split-main" id="boardAddBtn" type="button">添加</button><span class="split-div"></span><button class="split-caret" id="boardAddGroupBtn" type="button" title="选择分组" aria-label="选择分组"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></div>
         </div>
         <div class="cand-pop board-cand" id="boardCandPop" hidden></div>
       </div>

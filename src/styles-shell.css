@@ -71,7 +71,7 @@ html.web-preview .dock.detail-open .panel{ border-radius: var(--r-panel); box-sh
   border-radius: 0 2px 2px 0;
   background: var(--c-rail); /* 实心不透明，不靠 backdrop-filter 显形 */
   /* 高光：左缘一道亮线，条子才有“实心 + 质感”（0.4.4：亮线加粗提亮，杂乱壁纸上也能一眼看见） */
-  box-shadow: inset 1px 0 0 var(--c-rail-hl), 0 0 0 .5px var(--c-line-2);
+  box-shadow: inset 1px 0 0 var(--c-rail-hl), 0 0 0 1px var(--c-line-2);
 }
 .rail:hover::before{ background: var(--c-rail-h); }
 .rail:active::before{ background: var(--c-rail-h); }

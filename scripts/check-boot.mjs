@@ -540,32 +540,32 @@ await runBoot('损坏旧数据', { 'nexy-web-data-v1': '{"groups":[' });
      '目标标签纯黑/候选主题实心token不透字；添加按钮仅open+active显防残留');
 }
 
-/* 材质只实心：无切换 UI/引用；旧存值任意回落实心不崩 */
+/* 材质 A+C（2026-12-14）：默认 glass，旧 liquid 归 glass，只有显式 solid 才实心 */
 {
   const css = allCss;
-  ok(!mainJs.includes('liquid-glass') && !mainJs.includes('data-seg="material"')
-     && !css.includes('data-material="glass"') && !css.includes('data-material="liquid"')
-     && !css.includes('--c-liquid'),
-     '材质只实心：无 liquid-glass 引用、无材质切换 UI、无 glass/liquid CSS');
+  ok(mainJs.includes('data-seg="material"') && mainJs.includes('data-val="glass"')
+     && mainJs.includes('applyMaterial') && css.includes('data-material="glass"'),
+     '材质：设置页有材质切换 UI，glass 选择器与 applyMaterial 生效逻辑存在');
   const merge = fresh.sandbox.mergeSettings;
   ok(typeof merge === 'function'
+     && merge({ material: 'solid' }).material === 'solid'
      && ['glass', 'liquid', 'bogus', '', 123, null, {}, []]
-          .every(v => merge({ material: v }).material === 'solid')
-     && merge(null).material === 'solid' && merge({}).material === 'solid',
-     '材质兼容：旧 material 任意值 mergeSettings 一律回落实心');
-  const legacy = await runBoot('旧玻璃材质存值', {
+          .every(v => merge({ material: v }).material === 'glass')
+     && merge(null).material === 'glass' && merge({}).material === 'glass',
+     '材质兼容：显式 solid 保留，其余旧/非法值一律回落默认 glass');
+  const legacy = await runBoot('旧材质存值', {
     'nexy-web-data-v1': JSON.stringify({
       groups: oldData.groups, tasks: oldData.tasks,
       settings: { theme: 'day', view: 'smart', material: 'liquid', _materialMigrated044: true },
     }),
     'nexy-preview-sub-seed-v1': '1',
   });
-  ok(legacy.sandbox.document.documentElement.dataset.material === 'solid',
-     '材质兼容：旧 liquid 存值 boot 后 dataset.material=solid');
+  ok(legacy.sandbox.document.documentElement.dataset.material === 'glass',
+     '材质兼容：旧 liquid 存值 boot 后 dataset.material=glass');
   const savedLegacy = JSON.parse(legacy.store.get('nexy-web-data-v1') || '{}');
-  ok(savedLegacy.settings && savedLegacy.settings.material === 'solid'
+  ok(savedLegacy.settings && savedLegacy.settings.material === 'glass'
      && !('_materialMigrated044' in savedLegacy.settings),
-     '材质兼容：旧 liquid 存值已回写为 solid 且旧迁移标记已清');
+     '材质兼容：旧 liquid 存值已回写为 glass 且旧迁移标记已清');
 }
 
 if (errors.length){

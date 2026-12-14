@@ -98,7 +98,8 @@ const lineOf = (text, idx) => text.slice(0, idx).split('\n').length;
 // 回涨、单文件 <=320 行防再长成巨石（超了按区块再拆一个文件）。
 const EXPECTED_STYLES = ['styles-base.css', 'styles-shell.css', 'styles-composer.css',
   'styles-list.css', 'styles-subtask.css', 'styles-status.css', 'styles-popups.css',
-  'styles-archive.css', 'styles-menus.css', 'styles-settings.css', 'styles-detail.css', 'styles-board.css'];
+  'styles-archive.css', 'styles-menus.css', 'styles-settings.css', 'styles-detail.css', 'styles-board.css',
+  'styles-material.css'];
 ok(styleHrefs.join(',') === EXPECTED_STYLES.join(','),
   `样式 seam：link 加载顺序应为 ${EXPECTED_STYLES.join(' > ')}，实际 ${styleHrefs.join(' > ') || '（无）'}`);
 ok(!existsSync(join(ROOT, 'src/styles.css')),
@@ -259,19 +260,22 @@ const win = conf?.app?.windows?.[0] || {};
 ok(win.width === 500 && win.height === 400,
   `几何：tauri.conf.json 常驻窗应为 500×400，实际 ${win.width}×${win.height}`);
 
-// ---------- 2. 材质：只实心（液态/毛玻璃已删，不许长回来） ----------
-ok(/<html[^>]*data-material="solid"/.test(html),
-  '材质：<html> 应带 data-material="solid"（冷启动第一帧实心）');
+// ---------- 2. 材质：A+C（2026-12-14 用户定，默认 A 原生亚克力，失败回落 C 预烘焙） ----------
+ok(/<html[^>]*data-material="glass"/.test(html),
+  '材质：<html> 应带 data-material="glass"（默认玻璃材质）');
 ok(!existsSync(join(ROOT, 'src/liquid-glass.js')),
-  '材质：src/liquid-glass.js 已删除，不许长回来');
-ok(!/liquid-glass|liquidGlass|lg-fallback|--c-liquid/.test(appJs + stylesCss),
-  '材质：不许再引用 liquid-glass/liquidGlass/lg-fallback/--c-liquid token');
-ok(!/data-seg="material"|data-val="(glass|liquid)"|data-material="(glass|liquid)"/.test(mainJs + stylesCss),
-  '材质：不许有材质切换 UI，也不许有 glass/liquid 材质选择器，材质只实心');
-ok(!/applyMaterial|_lgInstances/.test(mainJs)
-   && /m\.material = 'solid'/.test(mainJs)
-   && /dataset\.material = 'solid'/.test(mainJs),
-  '材质：无 applyMaterial 切换逻辑；旧存值任意都回落实心，dataset 恒 solid');
+  '材质：旧 src/liquid-glass.js 不许长回来（现方案为 Rust 亚克力 + 预烘焙 CSS）');
+ok(/data-seg="material"/.test(html) && /data-val="glass"/.test(html) && /data-val="solid"/.test(html),
+  '材质：设置页应有材质切换 UI（glass / solid）');
+ok(/m\.material = \(saved && saved\.material === 'solid'\) \? 'solid' : 'glass'/.test(mainJs)
+   && /dataset\.material = mode/.test(mainJs) && /function applyMaterial\(\)/.test(mainJs)
+   && /setMaterial\('glass'/.test(mainJs),
+  '材质：mergeSettings 旧值回落 glass/solid，applyMaterial 按生效材质挂 dataset/body 类');
+ok(/fn set_material\(window: WebviewWindow, mode: String, dark: bool\)/.test(libRs)
+   && libRs.includes("apply_acrylic") && libRs.includes('SM_REMOTESESSION') && libRs.includes('set_material,'),
+  '材质：Rust 应有 set_material 命令（原生亚克力 + 远程会话回落 baked）并注册');
+ok(existsSync(join(ROOT, 'src/styles-material.css')) && styleHrefs.includes('styles-material.css'),
+  '材质：玻璃材质样式应在独立 src/styles-material.css 并引入 index.html');
 for (const sel of ['.panel', '.detail-side']) {
   const r = ruleFor(sel);
   ok(norm(declOf(r, 'backdrop-filter')) === 'none',
@@ -457,10 +461,10 @@ for (const [name, u] of usedVars) {
 // ---------- 6. 微文字对比度 ----------
 const dayRule = rules.find(r => r.selector === 'html[data-theme="day"]');
 const nightRule = rules.find(r => r.selector === 'html[data-theme="night"]');
-ok(norm(declOf(dayRule, '--c-ink-3')) === 'rgba(0,0,0,.45)',
-  `微文字：日间 --c-ink-3 应为 rgba(0,0,0,.45)，实际 ${declOf(dayRule, '--c-ink-3') ?? '（缺失）'}（不许退回 .32）`);
-ok(norm(declOf(nightRule, '--c-ink-3')) === 'rgba(255,255,255,.46)',
-  `微文字：夜间 --c-ink-3 应为 rgba(255,255,255,.46)，实际 ${declOf(nightRule, '--c-ink-3') ?? '（缺失）'}（不许退回 .33）`);
+ok(norm(declOf(dayRule, '--c-ink-3')) === 'rgba(0,0,0,.56)',
+  `微文字：日间 --c-ink-3 应为 rgba(0,0,0,.56)（AA 对比度），实际 ${declOf(dayRule, '--c-ink-3') ?? '（缺失）'}`);
+ok(norm(declOf(nightRule, '--c-ink-3')) === 'rgba(255,255,255,.58)',
+  `微文字：夜间 --c-ink-3 应为 rgba(255,255,255,.58)（AA 对比度），实际 ${declOf(nightRule, '--c-ink-3') ?? '（缺失）'}`);
 
 // ---------- 7. 弹窗面板层定位（根治裁剪）+ 展开态添加栏 ----------
 ok(mainJs.includes('function placePopInPanel(pop, anchorEl)')
