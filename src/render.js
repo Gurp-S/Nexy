@@ -81,6 +81,7 @@ function patchListHTML(html){
 
 function render(){
   const { active, arch } = scopeTasks();
+  if (typeof boardOpen !== 'undefined' && boardOpen) renderBoard(); /* MCP 外部写后看板同步刷新 */
   let html = '';
   if (active.length){
     /* 分组头只留发丝线+计数，视图名/数量在顶栏胶囊，不重复 */

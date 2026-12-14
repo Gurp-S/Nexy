@@ -469,7 +469,7 @@ document.getElementById('addGroupBtn').addEventListener('click', e => {
 });
 
 document.addEventListener('pointerdown', e => {
-  if (gmenuEl && !gmenuEl.contains(e.target) && !e.target.closest('#addGroupBtn')) closeGmenu();
+  if (gmenuEl && !gmenuEl.contains(e.target) && !e.target.closest('#addGroupBtn') && !e.target.closest('#boardAddGroupBtn')) closeGmenu();
 });
 input.addEventListener('keydown', e => {
   if (e.key === 'Tab'){

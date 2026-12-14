@@ -98,23 +98,21 @@ html[data-material="solid"]{ --c-surface: var(--c-surface-solid); }
 .detail-side:not(.open) .d-body{ opacity:0; transition-delay:0ms; }
 .detail-side.open .d-body{ opacity:1; transition: opacity 160ms var(--ease-out) 150ms; } /* 内容等外壳基本落定再淡入，不随Q弹缩放移动 */
 /* 不叠盒子：以下各区只有发丝线 / 间距分隔，无卡片底；标题行右侧留 32px 给浮动的 × */
-.d-title-row{ display:flex; align-items:center; gap:8px; padding:0 32px 0 0; min-width:0; }
+.d-title-row{ display:flex; align-items:flex-start; gap:8px; padding:0 32px 0 0; min-width:0; }
 .d-title{
   flex:1 1 auto; min-width:0;
   font-size: 15px; line-height: 22px;
   font-weight:600; letter-spacing:-.02em;
   white-space:normal; overflow-wrap:anywhere; cursor:text;
-  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;
 }
+.d-title-m{ font-size:14px; line-height:20px; }
+.d-title-s{ font-size:13px; line-height:18px; }
+.d-title-xs{ font-size:12.5px; line-height:17px; }
 .d-title-edit{
   width:100%; border:0; outline:0; box-shadow:none; background:none;
   font-size: 15px; line-height: 22px; font-weight:600;
   border-bottom:1px solid var(--c-ink-3); padding:0; letter-spacing:-.02em;
-}
-.ai-badge{
-  flex:0 0 auto; height:16px; padding:0 5px; border-radius:5px;
-  background: var(--c-fill-2); color: var(--c-ink-2);
-  font-size:9.5px; line-height:16px; font-weight:700; letter-spacing:.04em;
 }
 /* 备注无感编辑（2026-12-12）：平时纯文字，contenteditable 原地编辑，
    无边框无背景无焦点框，字号/行高/位置编辑前后一致不跳动；

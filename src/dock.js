@@ -5,8 +5,10 @@ const dock = document.getElementById('dock');
 /* 网页预览缩放：500/260 几何不变，只等比塞进手机视口，左右不切 */
 function fitWebPreview(){
   if (!document.documentElement.classList.contains('web-preview')) return;
-  const w = dock.classList.contains('detail-open') ? 500 : 260;
-  const scale = Math.min(1, (window.innerWidth - 16) / w, (window.innerHeight - 16) / 400);
+  const board = dock.classList.contains('board-open');
+  const w = board ? 1120 : dock.classList.contains('detail-open') ? 500 : 260;
+  const h = board ? 720 : 400;
+  const scale = Math.min(1, (window.innerWidth - 16) / w, (window.innerHeight - 16) / h);
   const tf = `translate(-50%,-50%) scale(${Math.max(scale, 0.1)})`;
   if (dock.style.transform !== tf) dock.style.transform = tf; /* 同值不重写，防整表重栅格闪 */
 }
@@ -54,6 +56,7 @@ async function setOpen(v){
     closeCandPop();
     closeGmenu();
     /* 详情开着直接瞬时清掉，不等浮卡缩回+恢复宽两段 resize 再收面板 */
+    if (typeof boardOpen !== 'undefined' && boardOpen) closeBoard();
     if (detailId || dock.classList.contains('detail-open')){
       detailGen++; detailClosing = false; detailId = null;
       detailView.classList.remove('open');
@@ -118,6 +121,7 @@ function autoCollapseBlocked(){
   if (popEl || calPopEl || confirmPopEl) return true;
   if (document.querySelector('.view-menu.show') || document.querySelector('.cand-pop.show')) return true;
   if (document.querySelector('.gesture-guide.show')) return true; /* 手势示意看着时不自动收起 */
+  if (typeof boardOpen !== 'undefined' && boardOpen) return true; /* 看板看着时不自动收起 */
   if (document.getElementById('panel').classList.contains('show-settings')) return true;
   if (pointerDown) return true; /* 正在拖窗口/拖排序/框选文字 */
   if (document.querySelector('.gmenu.show')) return true;
@@ -174,6 +178,7 @@ document.addEventListener('keydown', e => {
     if (gmenuEl){ closeGmenu(); return; } /* 选组小菜单：之前 Esc 链里漏了它，Esc 会跳过它直接缩添加栏 */
     if (viewMenuEl && viewMenuEl.classList.contains('show')){ closeViewMenu(); return; }
     if (detailId){ closeDetail(); return; }
+    if (typeof boardOpen !== 'undefined' && boardOpen){ closeBoard(); return; }
     if (document.getElementById('panel').classList.contains('show-settings')){ closeSettings(); return; }
     /* 添加栏开着：先缩回圆钮，再按 Esc 才收起面板 */
     if (composerEl.classList.contains('open')){ setComposerOpen(false); return; }

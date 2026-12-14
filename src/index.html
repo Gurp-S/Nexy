@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="styles-menus.css">
 <link rel="stylesheet" href="styles-settings.css">
 <link rel="stylesheet" href="styles-detail.css">
+<link rel="stylesheet" href="styles-board.css">
 </head>
 <body>
 
@@ -120,6 +121,10 @@
             <div class="seg2" data-seg="view">
               <button data-val="smart">智能</button><button data-val="all">全部</button><button data-val="today">今天</button><button data-val="overdue">逾期</button>
             </div>
+          </div>
+          <div class="set-row">
+            <div class="set-label"><span class="set-t">轻量看板</span><span class="set-d">独立大窗，左分组右状态列</span></div>
+            <button class="mini-btn" data-act="open-board">打开</button>
           </div>
           <div class="set-row">
             <div class="set-label"><span class="set-t">优先级小点</span></div>
@@ -264,6 +269,26 @@
       <!-- 底部操作栏已删（0.4.0）：状态改列表圆圈，删除改行悬停 -->
     </div>
   </div>
+  <!-- 轻量看板大窗（2026-12-13 重做）：设置入口打开，左组栏右三列，
+       顶合一搜索添加+筛选；主面板不动，窗口走 Rust board 几何状态 -->
+  <div class="board-view" id="boardView" aria-hidden="true">
+    <div class="board-head" data-tauri-drag-region>
+      <button class="icon-btn" id="boardBackBtn" title="返回设置" data-tauri-drag-region="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg></button>
+      <h1>Nexy</h1>
+      <!-- 搜索+添加合一（2026-12-14 用户定）：同主界面逻辑，下方候选复用 candMatches/.cand-pop，右侧只状态/到期/优先级 3 chip，添加钮复用 .split-btn -->
+      <div class="board-composer" id="boardComposer" data-tauri-drag-region="false">
+        <div class="board-composer-inner">
+          <button type="button" class="composer-plus board-plus" id="boardPlus" title="清空" aria-label="清空输入"><svg class="plus-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><svg class="plus-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          <input id="boardAdd" type="text" placeholder="搜索或一句话添加待办，明天高优先级 #开发" autocomplete="off" spellcheck="false">
+          <div class="board-attrs" role="group" aria-label="添加属性"><button type="button" class="board-attr" data-board-attr="status" title="点按切换状态"></button><button type="button" class="board-attr" data-board-attr="due" title="点按切换到期"></button><button type="button" class="board-attr" data-board-attr="priority" title="点按切换优先级"></button></div>
+          <div class="split-btn board-split"><button class="split-main" id="boardAddBtn" type="button">添加</button><span class="split-div"></span><button class="split-caret" id="boardAddGroupBtn" type="button" title="选择分组" aria-label="选择分组"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></div>
+        </div>
+        <div class="cand-pop board-cand" id="boardCandPop" hidden></div>
+      </div>
+      <div class="board-filters" data-tauri-drag-region="false" role="group" aria-label="筛选与排序"><button type="button" class="board-filter sel" data-board-filter="all">全部</button><button type="button" class="board-filter" data-board-filter="today">今天</button><button type="button" class="board-filter" data-board-filter="overdue">逾期</button><span class="board-filter-sep" aria-hidden="true"></span><button type="button" class="board-filter sel" data-board-sort="time">按时间</button><button type="button" class="board-filter" data-board-sort="priority">按优先级</button></div>
+    </div>
+    <div class="board-main"><nav class="board-rail" id="boardRail" aria-label="分组"></nav><div class="board-cols" id="boardCols"></div></div>
+  </div>
 </div>
 <!-- 栅格参考线（1类-10）：body 的直接子元素，CSS .grid-guide / body.show-grid 控制显隐 -->
 <div class="grid-guide"></div>
@@ -287,6 +312,7 @@
 <script src="settings-data.js"></script>
 <script src="hotkey-remind.js"></script>
 <script src="perf-guide.js"></script>
+<script src="board.js"></script>
 <script src="boot.js"></script>
 </body>
 </html>

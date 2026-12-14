@@ -106,7 +106,7 @@ async function runBoot(label, seedStorage){
   const EXPECTED_SCRIPTS = ['early-error.js', 'tauri-bridge.js', 'store.js', 'smart-score.js',
     'data-safety.js', 'capture-parse.js', 'app-state.js', 'task-template.js', 'render.js',
     'dock.js', 'composer.js', 'list-views.js', 'popups.js', 'detail.js', 'attachments-drag.js',
-    'settings.js', 'settings-data.js', 'hotkey-remind.js', 'perf-guide.js', 'boot.js'];
+    'settings.js', 'settings-data.js', 'hotkey-remind.js', 'perf-guide.js', 'board.js', 'boot.js'];
   ok(scripts.map(x => x.name).join(',') === EXPECTED_SCRIPTS.join(','),
      `${label}：脚本顺序与拆分定版一致、无内联脚本（实际 ${scripts.map(x => x.name).join(' > ')}）`);
   ok(!scripts.some(s => s.name.includes('liquid-glass')),

@@ -51,6 +51,7 @@ async function applyGlobalHotkey(notifyUser, prevCombo){
   }
 }
 async function wakeForCapture(){
+  if (typeof boardOpen !== 'undefined' && boardOpen) await closeBoard();
   /* 收起/隐藏状态也能唤起：先让 Rust 显示窗口，再同步前端状态 */
   if (window.LiteNote && window.LiteNote.IS_TAURI){
     try { await window.LiteNote.invoke('show_panel'); } catch (_) {}

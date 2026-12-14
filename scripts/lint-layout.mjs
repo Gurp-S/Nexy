@@ -98,7 +98,7 @@ const lineOf = (text, idx) => text.slice(0, idx).split('\n').length;
 // 回涨、单文件 <=320 行防再长成巨石（超了按区块再拆一个文件）。
 const EXPECTED_STYLES = ['styles-base.css', 'styles-shell.css', 'styles-composer.css',
   'styles-list.css', 'styles-subtask.css', 'styles-status.css', 'styles-popups.css',
-  'styles-archive.css', 'styles-menus.css', 'styles-settings.css', 'styles-detail.css'];
+  'styles-archive.css', 'styles-menus.css', 'styles-settings.css', 'styles-detail.css', 'styles-board.css'];
 ok(styleHrefs.join(',') === EXPECTED_STYLES.join(','),
   `样式 seam：link 加载顺序应为 ${EXPECTED_STYLES.join(' > ')}，实际 ${styleHrefs.join(' > ') || '（无）'}`);
 ok(!existsSync(join(ROOT, 'src/styles.css')),
@@ -241,6 +241,17 @@ ok(/const DETAIL_TOTAL_W: u32 = DETAIL_W \+ DETAIL_GAP \+ PANEL_W/.test(libRs)
 ok(/fn set_window_state/.test(libRs) && /Self::Collapsed => RAIL_W/.test(libRs)
    && /Self::Detail => DETAIL_TOTAL_W/.test(libRs) && libRs.includes('SetWindowRgn') && libRs.includes('let w = DETAIL_TOTAL_W'),
   '几何：Rust 状态表 collapsed=20/expanded=260/detail=500，set_window_state 唯一入口');
+ok(/const BOARD_W: u32 = 1120/.test(libRs) && /const BOARD_H: u32 = 720/.test(libRs)
+   && libRs.includes('"board" => Ok(Self::Board)') && libRs.includes('fn apply_board_state')
+   && mainJs.includes("setState('board'"),
+  '几何：看板大窗 board 状态 1120×720 工作区钳制，前端只发状态');
+ok((html.match(/data-board-attr=/g) || []).length === 3
+   && html.includes('class="cand-pop board-cand"') && html.includes('class="split-btn board-split"')
+   && !html.includes('id="boardSearch"'),
+  '看板：搜索+添加合一框，右侧只状态/到期/优先级 3 chip，候选/拆分钮复用主界面类');
+ok(mainJs.includes('boardCandList = candMatches(boardAddEl.value)')
+   && mainJs.includes('candMeta(t)') && mainJs.includes("menu.className = 'gmenu'"),
+  '看板：候选匹配/元信息/选组菜单复用主界面 candMatches/candMeta/.gmenu，不另写一套');
 ok(norm(declOf(ruleFor('.dock.detail-open'), 'background')) === 'transparent',
   '几何：详情 8px 间隙应填面板同色 var(--c-surface-solid)，不透桌面');
 ok(232 + 8 + 260 === 500, '几何：浮卡 232 + 间隙 8 + 面板 260 应等于 500');
@@ -674,7 +685,7 @@ for (const [label, code] of scriptSrcs.map((src, i) => ['src/' + src, scriptPart
 const EXPECTED_SCRIPTS = ['early-error.js', 'tauri-bridge.js', 'store.js', 'smart-score.js',
   'data-safety.js', 'capture-parse.js', 'app-state.js', 'task-template.js', 'render.js',
   'dock.js', 'composer.js', 'list-views.js', 'popups.js', 'detail.js', 'attachments-drag.js',
-  'settings.js', 'settings-data.js', 'hotkey-remind.js', 'perf-guide.js', 'boot.js'];
+  'settings.js', 'settings-data.js', 'hotkey-remind.js', 'perf-guide.js', 'board.js', 'boot.js'];
 const inlineScripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)];
 ok(inlineScripts.length === 0,
   'JS seam：index.html 不许再有内联 <script> 块，JS 统一放 src/ 模块（防内联回涨）');

@@ -49,29 +49,32 @@ const DETAIL_GAP: u32 = 8;                   // 浮卡与主面板间隙（不�
 const DETAIL_TOTAL_W: u32 = DETAIL_W + DETAIL_GAP + PANEL_W; // 500
 const MIN_H: u32 = 260;
 const MAX_H: u32 = 900;
+const BOARD_W: u32 = 1120;                   // 看板大窗目标宽（工作区不够时钳制）
+const BOARD_H: u32 = 720;                    // 看板大窗目标高（225% 缩放下按工作区钳制）
 
 /// 几何状态机（桌面定稿）：窗口宽度只由状态表决定，前端只发状态不发宽度。
 /// collapsed=20（实际窗口宽，只露 rail 命中区）/ expanded=260 / detail=500。
 /// 几何只在动画前/后各改一次，动画期间窗口不动。
 /// 高度默认 400，用户拖高时随状态命令传入并钳制 260..=900，展开/收起保留。
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum WindowGeom { Collapsed, Expanded, Detail }
+enum WindowGeom { Collapsed, Expanded, Detail, Board }
 impl WindowGeom {
     /// 命中区宽（region），窗口本身恒 DETAIL_TOTAL_W 常驻不 resize：
     /// resize 触发透明窗重绘+系统标题栏鬼影，是真机闪/卡主因（2026-12-12二轮）。
     fn hit_width(self) -> u32 {
-        match self { Self::Collapsed => RAIL_W, Self::Expanded => PANEL_W, Self::Detail => DETAIL_TOTAL_W }
+        match self { Self::Collapsed => RAIL_W, Self::Expanded => PANEL_W, Self::Detail => DETAIL_TOTAL_W, Self::Board => BOARD_W }
     }
     fn parse(s: &str) -> Result<Self, String> {
         match s {
             "collapsed" => Ok(Self::Collapsed),
             "expanded" => Ok(Self::Expanded),
             "detail" => Ok(Self::Detail),
+            "board" => Ok(Self::Board),
             other => Err(format!("未知窗口状态: {other}")),
         }
     }
-    fn code(self) -> u64 { match self { Self::Collapsed => 0, Self::Expanded => 1, Self::Detail => 2 } }
-    fn from_code(c: u64) -> Self { match c { 2 => Self::Detail, 1 => Self::Expanded, _ => Self::Collapsed } }
+    fn code(self) -> u64 { match self { Self::Collapsed => 0, Self::Expanded => 1, Self::Detail => 2, Self::Board => 3 } }
+    fn from_code(c: u64) -> Self { match c { 3 => Self::Board, 2 => Self::Detail, 1 => Self::Expanded, _ => Self::Collapsed } }
 }
 static CURRENT_GEOM: AtomicU64 = AtomicU64::new(0);
 static LOGICAL_H: AtomicU64 = AtomicU64::new(PANEL_H as u64); /* 显示变化重贴边时保留逻辑高 */
@@ -508,9 +511,37 @@ fn current_logical_height() -> u32 {
     (LOGICAL_H.load(Ordering::SeqCst) as u32).clamp(MIN_H, MAX_H)
 }
 
+/// 看板大窗：居中于工作区，目标 1120×720，工作区不够（高缩放）
+/// 时留 16px 边距钳制；region 全窗。不动 LOGICAL_H，关闭回贴边
+/// 几何时面板高度原样恢复。前端只发 "board" 状态不发尺寸。
+fn apply_board_state(window: &WebviewWindow) {
+    let (wl, wt, wr, wb, scale) = work_area(window);
+    let work_w = ((wr - wl) as f64 / scale).floor() as i32;
+    let work_h = ((wb - wt) as f64 / scale).floor() as i32;
+    let w = (BOARD_W as i32).min((work_w - 32).max(640));
+    let h = (BOARD_H as i32).min((work_h - 32).max(420));
+    let pw = (w as f64 * scale).round() as i32;
+    let ph = (h as f64 * scale).round() as i32;
+    let x = wl + ((wr - wl) - pw) / 2;
+    let y = wt + ((wb - wt) - ph) / 2;
+    let already = window.outer_position().map(|p| (p.x - x).abs() <= 1 && (p.y - y).abs() <= 1).unwrap_or(false)
+        && window.inner_size().map(|s| (s.width as i32 - pw).abs() <= 1 && (s.height as i32 - ph).abs() <= 1).unwrap_or(false);
+    if !already {
+        move_resize_to(window, x, y, pw as u32, ph as u32);
+    }
+    apply_hit_region(window, BOARD_W, scale, pw, ph);
+    assert_no_caption(window);
+    CURRENT_GEOM.store(WindowGeom::Board.code(), Ordering::SeqCst);
+    POSITIONED.store(true, Ordering::SeqCst);
+}
+
 /// 状态表唯一入口：按状态定宽、右缘贴屏、原子改尺寸+移位。
 /// height=None 保留当前高度；Some 为用户拖高目标（钳制）。
 fn apply_window_state(window: &WebviewWindow, geom: WindowGeom, height: Option<u32>) {
+    if geom == WindowGeom::Board {
+        apply_board_state(window);
+        return;
+    }
     let (wl, wt, wr, wb, scale) = work_area(window);
     let w = DETAIL_TOTAL_W; // 窗口恒500，状态只改region命中区
     let max_h = (((wb - wt) as f64 / scale).floor() as u32).clamp(MIN_H, MAX_H);
@@ -594,6 +625,22 @@ fn reapply_from_hwnd(hwnd: *mut core::ffi::c_void) {
         let dpi = if dx > 0 { dx } else { GetDpiForWindow(hwnd) };
         let scale = if dpi > 0 { dpi as f64 / 96.0 } else { 1.0 };
         let work = info.rcWork;
+        if WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst)) == WindowGeom::Board {
+            // 看板大窗：显示变化后按新工作区重新居中钳制，不贴右缘
+            let work_w = ((work.right - work.left) as f64 / scale).floor() as i32;
+            let work_h = ((work.bottom - work.top) as f64 / scale).floor() as i32;
+            let bw = (BOARD_W as i32).min((work_w - 32).max(640));
+            let bh = (BOARD_H as i32).min((work_h - 32).max(420));
+            let bpw = (bw as f64 * scale).round() as i32;
+            let bph = (bh as f64 * scale).round() as i32;
+            SetWindowPos(hwnd, std::ptr::null_mut(),
+                work.left + ((work.right - work.left) - bpw) / 2,
+                work.top + ((work.bottom - work.top) - bph) / 2,
+                bpw, bph, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOCOPYBITS);
+            let rgn = CreateRectRgn(0, 0, bpw, bph);
+            if !rgn.is_null() { SetWindowRgn(hwnd, rgn, 1); }
+            return;
+        }
         let pw = (DETAIL_TOTAL_W as f64 * scale).round() as i32;
         let max_ph = (work.bottom - work.top).max(1);
         let ph = ((LOGICAL_H.load(Ordering::SeqCst) as f64 * scale).round() as i32)
@@ -618,8 +665,9 @@ fn apply_collapsed(window: &WebviewWindow) {
 
 fn apply_expanded(window: &WebviewWindow) {
     // 快捷键/托盘唤出时若详情开着，保持 detail 宽，不把浮卡挤掉。
-    let geom = if WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst)) == WindowGeom::Detail {
-        WindowGeom::Detail
+    let cur = WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst));
+    let geom = if cur == WindowGeom::Detail || cur == WindowGeom::Board {
+        cur
     } else { WindowGeom::Expanded };
     apply_window_state(window, geom, None);
 }
@@ -659,7 +707,7 @@ fn move_resize_to(window: &WebviewWindow, x: i32, y: i32, w: u32, h: u32) {
 
 /* ---------- 窗口状态命令：前端只发状态，宽度查状态表 ---------- */
 
-/// 前端唯一几何入口。state: "collapsed" | "expanded" | "detail"；
+/// 前端唯一几何入口。state: "collapsed" | "expanded" | "detail" | "board"；
 /// height 仅用户拖高时传，Rust 钳制 260..=900。宽度不接受前端数值，
 /// 杜绝 JS/Rust 两边各算尺寸的漂移（旧 resize_panel 已删）。
 #[tauri::command]

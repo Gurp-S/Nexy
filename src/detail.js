@@ -84,12 +84,14 @@ function syncSelectedHighlight(id){
 
 /* 窗口宽度：详情开着 = 面板宽 + 240（浮卡 232 + 间隙 8）；恢复 = 面板宽 */
 function expandForDetail(){
+  if (typeof boardOpen !== 'undefined' && boardOpen) return Promise.resolve(); /* 看板大窗内详情浮层，不改几何 */
   if (window.LiteNote && window.LiteNote.IS_TAURI){
     return window.LiteNote.win.setState('detail', window.innerHeight).catch(() => {});
   }
   return Promise.resolve();
 }
 function restorePanelWidth(){
+  if (typeof boardOpen !== 'undefined' && boardOpen) return Promise.resolve();
   if (window.LiteNote && window.LiteNote.IS_TAURI){
     return window.LiteNote.win.setState('expanded', window.innerHeight).catch(() => {});
   }
@@ -108,6 +110,7 @@ function markDetailAnimating(ms){
   detailAnimTimer = setTimeout(() => detailView.classList.remove('animating'), ms);
 }
 function positionDetail(instant){
+  if (typeof boardOpen !== 'undefined' && boardOpen) return; /* 大窗内详情固定右上浮层，CSS 定位 */
   const row = detailId ? document.querySelector('.task[data-id="' + detailId + '"]') : null;
   const dr = dock.getBoundingClientRect();
   const scale = (dock.offsetWidth && dr.width) ? dr.width / dock.offsetWidth : 1;
@@ -333,11 +336,14 @@ function renderDetail(layer){
 
   /* 详情极简（2026-12-12 用户定）：固定高 340，标题 → 元信息一行
      纯文字（时间/提示/组/优先级，无盒子）→ 备注占满中部 → 文件底部最弱。 */
+  /* 标题全显示（2026-12-13 用户定，删 AI 标识）：按加权长度降档字号，
+     最多 3 行自然换行；备注 flex 弹性让位，关闭钮绝对定位不挤标题 */
+  const _tw = [...t.title].reduce((a, c) => a + (c.charCodeAt(0) > 255 ? 1 : .55), 0);
+  const _tCls = _tw <= 13 ? '' : _tw <= 26 ? ' d-title-m' : _tw <= 42 ? ' d-title-s' : ' d-title-xs';
   const _detailHTML = `
   <section class="d-sec d-sec-content">
     <div class="d-title-row">
-      ${t.source === 'agent' ? '<span class="ai-badge" title="由 AI 创建">AI</span>' : ''}
-      <span class="d-title" data-d-title title="双击编辑">${esc(t.title)}</span>
+      <span class="d-title${_tCls}" data-d-title title="双击编辑">${esc(t.title)}</span>
     </div>
     <div class="d-meta">
       <button type="button" class="d-meta-item" data-d-wheel="due" data-d-due title="日期：滚轮逐日、Shift+滚轮逐月，点击打开日历"><span class="d-val-in num">${fmtDueShort(t.due)}</span></button>

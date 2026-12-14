@@ -190,7 +190,7 @@ async function main() {
     '设置页应有手势重看 + 帧率四按钮 + 结果框');
   const scriptOrder = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
   ok(scriptOrder.indexOf('perf-guide.js') > scriptOrder.indexOf('settings-data.js')
-    && scriptOrder.indexOf('perf-guide.js') === scriptOrder.indexOf('boot.js') - 1,
+    && scriptOrder.indexOf('perf-guide.js') < scriptOrder.indexOf('boot.js'),
     'perf-guide.js 应在 settings 之后、boot 之前加载');
   ok(dockJs.includes('maybeShowGestureGuide()'), 'dock 展开应钩首次示意');
   ok(dockJs.includes("querySelector('.gesture-guide.show')"), '示意打开时应挡自动收起');

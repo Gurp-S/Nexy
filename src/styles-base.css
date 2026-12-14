@@ -185,6 +185,16 @@ html[data-theme="day"]{
   --c-ongoing-fill: rgba(91,127,166,.10);
   --c-ongoing-glow: rgba(91,127,166,.30); /* 进行中静态泛光：低不透明度，不闪烁 */
   --c-done-fill:    rgba(111,143,114,.10);
+  /* 看板三列小面积点缀（2026-12-13 用户定：彩条删后区分度低，
+     改列头胶囊+左侧竖线+列顶极浅色晕）：待办暖灰/进行雾蓝/完成苔绿 */
+  --c-board-pending: #8a7d6b;
+  --c-board-pending-fill: rgba(138,125,107,.15);
+  --c-board-pending-wash: rgba(138,125,107,.055);
+  --c-board-ongoing-wash: rgba(91,127,166,.055);
+  --c-board-done-wash: rgba(111,143,114,.055);
+  --c-board-pending-glow: rgba(138,125,107,.42);
+  --c-board-ongoing-glow: rgba(91,127,166,.42);
+  --c-board-done-glow: rgba(111,143,114,.42);
   --c-preview-bg: #c9c9cf;          /* 网页预览底（批次4 入 token） */
   --c-guide-scrim: rgba(0,0,0,.18); /* 手势示意遮罩 */
   --c-bg-scrim: rgba(255,255,255,.45); /* 自定义背景主题色罩（日间白罩）：图已预模糊只剩色块，罩降至四成半 */
@@ -231,6 +241,14 @@ html[data-theme="night"]{
   --c-ongoing-fill: rgba(138,169,201,.13);
   --c-ongoing-glow: rgba(138,169,201,.38);
   --c-done-fill:    rgba(149,179,152,.13);
+  --c-board-pending: #b8a88f;
+  --c-board-pending-fill: rgba(184,168,143,.17);
+  --c-board-pending-wash: rgba(184,168,143,.07);
+  --c-board-ongoing-wash: rgba(138,169,201,.07);
+  --c-board-done-wash: rgba(149,179,152,.07);
+  --c-board-pending-glow: rgba(184,168,143,.50);
+  --c-board-ongoing-glow: rgba(138,169,201,.50);
+  --c-board-done-glow: rgba(149,179,152,.50);
   --c-preview-bg: #26262a;
   --c-guide-scrim: rgba(0,0,0,.4);
   --c-bg-scrim: rgba(18,18,20,.45); /* 自定义背景主题色罩（夜间暗罩）：图已预模糊只剩色块，罩降至四成半 */
