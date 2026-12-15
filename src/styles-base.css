@@ -129,6 +129,7 @@
   --c-pop-bd: rgba(0,0,0,.16);            /* 确认/日历弹窗描边 */
   --c-pop-bd-soft: rgba(0,0,0,.14);       /* 状态弹窗描边 */
   --c-toast-bg: rgba(20,20,22,.94);       /* toast 深色 pill */
+  --c-toast-act: rgba(255,255,255,.16);   /* toast 内动作按钮底（深色 pill 上恒定浅色） */
   --c-grid-line: rgba(255,0,0,.10);       /* 栅格参考线（调试） */
   --sh-pop: 0 0 0 1px var(--c-bd), 0 8px 20px -6px rgba(0,0,0,.2),
             0 24px 44px -14px rgba(0,0,0,.24); /* 组菜单/视图菜单/候选浮层共用 */
@@ -224,7 +225,7 @@ html[data-theme="night"]{
   --c-fill: rgba(255,255,255,.055);
   --c-fill-2: rgba(255,255,255,.095);
   --c-bd: rgba(255,255,255,.085);
-  --c-sh: 0 0 0 1px rgba(0,0,0,.5), 0 12px 28px -10px rgba(0,0,0,.55);
+  --c-sh: 0 12px 28px -10px rgba(0,0,0,.55);
   --c-rail: #3a3a40; /* 0.4.4：提亮，暗壁纸上也看得见 */
   --c-surface-solid: #1d1d20;
   --c-rail-h: #48484f;

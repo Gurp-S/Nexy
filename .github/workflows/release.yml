@@ -1,0 +1,33 @@
+name: Release
+
+# 打 v* 标签触发：构建 Windows NSIS 安装包并创建 GitHub Release（草稿，人工确认后发布）。
+# 主程序不走 npm；npm 只发布 nexy-mcp / 引导 CLI（另行发布，需 NPM_TOKEN）。
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm install --no-audit --no-fund
+      - run: npm run check
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Nexy ${{ github.ref_name }}'
+          releaseDraft: true
+          prerelease: false

@@ -9,7 +9,20 @@
 const DS = () => window.NexyDataSafety;
 const fileBridge = () => (window.LiteNote && window.LiteNote.file) || null;
 function currentSnapshotText(compact){
-  return DS().snapshotText(groups, tasks, settings.dataUpdatedAt || Date.now(), null, compact);
+  return DS().snapshotText(groups, tasks, settings.dataUpdatedAt || Date.now(), null, compact, settings.tombstones);
+}
+/* 删除墓碑记账：store.js 增量保存发现行被删时调用（仅本机用户删除；
+   导入/恢复/同步拉取的整表替换走 full 批次不记）。写进 settings 并
+   防抖落盘，随下一次快照/同步文件一起传播。 */
+function recordDeletedIds(groupIds, taskIds){
+  const D = window.NexyDataSafety;
+  if (!D || typeof settings === 'undefined' || !settings) return;
+  const now = Date.now();
+  const tb = D.pruneTombstones(settings.tombstones, now, 60);
+  for (const id of (taskIds || [])) tb.tasks[String(id)] = now;
+  for (const id of (groupIds || [])) tb.groups[String(id)] = now;
+  settings.tombstones = tb;
+  queueSaveSettings();
 }
 /* 设置落盘防抖合并：一次数据变更链里备份/同步/时间戳多次改 settings，
    合并成一次 saveSettings（300ms），不再每步一次 IPC。 */
@@ -37,10 +50,63 @@ function syncFilePath(){
   const sep = dir.includes('\\') ? '\\' : '/';
   return dir + sep + DS().NEXY_SYNC_FILE;
 }
+/* ---------- 同步传输：合并逻辑与通道分离 ----------
+   通道统一接口 pull() → 快照文本|null / push(text) / label（lan 走独立多设备循环）：
+   - folder：同步文件夹（任意网盘本地目录），Rust 读写 nexy-sync.json
+   - webdav：Rust reqwest 发 GET/PUT（WebView 直连会被 CORS 拦），Basic 认证
+   - git：本地仓库目录 + 系统 git 命令；pull 先硬重置到上游再读文件，
+     push 写文件后 add+commit+push（内容冲突由前端合并解决，不靠 git 合并）
+   - lan：局域网已配对设备点对点互传（Rust lan.rs + 下方 lanTick） */
+function syncKind(){ const k = settings.syncKind; return ['webdav', 'git', 'lan'].includes(k) ? k : 'folder'; }
+function lanPeers(){ return Array.isArray(settings.lanPeers) ? settings.lanPeers : []; }
+function syncTransport(){
+  const kind = syncKind();
+  if (kind === 'lan') return null; /* 局域网走 lanPeers/lanTick，不落到文件夹通道 */
+  const f = fileBridge();
+  if (kind === 'webdav'){
+    const base = (settings.webdavUrl || '').trim().replace(/\/+$/, '');
+    if (!base) return null;
+    const url = base + '/' + DS().NEXY_SYNC_FILE;
+    const call = (method, body) => window.LiteNote.invoke('webdav_request',
+      { url, method, user: settings.webdavUser || '', pass: settings.webdavPass || '', body: body == null ? null : body });
+    return { label: 'WebDAV', pull: () => call('GET', null), push: text => call('PUT', text) };
+  }
+  if (kind === 'git'){
+    const dir = (settings.gitDir || '').trim().replace(/[\\/]+$/, '');
+    if (!dir) return null;
+    const path = dir + (dir.includes('\\') ? '\\' : '/') + DS().NEXY_SYNC_FILE;
+    return {
+      label: 'Git',
+      pull: async () => {
+        await window.LiteNote.invoke('git_sync', { dir, op: 'pull' });
+        return f.readText(path);
+      },
+      push: async text => {
+        await f.writeText(path, text);
+        await window.LiteNote.invoke('git_sync', { dir, op: 'push' });
+      },
+    };
+  }
+  const path = syncFilePath();
+  if (!path) return null;
+  return { label: '文件夹', pull: () => f.readText(path), push: text => f.writeText(path, text) };
+}
+function syncConfigured(){
+  return syncKind() === 'lan' ? lanPeers().length > 0 : !!syncTransport();
+}
+/* 同步前先把 400ms 防抖里未落盘的本机编辑存掉：buildRows 只在保存时刷新
+   updatedAt，不先存就合并会让刚改的任务带着旧时间戳输给远端旧版本 */
+async function flushPendingSave(){
+  const S = window.LiteStore;
+  if (S && S.isSavePending && S.isSavePending() && S.saveAll){
+    try { await S.saveAll(groups, tasks); } catch (_) {}
+  }
+}
 /* 把快照应用为当前数据（同步拉取/导入/恢复共用） */
-function applySnapshot(snap, label){
+function applySnapshot(snap, label, doneMsg){
   groups = snap.groups;
   tasks = snap.tasks;
+  settings.tombstones = snap.tombstones || { groups: {}, tasks: {} };
   if (!groups.some(g => g.id === activeGid)) activeGid = groups[0].id;
   /* 当前分组视图指向已不存在的组（导入/恢复/拉取后）：回落智能视图 */
   if (currentView.type === 'group' && !groups.some(g => g.id === currentView.gid))
@@ -56,57 +122,169 @@ function applySnapshot(snap, label){
   persist();
   _applyingSnapshotAt = 0;
   render();
-  toast(label + '完成，共 ' + tasks.length + ' 条任务');
+  toast(doneMsg || (label + '完成，共 ' + tasks.length + ' 条任务'));
 }
-/* 同步一次：读同步文件 → decideSync → pull/push/conflict/none。
-   auto=true 时（数据变更后）只推不拉：远程更新只提示，不自动覆盖
-   正在编辑的本机数据；拉取只发生在启动和手动点“保存并同步”。 */
+/* 与一份远端快照文本合并（所有通道共用）：
+   同 id 取 updatedAt 较新者，删除墓碑压过更旧的版本；两边各自的新增/
+   修改都保留，不再有“整份二选一 / 冲突不覆盖”。
+   manual=false 且正在看详情/输入/保存未落盘时本机先不改，只返回待写回
+   远端的文本，等下一次再合并进本机，避免打断编辑。
+   返回 { state:'same' } 或 { state:'changed', m, deferApply, out }。 */
+async function mergeRemoteText(text, manual, deferSave){
+  const remote = text ? DS().parseSnapshot(text) : null;
+  if (text && !remote) throw new Error('同步数据已损坏，未做任何覆盖');
+  const local = {
+    updatedAt: settings.dataUpdatedAt || 0, groups, tasks,
+    tombstones: settings.tombstones,
+  };
+  const m = DS().mergeSnapshots(local, remote, Date.now());
+  if (!m.localChanged && !m.remoteChanged) return { state: 'same', m };
+  const deferApply = !manual && m.localChanged && syncEditingGuard();
+  if (m.localChanged && !deferApply){
+    await writeBackupNow(null, deferSave).catch(() => {}); /* 合并覆盖本地前留备份 */
+    applySnapshot({ updatedAt: m.updatedAt, groups: m.groups, tasks: m.tasks, tombstones: m.tombstones },
+      '同步合并', '已合并远程改动，共 ' + m.tasks.length + ' 条任务');
+  }
+  settings.lastSyncSeenAt = m.updatedAt;
+  if (deferSave) queueSaveSettings(); else saveSettings(true);
+  return {
+    state: 'changed', m, deferApply,
+    out: m.remoteChanged ? DS().snapshotText(m.groups, m.tasks, m.updatedAt, Date.now(), true, m.tombstones) : null,
+  };
+}
 let _syncBusy = false;
-async function syncNow(manual, quiet, presetText, deferSave){
-  const path = syncFilePath();
-  if (!path){ if (manual) toast('同步文件夹为空，未启用'); return; }
-  const f = fileBridge();
-  if (!f || !window.LiteNote.IS_TAURI){ if (manual) toast('同步需要在桌面版里使用'); return; }
+function syncEditingGuard(){
+  const ae = document.activeElement;
+  return !!detailId
+    || !!(window.LiteStore && window.LiteStore.isSavePending && window.LiteStore.isSavePending())
+    || !!(ae && (ae.tagName === 'TEXTAREA' || ae.isContentEditable
+      || (ae.tagName === 'INPUT' && ae.value && ae.value.trim())));
+}
+async function syncNow(manual, quiet, deferSave){
   if (_syncBusy) return;
+  if (!window.LiteNote || !window.LiteNote.IS_TAURI){ if (manual) toast('同步需要在桌面版里使用'); return; }
+  const kind = syncKind();
   _syncBusy = true;
   try {
-    const text = await f.readText(path);
-    const remote = text ? DS().parseSnapshot(text) : null;
-    if (text && !remote){ toast('同步文件已损坏，未做任何覆盖'); return; }
-    const action = DS().decideSync(settings.dataUpdatedAt, remote ? remote.updatedAt : null, settings.lastSyncSeenAt);
-    if (action === 'pull'){
-      if (!manual){ toast('同步文件有更新，点“保存并同步”拉取'); return; }
-      await writeBackupNow(null, deferSave).catch(() => {}); /* 覆盖前留本地备份 */
-      settings.lastSyncSeenAt = remote.updatedAt;
-      applySnapshot(remote, '同步拉取');
-      if (deferSave) queueSaveSettings(); else saveSettings(true);
-    } else if (action === 'push'){
-      await f.writeText(path, presetText || currentSnapshotText(true)); /* 同步文件紧凑 JSON */
-      settings.lastSyncSeenAt = settings.dataUpdatedAt;
-      if (deferSave) queueSaveSettings(); else saveSettings(true);
-      if (manual && !quiet) toast('已同步到文件夹');
-    } else if (action === 'conflict'){
-      toast('本机和同步文件都改过，未覆盖；先导出一份再手动处理');
-    } else if (manual && !quiet){
-      toast('已经是最新，无需同步');
+    await flushPendingSave();
+    if (kind === 'lan'){
+      const peers = lanPeers();
+      if (!peers.length){ if (manual) toast('还没有配对的设备'); return; }
+      const invoke = window.LiteNote.invoke;
+      await invoke('lan_server_start');
+      /* 手动同步前刷新本机缓存快照，对方随时 GET 到的都是最新合并结果 */
+      try { await invoke('lan_set_local_snapshot', { text: currentSnapshotText(true) }); } catch (_) {}
+      let changedAny = false, failed = 0;
+      for (const peer of peers){
+        try {
+          const remoteText = await invoke('lan_fetch', { addr: peer.addr, port: peer.port, token: peer.token });
+          const res = await mergeRemoteText(remoteText || '', manual, deferSave);
+          if (res.state === 'changed'){
+            changedAny = true;
+            if (res.out) await invoke('lan_push', { addr: peer.addr, port: peer.port, token: peer.token, text: res.out });
+          }
+        } catch (e) {
+          failed++;
+          console.warn('lan sync failed', peer.name, e);
+          if (manual) toast('与「' + (peer.name || peer.addr) + '」同步失败：' + (e && e.message ? e.message : e));
+        }
+      }
+      if (manual && !quiet && failed === 0 && !changedAny) toast('已经是最新，无需同步');
+      return;
     }
+    const tr = syncTransport();
+    if (!tr){ if (manual) toast('同步地址为空，未启用'); return; }
+    const res = await mergeRemoteText(await tr.pull(), manual, deferSave);
+    if (res.state === 'same'){ if (manual && !quiet) toast('已经是最新，无需同步'); return; }
+    if (res.out) await tr.push(res.out);
+    if (manual && !quiet && !res.deferApply) toast(res.m.localChanged ? '已合并并同步' : ('已同步到' + tr.label));
   } catch (e) {
     console.warn('sync failed', e);
     if (manual) toast('同步失败：' + (e && e.message ? e.message : e));
   } finally { _syncBusy = false; }
 }
-/* 数据变更后防抖：自动备份 + 同步推送（2 秒，只推不拉） */
+/* 局域网轮询（2s）：收配对事件 / 收对方推送的合并快照并入本机；
+   有已配对设备时确保本机 LAN 服务已启动（对方才能拉取/推送） */
+let _lanTimer = 0, _lanServerUp = false, _lanDeferred = [];
+async function lanTick(){
+  if (!window.LiteNote || !window.LiteNote.IS_TAURI || !window.LiteNote.invoke) return;
+  if (syncKind() !== 'lan') return;
+  const invoke = window.LiteNote.invoke;
+  try {
+    if (!_lanServerUp && lanPeers().length){
+      try { await invoke('lan_server_start'); _lanServerUp = true; } catch (_) {}
+    }
+    const res = await invoke('lan_poll');
+    if (res && res.paired && res.paired.length){
+      let added = false;
+      for (const p of res.paired){
+        if (!lanPeers().some(x => x.addr === p.addr && x.port === p.port)){
+          settings.lanPeers = lanPeers().concat([{ name: p.name, addr: p.addr, port: p.port, token: p.token }]);
+          added = true;
+          toast('已与「' + (p.name || p.addr) + '」配对');
+        }
+      }
+      if (added){ saveSettings(); syncSettingsUI(); scheduleDataSafety(); }
+    }
+    if (res && res.incoming && res.incoming.length){
+      _lanDeferred = _lanDeferred.concat(res.incoming);
+    }
+    if (_lanDeferred.length && !syncEditingGuard()){
+      await flushPendingSave();
+      const list = _lanDeferred;
+      _lanDeferred = [];
+      for (const text of list){
+        try { await mergeRemoteText(text, false, true); } catch (e) { console.warn('lan merge failed', e); }
+      }
+      queueSaveSettings();
+    }
+  } catch (_) { /* 服务未启动/网络抖动：下一轮重试 */ }
+}
+function startLanWatch(){
+  if (_lanTimer) return;
+  _lanTimer = setInterval(lanTick, 2000);
+}
+/* 每日统计落账（settings.statsDaily，键 YYYY-MM-DD → { c:完成数, a:Agent 完成数, n:新建数 }）：
+   从现存任务按完成日/创建日重算，与已存值取较大值（高水位）。归档清理/
+   单条删除后已存值不回退，历史不丢；撤销完成不回扣，仅作复盘趋势参考。 */
+function flushStatsDaily(){
+  if (typeof settings === 'undefined' || !settings || typeof tasks === 'undefined' || !tasks) return;
+  const stats = Object.assign({}, settings.statsDaily || {});
+  const per = {};
+  const add = (d, k) => { if (!d) return; const o = per[d] || (per[d] = { c: 0, a: 0, n: 0 }); o[k]++; };
+  for (const t of tasks){
+    if (t.done && t.completedAt){
+      const d = localISO(new Date(t.completedAt));
+      add(d, 'c');
+      if (t.completedBy === 'agent') add(d, 'a');
+    }
+    if (t.createdAt) add(localISO(new Date(t.createdAt)), 'n');
+  }
+  let dirty = false;
+  for (const d of Object.keys(per)){
+    const p = per[d], cur = stats[d] || { c: 0, a: 0, n: 0 };
+    const next = { c: Math.max(cur.c || 0, p.c), a: Math.max(cur.a || 0, p.a), n: Math.max(cur.n || 0, p.n) };
+    if (next.c !== cur.c || next.a !== cur.a || next.n !== cur.n){ stats[d] = next; dirty = true; }
+  }
+  if (dirty) settings.statsDaily = stats;
+}
+/* 数据变更后防抖：自动备份 + 同步（2 秒） */
 let _dataSafetyTimer = 0;
 function scheduleDataSafety(){
   clearTimeout(_dataSafetyTimer);
   _dataSafetyTimer = setTimeout(async () => {
-    /* 备份+同步共用一份紧凑快照：只序列化一次；设置落盘防抖合并
-       （dataUpdatedAt/lastBackupAt/lastSyncSeenAt 一次写回）。 */
-    const text = (settings.autoBackup || settings.syncDir) ? currentSnapshotText(true) : null;
+    const configured = syncConfigured();
+    const text = (settings.autoBackup || configured) ? currentSnapshotText(true) : null;
     if (settings.autoBackup){
       try { await writeBackupNow(text, true); } catch (e) { console.warn('backup failed', e); }
     }
-    if (settings.syncDir) syncNow(false, false, text, true);
+    if (configured){
+      /* 局域网：先刷新本机快照缓存（对方 GET 拉取用），再逐设备合并 */
+      if (syncKind() === 'lan' && window.LiteNote.invoke){
+        try { await window.LiteNote.invoke('lan_set_local_snapshot', { text: text || currentSnapshotText(true) }); } catch (_) {}
+      }
+      syncNow(false, false, true);
+    }
     queueSaveSettings(); /* 落盘 dataUpdatedAt，重启后冲突判断才有依据 */
   }, 2000);
 }
@@ -246,11 +424,85 @@ settingsView.addEventListener('click', e => {
         syncNow(true);
       }).catch(() => toast('选择文件夹失败'));
     }
+    else if (a === 'pick-git-dir'){
+      const f = fileBridge();
+      if (!f || !window.LiteNote.IS_TAURI){ toast('选择文件夹需要在桌面版里使用，可直接粘贴路径'); return; }
+      f.pickDir().then(dir => {
+        if (!dir) return;
+        const input = document.getElementById('gitDirInput');
+        if (input) input.value = dir;
+        settings.gitDir = dir;
+        saveSettings(); syncSettingsUI();
+        syncNow(true);
+      }).catch(() => toast('选择文件夹失败'));
+    }
     else if (a === 'sync-now'){
-      const input = document.getElementById('syncDirInput');
-      settings.syncDir = input ? input.value.trim() : settings.syncDir;
+      const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+      const kind = syncKind();
+      if (kind === 'webdav'){
+        settings.webdavUrl = val('webdavUrlInput');
+        settings.webdavUser = val('webdavUserInput');
+        const p = document.getElementById('webdavPassInput');
+        if (p) settings.webdavPass = p.value;
+      } else if (kind === 'git'){
+        settings.gitDir = val('gitDirInput');
+      } else if (kind === 'folder'){
+        const input = document.getElementById('syncDirInput');
+        settings.syncDir = input ? input.value.trim() : settings.syncDir;
+      }
       saveSettings(); syncSettingsUI();
       syncNow(true);
+    }
+    else if (a === 'lan-host'){
+      const note = document.getElementById('lanCode');
+      if (!window.LiteNote || !window.LiteNote.IS_TAURI){ toast('局域网同步需要在桌面版里使用'); return; }
+      const invoke = window.LiteNote.invoke;
+      (async () => {
+        try {
+          await invoke('lan_server_start'); _lanServerUp = true;
+          await invoke('lan_set_local_snapshot', { text: currentSnapshotText(true) });
+          const h = await invoke('lan_host_begin');
+          if (note) note.textContent = '配对码 ' + h.code + '（5 分钟内有效）；让对方连到：'
+            + (h.addrs.length ? h.addrs.map(x => x + ':' + h.port).join(' / ') : '本机局域网 IP:' + h.port);
+        } catch (e) { toast('开启配对失败：' + (e && e.message ? e.message : e)); }
+      })();
+    }
+    else if (a === 'lan-find'){
+      const box = document.getElementById('lanFound');
+      if (!window.LiteNote || !window.LiteNote.IS_TAURI){ toast('局域网同步需要在桌面版里使用'); return; }
+      if (box) box.textContent = '正在查找…';
+      window.LiteNote.invoke('lan_find_hosts', { timeoutMs: 900 }).then(list => {
+        if (!box) return;
+        box.textContent = '';
+        if (!list || !list.length){ box.textContent = '没找到设备：确认对方已点“开启配对”、同一 Wi-Fi/网段且防火墙放行'; return; }
+        for (const h of list){
+          const b = document.createElement('button');
+          b.className = 'mini-btn';
+          b.dataset.act = 'lan-pick';
+          b.dataset.addr = h.addr + ':' + h.port;
+          b.textContent = h.name + '（' + h.addr + ':' + h.port + '）';
+          box.appendChild(b);
+        }
+      }).catch(e => { if (box) box.textContent = '查找失败：' + (e && e.message ? e.message : e); });
+    }
+    else if (a === 'lan-pick'){
+      const input = document.getElementById('lanAddrInput');
+      if (input) input.value = act.dataset.addr || '';
+    }
+    else if (a === 'lan-pair'){
+      const target = (document.getElementById('lanAddrInput') || {}).value || '';
+      const code = ((document.getElementById('lanCodeInput') || {}).value || '').trim();
+      if (!target.trim() || !/^\d{6}$/.test(code)){ toast('先填对方地址和 6 位配对码'); return; }
+      if (!window.LiteNote || !window.LiteNote.IS_TAURI){ toast('局域网同步需要在桌面版里使用'); return; }
+      window.LiteNote.invoke('lan_pair', { target: target.trim(), code }).then(peer => {
+        _lanServerUp = true;
+        if (!lanPeers().some(x => x.addr === peer.addr && x.port === peer.port)){
+          settings.lanPeers = lanPeers().concat([{ name: peer.name, addr: peer.addr, port: peer.port, token: peer.token }]);
+        }
+        saveSettings(); syncSettingsUI();
+        toast('已与「' + (peer.name || peer.addr) + '」配对');
+        scheduleDataSafety();
+      }).catch(e => toast('配对失败：' + (e && e.message ? e.message : e)));
     }
     else if (a === 'pick-bg'){
       const input = document.getElementById('bgFileInput');
@@ -268,6 +520,7 @@ settingsView.addEventListener('click', e => {
         return;
       }
       const n = tasks.filter(t => t.done).length;
+      if (typeof flushStatsDaily === 'function') flushStatsDaily(); /* 清理前固化统计 */
       tasks = tasks.filter(t => !t.done);
       closeDetail(); archiveOpen = false;
       persist(); render();
@@ -288,6 +541,29 @@ settingsView.addEventListener('click', e => {
         }
         toast(ok ? 'MCP 配置已复制，粘到 Agent 客户端即可' : '复制失败，请重试');
       }).catch(() => toast('复制失败，请重试'));
+    } else if (a === 'mcp-install-clients'){
+      /* 一键写入已安装客户端（Claude Desktop / Cursor / Windsurf）的 MCP 配置：
+         Rust 只合并 mcpServers.nexy，写前备份，非法 JSON 拒写 */
+      if (!window.LiteNote || !window.LiteNote.IS_TAURI){ toast('写入客户端需要在桌面版里使用'); return; }
+      window.LiteNote.invoke('mcp_install_clients').then(list => {
+        const st = document.getElementById('mcpInstallState');
+        const pick = s => list.filter(x => x.status === s);
+        const parts = [];
+        if (pick('written').length) parts.push('已写入：' + pick('written').map(x => x.name).join('、'));
+        if (pick('unchanged').length) parts.push('已是最新：' + pick('unchanged').map(x => x.name).join('、'));
+        for (const e of pick('error')) parts.push(e.name + '：' + e.detail);
+        const note = parts.length ? parts.join('；') : '未检测到 Claude Desktop / Cursor / Windsurf';
+        if (st) st.textContent = note + (pick('written').length ? '（重启客户端后生效）' : '');
+        toast(pick('written').length ? ('已写入 ' + pick('written').length + ' 个客户端配置')
+          : (pick('error').length ? '写入失败：' + pick('error')[0].detail : '没有可写入的客户端'));
+      }).catch(e => toast('写入失败：' + (e && e.message ? e.message : e)));
+    } else if (a === 'mcp-install-cli'){
+      if (!window.LiteNote || !window.LiteNote.IS_TAURI){ toast('安装命令需要在桌面版里使用'); return; }
+      window.LiteNote.invoke('mcp_install_cli').then(p => {
+        const st = document.getElementById('mcpCliState');
+        if (st) st.textContent = '已安装：' + p;
+        toast('已安装 nexy 命令，终端可运行 nexy --mcp');
+      }).catch(e => toast('安装失败：' + (e && e.message ? e.message : e)));
     } else if (a === 'reset-smart-score'){
       /* 0.4.1：智能评分配置恢复默认（threshold 20 / maxShown 10 / 全部权重与窗口） */
       settings.smartScore = cloneSmartScore();
@@ -303,9 +579,10 @@ settingsView.addEventListener('click', e => {
 settingsView.addEventListener('input', e => {
   const sr = e.target.closest('[data-smart-range]');
   if (sr){
-    /* 0.4.1 智能评分滑杆：拖动即改配置并重排智能列表，松手落盘 */
+    /* 0.4.1 智能评分滑杆：拖动即改配置并重排智能列表，松手落盘；
+       当前配置已由 mergeSmartScore 规范化，只改标量，不再每次 input 深拷贝+全量消毒 */
     const key = sr.dataset.smartRange;
-    settings.smartScore = mergeSmartScore(Object.assign({}, smartScoreCfg(), { [key]: +sr.value }));
+    settings.smartScore = Object.assign({}, smartScoreCfg(), { [key]: +sr.value });
     const lab = document.getElementById('smart' + key[0].toUpperCase() + key.slice(1) + 'Val');
     if (lab) lab.textContent = sr.value;
     scheduleRender(); /* 滑杆 input 高频：一帧合并一次，change 时再同步 render 落定 */
@@ -430,7 +707,7 @@ function comboMatches(e, combo){
 }
 function completeCurrent(){
   const t = (detailId && tasks.find(x => x.id === detailId && !x.done))
-    || tasks.find(x => scopeIncludes(x));
+    || (currentView.type === 'smart' ? smartTasks()[0] : tasks.find(x => scopeIncludes(x)));
   if (!t){ toast('没有可完成的任务'); return; }
   const title = t.title;
   setState(t, 'done');
@@ -470,7 +747,8 @@ function startMcpWatch(){
   if (!window.LiteNote || !window.LiteNote.IS_TAURI) return;
   if (!window.LiteStore || !window.LiteStore.getMcpRev) return;
   const tick = async () => {
-    if (_mcpWatchBusy) return;
+    if (_mcpWatchBusy || document.hidden) return; /* 窗口隐藏不做无效轮询 */
+
     _mcpWatchBusy = true;
     try {
       const rev = await window.LiteStore.getMcpRev();
@@ -492,6 +770,12 @@ function startMcpWatch(){
       _mcpDeferSince = 0;
       const data = await window.LiteStore.loadAll();
       if (!data || !data.groups.length) return;
+      /* 库里消失的行（外部删除）记墓碑，防其它设备合并时复活 */
+      const newT = new Set(data.tasks.map(t => t.id));
+      const newG = new Set(data.groups.map(g => g.id));
+      const goneT = tasks.filter(t => !newT.has(t.id)).map(t => t.id);
+      const goneG = groups.filter(g => !newG.has(g.id)).map(g => g.id);
+      if (goneT.length || goneG.length) recordDeletedIds(goneG, goneT);
       groups = data.groups;
       tasks = data.tasks;
       if (!groups.some(g => g.id === activeGid)) activeGid = groups[0].id;

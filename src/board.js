@@ -82,8 +82,152 @@ function boardCardHTML(t, i){
     (t.done ? I.checkSmall : '') + '</button></article>';
 }
 
+/* ---------- 视图切换（2026-12-15）：看板 / 日历 / 时间线 / 复盘 ----------
+   同一轻量看板大窗内切换；看板模式保持原有三列拖拽，其它模式
+   只读浏览（点条目/卡片仍走同一 data-board-task 详情浮层）。 */
+let boardMode = 'kanban';
+let boardCalMonth = ''; /* YYYY-MM，空=进入时取当月 */
+function boardModeSwitch(mode){
+  boardMode = ['kanban', 'cal', 'time', 'stats'].includes(mode) ? mode : 'kanban';
+  if (boardMode === 'cal' && !boardCalMonth){
+    const n = new Date();
+    boardCalMonth = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0');
+  }
+  renderBoard(true);
+}
+function _shiftMonth(ym, delta){
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+}
+function _wdName(iso){
+  const [y, m, d] = iso.split('-').map(Number);
+  return '周' + '日一二三四五六'[new Date(y, m - 1, d).getDay()];
+}
+function boardCalHTML(){
+  if (!boardCalMonth){
+    const n = new Date();
+    boardCalMonth = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0');
+  }
+  const ym = boardCalMonth;
+  const [y, m] = ym.split('-').map(Number);
+  const startOffset = (new Date(y, m - 1, 1).getDay() + 6) % 7; /* 周一为首列 */
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const today = localISO(new Date());
+  const byDay = new Map();
+  for (const t of tasks){
+    if (boardGid !== 'all' && t.gid !== boardGid) continue;
+    if (!t.due) continue;
+    const d = String(t.due).slice(0, 10);
+    if (!byDay.has(d)) byDay.set(d, []);
+    byDay.get(d).push(t);
+  }
+  let cells = ['一', '二', '三', '四', '五', '六', '日'].map(w => '<span class="bcal-wd">' + w + '</span>').join('');
+  for (let i = 0; i < startOffset; i++) cells += '<div class="bcal-d out"></div>';
+  for (let day = 1; day <= daysInMonth; day++){
+    const iso = y + '-' + String(m).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+    const list = (byDay.get(iso) || []).slice().sort((a, b) => (a.done - b.done) || (prioRank(a) - prioRank(b)));
+    cells += '<div class="bcal-d' + (iso === today ? ' today' : '') + '"><div class="bcal-dn num">' + day + '</div>' +
+      list.slice(0, 3).map(t => '<button type="button" class="bcal-t' + (t.done ? ' done' : '') +
+        '" data-board-task="' + esc(t.id) + '" title="' + esc(t.title) + '">' + esc(t.title) + '</button>').join('') +
+      (list.length > 3 ? '<div class="bcal-more num">+' + (list.length - 3) + '</div>' : '') + '</div>';
+  }
+  const tail = (7 - ((startOffset + daysInMonth) % 7)) % 7;
+  for (let i = 0; i < tail; i++) cells += '<div class="bcal-d out"></div>';
+  return '<div class="bcal"><div class="bcal-hd">' +
+    '<button type="button" class="board-filter" data-board-cal="-1" title="上一月">‹</button>' +
+    '<span class="bcal-title num">' + y + ' 年 ' + m + ' 月</span>' +
+    '<button type="button" class="board-filter" data-board-cal="1" title="下一月">›</button>' +
+    '<span class="bcal-hint">点条目看详情</span></div>' +
+    '<div class="bcal-grid">' + cells + '</div></div>';
+}
+function boardTimelineHTML(){
+  const today = localISO(new Date());
+  const list = tasks.filter(t => (boardGid === 'all' || t.gid === boardGid) && t.due && !t.done);
+  const byDay = new Map();
+  for (const t of list){
+    const d = String(t.due).slice(0, 10);
+    if (!byDay.has(d)) byDay.set(d, []);
+    byDay.get(d).push(t);
+  }
+  const keys = [...byDay.keys()].sort();
+  if (!keys.length) return '<div class="btl btl-empty">暂无带日期的未完成待办</div>';
+  const dayDiff = iso => Math.round((new Date(iso + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
+  return '<div class="btl">' + keys.map(d => {
+    const dd = dayDiff(d);
+    const rel = dd === 0 ? '今天' : dd === 1 ? '明天' : dd < 0 ? ('逾期 ' + (-dd) + ' 天') : (_wdName(d) + ' · ' + dd + ' 天后');
+    const rows = byDay.get(d).slice().sort((a, b) => prioRank(a) - prioRank(b)).map(t => {
+      const g = groupOf(t.gid);
+      return '<button type="button" class="btl-row" data-board-task="' + esc(t.id) + '">' +
+        '<span class="btl-dot p' + (t.priority || 0) + '"></span><span class="btl-t">' + esc(t.title) + '</span>' +
+        (g ? '<span class="btl-g">' + esc(g.name) + '</span>' : '') +
+        (t.status === 'ongoing' ? '<span class="btl-st">进行中</span>' : '') + '</button>';
+    }).join('');
+    return '<section class="btl-day' + (dd < 0 ? ' overdue' : '') + '"><div class="btl-date">' +
+      '<b class="num">' + d.slice(5).replace('-', '/') + '</b><span>' + rel + '</span></div>' +
+      '<div class="btl-items">' + rows + '</div></section>';
+  }).join('') + '</div>';
+}
+function boardStatsHTML(){
+  if (typeof flushStatsDaily === 'function') flushStatsDaily();
+  const st = settings.statsDaily || {};
+  const today = localISO(new Date());
+  const dayISO = offset => { const n = new Date(); n.setDate(n.getDate() + offset); return localISO(n); };
+  const val = d => (st[d] && st[d].c) || 0;
+  let streak = 0;
+  for (let i = val(today) > 0 ? 0 : 1; i < 3660; i++){
+    if (val(dayISO(-i)) > 0) streak++; else break;
+  }
+  const bars = [];
+  let maxV = 1;
+  for (let i = 13; i >= 0; i--){
+    const d = dayISO(-i), v = val(d);
+    if (v > maxV) maxV = v;
+    bars.push({ d, v });
+  }
+  const week = bars.slice(7).reduce((a, b) => a + b.v, 0);
+  const monthStart = today.slice(0, 8) + '01';
+  let month = 0, totalC = 0, totalA = 0;
+  for (const d of Object.keys(st)){
+    const r = st[d] || {}, c = r.c || 0;
+    totalC += c; totalA += r.a || 0;
+    if (d >= monthStart && d <= today) month += c;
+  }
+  const open = tasks.filter(t => !t.done).length;
+  const rate = totalC ? Math.round(totalA * 100 / totalC) : 0;
+  const counts = groupOpenCounts();
+  const denom = Math.max(1, open);
+  const gRows = groups.map(g => ({ name: g.name, n: counts.get(g.id) || 0 })).sort((a, b) => b.n - a.n);
+  const cards = [['今日完成', val(today)], ['近 7 天', week], ['本月完成', month],
+    ['连续天数', streak], ['当前待办', open], ['Agent 占比', rate + '%']];
+  return '<div class="bst">' +
+    '<div class="bst-cards">' + cards.map(c => '<div class="bst-card"><span class="bst-v num">' + c[1] + '</span><span class="bst-k">' + c[0] + '</span></div>').join('') + '</div>' +
+    '<div class="bst-sec"><div class="bst-h">近 14 天完成</div><div class="bst-bars">' + bars.map(b =>
+      '<div class="bst-bar"><div class="bst-bar-f" style="height:' + Math.round(b.v * 100 / maxV) + '%"></div>' +
+      '<span class="bst-bar-n num">' + b.v + '</span><span class="bst-bar-d num">' + b.d.slice(8) + '</span></div>').join('') + '</div></div>' +
+    '<div class="bst-sec"><div class="bst-h">各组未完成（共 ' + open + '）</div>' + gRows.map(r =>
+      '<div class="bst-g"><span class="bst-gn">' + esc(r.name) + '</span><span class="bst-gbar"><i style="width:' +
+      Math.round(r.n * 100 / denom) + '%"></i></span><span class="bst-gv num">' + r.n + '</span></div>').join('') + '</div>' +
+    '<div class="bst-sec bst-note">累计完成 ' + totalC + ' 条（其中 Agent ' + totalA + ' 条）。清理已归档不会丢历史。</div></div>';
+}
+
 function renderBoard(animate){
   if (!boardColsEl || !boardRailEl) return;
+  document.querySelectorAll('[data-board-mode]').forEach(b =>
+    b.classList.toggle('sel', b.dataset.boardMode === boardMode));
+  boardViewEl.dataset.mode = boardMode;
+  boardRailEl.hidden = boardMode !== 'kanban';
+  if (boardMode !== 'kanban'){
+    boardColsEl.innerHTML = boardMode === 'cal' ? boardCalHTML()
+      : boardMode === 'time' ? boardTimelineHTML() : boardStatsHTML();
+    if (animate){
+      boardColsEl.classList.remove('enter');
+      void boardColsEl.offsetWidth;
+      boardColsEl.classList.add('enter');
+      setTimeout(() => boardColsEl.classList.remove('enter'), 520);
+    }
+    return;
+  }
   if (boardGid !== 'all' && !groupOf(boardGid)) boardGid = 'all';
   const openCounts = groupOpenCounts();
   const totalOpen = tasks.filter(t => !t.done).length;
@@ -505,8 +649,17 @@ document.getElementById('boardAddGroupBtn').addEventListener('click', e => {
 
 /* ---------- 卡片点击开详情 / 圆圈完成恢复 ---------- */
 let boardSuppressClick = false;
+document.querySelectorAll('[data-board-mode]').forEach(b => {
+  b.addEventListener('click', () => boardModeSwitch(b.dataset.boardMode));
+});
 boardColsEl.addEventListener('click', e => {
   if (boardSuppressClick) return;
+  const nav = e.target.closest('[data-board-cal]');
+  if (nav){
+    boardCalMonth = _shiftMonth(boardCalMonth, +nav.dataset.boardCal);
+    renderBoard(true);
+    return;
+  }
   const chk = e.target.closest('[data-board-check]');
   if (chk){
     const t = tasks.find(x => x.id === chk.dataset.boardCheck);
@@ -532,6 +685,7 @@ boardColsEl.addEventListener('keydown', e => {
    其它卡片靠占位自然让位（Kaneo 同款思路，自己实现）。 */
 let boardDrag = null;
 boardColsEl.addEventListener('pointerdown', e => {
+  if (boardMode !== 'kanban') return; /* 非看板视图不拖卡 */
   if (e.button !== 0 || e.target.closest('[data-board-check]')) return;
   const card = e.target.closest('[data-board-task]');
   if (!card) return;

@@ -4,8 +4,9 @@
 /* ============================================================
    视图下拉栏（胶囊入口）
    下拉栏：首行“智能”（回默认视图，带数量），然后是各组（带数量）。
-   点组名 = 切换列表到该组。组的改名/删除/新建统一在轻量面板左侧分组栏，
-   主界面下拉栏只做视图切换（保持小巧）。
+   点组名 = 切换列表到该组。组管理两处都有（2026-12-15 用户定）：
+   主界面下拉栏与轻量看板左侧分组栏都可改名/删除/新建；操作按钮悬停、
+   选中或聚焦才浮出，常态零额外占位。
    组悬浮子菜单已删除（2026-12-11）：悬停组不再浮出子菜单，点组即切换；
    预测三角 / menu-aim（triSign / pointInTri / hoverGid / aimTri）已一并删除。
    候选浮层（添加栏上方、点候选跳转高亮）是另一个独立功能，不受影响。
@@ -20,8 +21,13 @@ function openViewMenu(){
   h += groups.map(g => {
     const n = counts.get(g.id) || 0;
     const sel = currentView.type === 'group' && currentView.gid === g.id;
-    return `<button data-gid="${g.id}" aria-selected="${sel}"><span class="dotmark"></span>${esc(g.name)}<span class="cnt">${n}</span></button>`;
+    const ops =
+      `<button type="button" class="vm-op" data-group-rename="${g.id}" title="重命名分组" aria-label="重命名分组 ${esc(g.name)}">${I.edit}</button>` +
+      `<button type="button" class="vm-op vm-op-del" data-group-del="${g.id}" title="删除分组" aria-label="删除分组 ${esc(g.name)}">${I.x}</button>`;
+    return `<div class="vm-row${sel ? ' sel' : ''}">` +
+      `<button type="button" data-gid="${g.id}" aria-selected="${sel}"><span class="dotmark"></span><span class="vm-name">${esc(g.name)}</span><span class="cnt">${n}</span></button>${ops}</div>`;
   }).join('');
+  h += `<div class="vm-sep"></div><button data-act="new-group">＋ 新建组</button>`;
   viewMenuEl.innerHTML = h;
   viewMenuEl.hidden = false;
   attachSlideInd(viewMenuEl,'button[data-view],button[data-gid]');
@@ -50,10 +56,95 @@ document.getElementById('viewCapsule').addEventListener('click', e => {
 viewMenuEl.addEventListener('click', e => {
   const smartBtn = e.target.closest('[data-view="smart"]');
   if (smartBtn){ switchView({ type:'smart' }); closeViewMenu(); return; }
+  const rn = e.target.closest('[data-group-rename]');
+  if (rn){ startRenameGroup(rn.dataset.groupRename); return; }
+  const del = e.target.closest('[data-group-del]');
+  if (del){
+    const g = groups.find(x => x.id === del.dataset.groupDel);
+    if (!g) return;
+    if (groups.length <= 1){ toast('至少保留一个分组'); return; }
+    const moved = tasks.filter(t => t.gid === g.id).length;
+    const fallback = groups.find(x => x.id !== g.id);
+    openConfirmPop({
+      container: document.getElementById('panel'),
+      title: '删除「' + g.name + '」？' + (moved ? moved + ' 条任务移入「' + fallback.name + '」' : ''),
+      confirmText: '删除',
+      onConfirm: () => { closeViewMenu(); deleteGroup(g.id); },
+    });
+    return;
+  }
   const row = e.target.closest('[data-gid]');
   if (row){ switchView({ type:'group', gid: row.dataset.gid }); closeViewMenu(); return; }
+  if (e.target.closest('[data-act="new-group"]')){ startNewGroupInMenu(); return; }
 });
-/* 主界面下拉栏只做视图切换；组的改名/删除/新建统一在轻量面板左侧分组栏 */
+/* 下拉栏里就地重命名分组：复用新建组的 .gchip-input，回车/失焦提交，Esc 取消 */
+function startRenameGroup(id){
+  const g = groups.find(x => x.id === id);
+  if (!g) return;
+  const mainBtn = viewMenuEl.querySelector(`[data-gid="${id}"]`);
+  const rowEl = mainBtn && mainBtn.closest('.vm-row');
+  if (!rowEl || rowEl.querySelector('.gchip-input')) return;
+  rowEl.innerHTML = '';
+  const inp = document.createElement('input');
+  inp.className = 'gchip-input';
+  inp.setAttribute('data-tauri-drag-region', 'false');
+  inp.value = g.name;
+  inp.maxLength = 12;
+  inp.placeholder = '组名';
+  rowEl.appendChild(inp);
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = commit => {
+    if (done) return; done = true;
+    /* 点外面先关菜单再触发 blur：菜单已关不再重开（同新建组） */
+    if (!viewMenuEl.classList.contains('show')) return;
+    const name = inp.value.trim();
+    if (!commit || name === g.name){ openViewMenu(); return; }
+    const err = groupNameError(name, id);
+    if (err){ toast(err); openViewMenu(); return; }
+    closeViewMenu();
+    renameGroup(id, name);
+    toast('已重命名为「' + name + '」');
+  };
+  inp.addEventListener('blur', () => finish(true), { once: true });
+  inp.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter'){ ev.preventDefault(); inp.blur(); }
+    if (ev.key === 'Escape'){ ev.preventDefault(); ev.stopPropagation(); finish(false); }
+  });
+}
+/* 下拉栏里新建组：就地输入框，回车/失焦提交并切到新组 */
+function startNewGroupInMenu(){
+  if (viewMenuEl.querySelector('.gchip-input')) return;
+  const btn = viewMenuEl.querySelector('[data-act="new-group"]');
+  if (!btn) return;
+  const inp = document.createElement('input');
+  inp.className = 'gchip-input';
+  inp.setAttribute('data-tauri-drag-region', 'false');
+  inp.placeholder = '组名';
+  inp.maxLength = 12;
+  btn.replaceWith(inp);
+  inp.focus();
+  let done = false;
+  const finish = commit => {
+    if (done) return; done = true;
+    /* 点外面会先 pointerdown 关菜单、随后才 blur：菜单已关不再 reopen */
+    if (!viewMenuEl.classList.contains('show')) return;
+    const name = inp.value.trim();
+    if (!commit || !name){ openViewMenu(); return; }
+    const err = groupNameError(name, null);
+    if (err){ toast(err); openViewMenu(); return; }
+    const g = createGroup(name);
+    if (!g){ openViewMenu(); return; }
+    closeViewMenu();
+    switchView({ type:'group', gid: g.id });
+    toast(`已新建组「${g.name}」`);
+  };
+  inp.addEventListener('blur', () => finish(true), { once: true });
+  inp.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter'){ ev.preventDefault(); inp.blur(); }
+    if (ev.key === 'Escape'){ ev.preventDefault(); ev.stopPropagation(); inp.value = ''; finish(false); }
+  });
+}
 document.addEventListener('pointerdown', e => {
   if (viewMenuEl.classList.contains('show')
       && !viewMenuEl.contains(e.target)

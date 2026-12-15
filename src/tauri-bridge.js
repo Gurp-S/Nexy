@@ -130,7 +130,7 @@
 
   /* ---------- 全局快捷键（0.5.7，官方 tauri-plugin-global-shortcut） ----------
      存储格式 Ctrl+Alt+N，插件加速器格式 CommandOrControl+Alt+N。
-     注册失败（被占用）抛错，调用方必须 toast 明说，不能假装成功。 */
+     注册失败（被占用）抛错，调用方在设置页“全局唤出”一行显示状态，不冒充成功。 */
   const toAccelerator = combo => String(combo || '')
     .split('+').map(p => p === 'Ctrl' ? 'CommandOrControl' : p).join('+');
   const hotkey = {
@@ -165,5 +165,5 @@
     },
   };
 
-  window.LiteNote = { IS_TAURI, invoke, win, file, hotkey, notify };
+  window.LiteNote = { IS_TAURI, invoke, win, file, hotkey, notify, setMaterial: file.setMaterial };
 })();

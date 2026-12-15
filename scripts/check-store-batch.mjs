@@ -34,8 +34,11 @@ function makeEnv(seed) {
     async select(sql) {
       stats.select++;
       if (sql.startsWith('PRAGMA')) {
+        if (/table_info\(groups\)/.test(sql)) {
+          return ['id', 'name', 'sort', 'fixed', 'updated_at'].map(name => ({ name }));
+        }
         return ['due', 'priority', 'completed_at', 'subtasks', 'sequential',
-          'views', 'novelty_bonus', 'remind_at', 'reminded_at', 'completed_by', 'repeat']
+          'views', 'novelty_bonus', 'remind_at', 'reminded_at', 'completed_by', 'repeat', 'updated_at']
           .map(name => ({ name }));
       }
       const m = /FROM (\w+)/.exec(sql);
@@ -47,6 +50,14 @@ function makeEnv(seed) {
       stats.execute++;
       if (flags.failExecute && sql.startsWith('INSERT')) throw new Error('fake execute fail');
       if (/^\s*(CREATE|ALTER)/.test(sql)) return;
+      if (/^UPDATE tasks SET updated_at = created_at/.test(sql)) {
+        for (const r of tables.tasks.values()) if (!r.updated_at && r.created_at > 0) r.updated_at = r.created_at;
+        return;
+      }
+      if (/^UPDATE groups SET updated_at = \$1/.test(sql)) {
+        for (const r of tables.groups.values()) if (!r.updated_at) r.updated_at = params[0];
+        return;
+      }
       let m = /INSERT OR REPLACE INTO (\w+)\(([^)]+)\)/.exec(sql);
       if (m) {
         const cols = m[2].split(',');
@@ -82,6 +93,7 @@ function makeEnv(seed) {
       preview: t.preview, agent_session: t.agentSession, subtasks: t.subtasks,
       sequential: t.sequential, views: t.views, novelty_bonus: t.noveltyBonus,
       remind_at: t.remindAt, reminded_at: t.remindedAt, completed_by: t.completedBy, repeat: t.repeat,
+      updated_at: t.updatedAt,
     });
     for (const f of b.files) tables.files.set(f.id, {
       id: f.id, task_id: f.taskId, name: f.name, size: f.size,
@@ -124,9 +136,9 @@ async function measure(env, fn) {
 /* ---------- 种子：3 组 / 50 任务 / 20 附件 + 1 孤儿附件行 ---------- */
 function seedRows() {
   const groups = [
-    { id: 'g0', name: '收件箱', sort: 0, fixed: 1 },
-    { id: 'g1', name: '开发', sort: 1, fixed: 0 },
-    { id: 'g2', name: '设计', sort: 2, fixed: 0 },
+    { id: 'g0', name: '收件箱', sort: 0, fixed: 1, updated_at: 500 },
+    { id: 'g1', name: '开发', sort: 1, fixed: 0, updated_at: 500 },
+    { id: 'g2', name: '设计', sort: 2, fixed: 0, updated_at: 500 },
   ];
   const tasks = [], files = [];
   for (let i = 0; i < 50; i++) {
@@ -136,6 +148,7 @@ function seedRows() {
       priority: 2, completed_at: 0, source: 'user', preview: '',
       agent_session: '', subtasks: '[]', sequential: 0, views: 0,
       novelty_bonus: 0, remind_at: 0, reminded_at: 0, completed_by: 'human',
+      updated_at: 1000 + i,
     });
     if (i < 19) files.push({
       id: `t${i}:a${i}.txt:/x/a${i}.txt:0`, task_id: 't' + i,
@@ -177,8 +190,9 @@ async function main() {
   ok(eq(Object.keys(r.batch.tasks[0]).sort(), ['agentSession', 'completedAt',
     'completedBy', 'createdAt', 'done', 'due', 'gid', 'id', 'note',
     'noveltyBonus', 'preview', 'priority', 'remindAt', 'remindedAt', 'repeat',
-    'sequential', 'sort', 'source', 'status', 'subtasks', 'title', 'views'].sort()),
-    'task 行字段应与 Rust TaskRow 22 字段一致');
+    'sequential', 'sort', 'source', 'status', 'subtasks', 'title', 'views', 'updatedAt'].sort()),
+    'task 行字段应与 Rust TaskRow 23 字段一致');
+  ok(r.batch.tasks[0].updatedAt > 1000, '内容变更应刷新记录级 updatedAt（LWW）');
 
   // 2. 无变更保存：0 次 IPC
   r = await measure(env, () => env.store.saveAll(groups, tasks));
@@ -210,7 +224,7 @@ async function main() {
   ok(r.ipc === 1 && r.batch.groups.length === 1 && r.batch.tasks.length === 1
     && r.batch.files.length === 1 && r.batch.files[0].checkedAt > 0,
     '新增组/任务/附件应各发 1 行');
-  ok(eq(Object.keys(r.batch.groups[0]).sort(), ['fixed', 'id', 'name', 'sort']),
+  ok(eq(Object.keys(r.batch.groups[0]).sort(), ['fixed', 'id', 'name', 'sort', 'updatedAt']),
     'group 行字段应与 Rust GroupRow 一致');
   ok(eq(Object.keys(r.batch.files[0]).sort(),
     ['absPath', 'checkedAt', 'id', 'missing', 'name', 'size', 'taskId']),

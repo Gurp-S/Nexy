@@ -1,17 +1,25 @@
 /* ============================================================
    Template
    ============================================================ */
-function taskHTML(t, reasonInfoArg){
+function taskHTML(t, reasonInfoArg, todayStrArg){
   /* A 精修：行只留状态圈、标题、一个最紧急标记、AI 徽标；删除改右拖露出「删除」再点（2026-12-12 用户定），行面无 ×。
      逾期未完成 → 红色“逾期 N 天”（不受 prioShow 控制，始终显示）；
      优先级不再单独占一个小圆点，改由状态圈圆心填充表示。 */
-  const todayStr = localISO(new Date());
-  const overdueDays = (!t.done && t.due && t.due < todayStr)
-    ? Math.floor((new Date(todayStr + 'T00:00:00') - new Date(t.due + 'T00:00:00')) / 86400000) : 0;
   /* 智能原因小字（用户 2026-12-12 拍板）：只智能列表、标题下第二行，
      无胶囊纯排版；逾期信息并入小字，不再行尾红字重复。
      非智能视图保留行尾逾期红字。 */
   const inSmart = currentView.type === 'smart' && !t.done;
+  /* 逾期天数只在非智能视图、未完成且已过期时算；用 UTC 日数差（与 smart-score 同口径），
+     render 批量传 todayStr，省掉每行两次 new Date 且避免夏令时 23h 取整成 0 天 */
+  let overdueDays = 0;
+  if (!inSmart && !t.done && t.due){
+    const todayStr = todayStrArg || localISO(new Date());
+    if (t.due < todayStr){
+      const ymdDays = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 86400000;
+      const diff = ymdDays(todayStr) - ymdDays(t.due);
+      if (diff > 0) overdueDays = Math.round(diff);
+    }
+  }
   const marker = (!inSmart && overdueDays > 0)
     ? `<span class="overdue-tag">逾期 ${overdueDays} 天</span>` : '';
   /* 智能列表原因由 smartTasks 批量算好传入（.reasons），不逐行重算；

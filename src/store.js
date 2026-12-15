@@ -58,7 +58,8 @@
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       sort INTEGER NOT NULL DEFAULT 0,
-      fixed INTEGER NOT NULL DEFAULT 0
+      fixed INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY,
@@ -82,7 +83,8 @@
       remind_at INTEGER NOT NULL DEFAULT 0,
       reminded_at INTEGER NOT NULL DEFAULT 0,
       completed_by TEXT NOT NULL DEFAULT 'human',
-      repeat TEXT NOT NULL DEFAULT ''
+      repeat TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS files (
       id TEXT PRIMARY KEY,
@@ -147,6 +149,12 @@
     if (!names.has('completed_by')) await d.execute("ALTER TABLE tasks ADD COLUMN completed_by TEXT NOT NULL DEFAULT 'human'");
     /* 重复任务：repeat 档位，旧库补列默认 ''（不重复） */
     if (!names.has('repeat')) await d.execute("ALTER TABLE tasks ADD COLUMN repeat TEXT NOT NULL DEFAULT ''");
+    /* 0.5.8 同步：记录级更新时间，旧库补列并用 created_at 回填 */
+    if (!names.has('updated_at')) await d.execute('ALTER TABLE tasks ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0');
+    await d.execute('UPDATE tasks SET updated_at = created_at WHERE updated_at = 0 AND created_at > 0');
+    const gcols = await d.select('PRAGMA table_info(groups)');
+    if (!gcols.some(c => c.name === 'updated_at')) await d.execute('ALTER TABLE groups ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0');
+    await d.execute('UPDATE groups SET updated_at = $1 WHERE updated_at = 0', [Date.now()]);
   }
 
   function webData(){
@@ -179,7 +187,7 @@
       }
     }
     const groups = groupRows.map(g => ({
-      id: g.id, name: g.name, fixed: !!g.fixed,
+      id: g.id, name: g.name, fixed: !!g.fixed, updatedAt: Number(g.updated_at) || 0,
     }));
     /* 文件按 task_id 先建 Map 分组：O(n+f)，不再每任务全扫 frows。 */
     const filesByTask = new Map();
@@ -230,7 +238,8 @@
       noveltyBonus: Number(t.novelty_bonus) || 0,
       remindAt: Number(t.remind_at) || 0,
       remindedAt: Number(t.reminded_at) || 0,
-      repeat: ['daily','weekly','monthly'].includes(t.repeat) ? t.repeat : '',
+      repeat: t.repeat || '',
+      updatedAt: Number(t.updated_at) || 0,
       files: (filesByTask.get(t.id) || [])
         .map(f => ({
           name: f.name,
@@ -292,7 +301,7 @@
       if (!(Number(t.views) >= 0)) t.views = 0;
       if (!(Number(t.noveltyBonus) >= 0)) t.noveltyBonus = 0;
       t.completedBy = t.completedBy === 'agent' ? 'agent' : 'human';
-      t.repeat = ['daily','weekly','monthly'].includes(t.repeat) ? t.repeat : '';
+      t.repeat = typeof t.repeat === 'string' ? t.repeat : '';
       if (Array.isArray(t.subtasks)) t.subtasks.forEach(s => {
         if (![1, 2, 3].includes(+s.priority)) s.priority = 2;
         s.completedBy = s.completedBy === 'agent' ? 'agent' : 'human';
@@ -305,16 +314,34 @@
      files.checkedAt：已检测附件沿用快照里的原 checked_at
      （不因无关保存被刷成新时间、也不误判脏行）；新检测的
      才写 now。prevFiles 为快照 files Map（id -> 行 JSON 串）。 */
-  function buildRows(groups, tasks, now, prevFiles) {
+  function buildRows(groups, tasks, now, prevFiles, seeding) {
     const gRows = new Map(), tRows = new Map(), fRows = new Map();
     (groups || []).forEach((g, i) => {
-      gRows.set(String(g.id), {
-        id: String(g.id), name: String(g.name == null ? '' : g.name),
+      const id = String(g.id);
+      const base = {
+        id, name: String(g.name == null ? '' : g.name),
         sort: i, fixed: g.fixed ? 1 : 0,
-      });
+      };
+      let updatedAt = Number(g.updatedAt) || 0;
+      if (!seeding){
+        if (forceFullSave || !savedRows){
+          if (!updatedAt) updatedAt = now;
+        } else {
+          const prevStr = savedRows.groups.get(id);
+          let changed = !prevStr;
+          if (prevStr){
+            try { const p = JSON.parse(prevStr); delete p.updatedAt;
+              changed = JSON.stringify(p) !== JSON.stringify(base);
+            } catch (_) { changed = true; }
+          }
+          if (changed) updatedAt = now;
+        }
+        g.updatedAt = updatedAt;
+      }
+      gRows.set(id, Object.assign(base, { updatedAt }));
     });
     (tasks || []).forEach((t, i) => {
-      tRows.set(String(t.id), {
+      const base = {
         id: String(t.id), gid: String(t.gid), title: String(t.title == null ? '' : t.title),
         note: t.note || '', status: t.status || 'pending', done: t.done ? 1 : 0, sort: i,
         createdAt: Number(t.createdAt) || now,
@@ -326,7 +353,23 @@
         views: Number(t.views) || 0, noveltyBonus: Number(t.noveltyBonus) || 0,
         remindAt: Number(t.remindAt) || 0, remindedAt: Number(t.remindedAt) || 0,
         completedBy: t.completedBy, repeat: t.repeat || '',
-      });
+      };
+      /* 记录级更新时间：内容有变才刷新（内容比较剔除 updatedAt），
+         供多设备合并 LWW；未变行保留原 updatedAt，不制造无意义的新版本 */
+      const tid = String(t.id);
+      let tUpdated = Number(t.updatedAt) || 0;
+      if (!seeding && !forceFullSave){
+        const prevStr = savedRows && savedRows.tasks.get(tid);
+        if (prevStr){
+          try { const p = JSON.parse(prevStr); delete p.updatedAt;
+            if (JSON.stringify(p) !== JSON.stringify(base)) tUpdated = now;
+          } catch (_) { tUpdated = now; }
+        } else if (!tUpdated) tUpdated = now;
+        t.updatedAt = tUpdated;
+      } else if (!seeding && !tUpdated){
+        tUpdated = now; t.updatedAt = tUpdated;
+      }
+      tRows.set(tid, Object.assign(base, { updatedAt: tUpdated }));
       (t.files || []).forEach((f, fi) => {
         // 文件 id 带下标：同任务重复添加同名同路径也不撞主键（旧口径）。
         const fid = t.id + ':' + f.name + ':' + (f.path || '') + ':' + fi;
@@ -358,7 +401,7 @@
   });
 
   function seedSavedRows(groups, tasks, frows) {
-    const rows = buildRows(groups, tasks, Date.now(), null);
+    const rows = buildRows(groups, tasks, Date.now(), null, true);
     // 附件 checkedAt 用库内原值播种（buildRows 无 prev 时写 now，
     // 不校正的话首次保存会把全部已检测附件误判为脏行）。
     const rawCheckedAt = new Map((frows || []).map(f => [f.id, Number(f.checked_at) || 0]));
@@ -440,8 +483,8 @@
     for (let i = 0; i < groups.length; i++) {
       const g = groups[i];
       await d.execute(
-        'INSERT OR REPLACE INTO groups(id,name,sort,fixed) VALUES($1,$2,$3,$4)',
-        [g.id, g.name, i, g.fixed ? 1 : 0]
+        'INSERT OR REPLACE INTO groups(id,name,sort,fixed,updated_at) VALUES($1,$2,$3,$4,$5)',
+        [g.id, g.name, i, g.fixed ? 1 : 0, Number(g.updatedAt) || 0]
       );
     }
 
@@ -451,15 +494,16 @@
       const t = tasks[i];
       taskIds.push(t.id);
       await d.execute(
-        `INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+        `INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat,updated_at)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
         [t.id, t.gid, t.title, t.note || '', t.status, t.done ? 1 : 0, i,
          Number(t.createdAt) || now,
          t.due || '', +t.priority, Number(t.completedAt) || 0,
          t.source || 'user', t.preview || '', t.agentSession || '',
          JSON.stringify(Array.isArray(t.subtasks) ? t.subtasks : []),
          t.sequential ? 1 : 0, Number(t.views) || 0, Number(t.noveltyBonus) || 0,
-         Number(t.remindAt) || 0, Number(t.remindedAt) || 0, t.completedBy, t.repeat || '']
+         Number(t.remindAt) || 0, Number(t.remindedAt) || 0, t.completedBy, t.repeat || '',
+         Number(t.updatedAt) || 0]
       );
       const files = t.files || [];
       for (let fi = 0; fi < files.length; fi++) {
@@ -503,6 +547,12 @@
     const rows = buildRows(groups, tasks, now, savedRows && savedRows.files);
     const { batch, cur } = buildBatch(rows, forceFullSave);
     if (batchIsEmpty(batch)) return; // 无变更：0 次 IPC
+    /* 记录级删除墓碑（多设备合并用）：仅增量路径，全量覆盖（导入/
+       恢复/同步拉取）不是用户删除，不记。settings-data 的 recordDeletedIds 落进 settings */
+    if (!batch.full && typeof recordDeletedIds === 'function'
+        && (batch.deleteTaskIds.length || batch.deleteGroupIds.length)){
+      try { recordDeletedIds(batch.deleteGroupIds, batch.deleteTaskIds); } catch (_) {}
+    }
 
     try {
       await T.core.invoke('save_batch', { batch });

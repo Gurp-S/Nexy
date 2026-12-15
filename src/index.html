@@ -16,14 +16,14 @@
 <link rel="stylesheet" href="styles-menus.css">
 <link rel="stylesheet" href="styles-settings.css">
 <link rel="stylesheet" href="styles-detail.css">
-<link rel="stylesheet" href="styles-board.css"><link rel="stylesheet" href="styles-material.css">
+<link rel="stylesheet" href="styles-board.css"><link rel="stylesheet" href="styles-board-views.css"><link rel="stylesheet" href="styles-material.css">
 </head>
 <body>
 
 
 
 <div class="dock" id="dock">
-  <div class="rail" id="rail" title="点击展开"></div>
+  <div class="rail" id="rail" title="点击展开 · 按住上下拖动移动位置"></div>
 
   <div class="panel" id="panel">
     <!-- 自定义背景图层（2026-12-13 用户定）：当前黑白主题不变，只在底材层
@@ -206,12 +206,12 @@
             <button class="mini-btn" data-act="restore-backup">恢复</button>
           </div>
           <div class="set-row set-row--stack">
-            <div class="set-label"><span class="set-t">同步文件夹</span><span class="set-d">如网盘同步目录，留空不启用</span><span class="set-d" id="syncState">未启用</span></div>
-            <input class="sync-input" id="syncDirInput" type="text" placeholder="例如 D:\同步\Nexy" spellcheck="false">
-            <div class="set-btns">
-              <button class="mini-btn" data-act="pick-sync-dir">选择文件夹</button>
-              <button class="mini-btn" data-act="sync-now">保存并同步</button>
-            </div>
+            <div class="set-label"><span class="set-t">多设备同步</span><span class="set-d" id="syncState">未启用</span></div>
+            <div class="seg2" data-seg="syncKind"><button data-val="folder">文件夹</button><button data-val="webdav">WebDAV</button><button data-val="git">Git</button><button data-val="lan">局域网</button></div>
+            <div data-sync-pane="folder"><div class="set-d">网盘同步目录（如 OneDrive/坚果云本地文件夹），留空不启用</div><input class="sync-input" id="syncDirInput" type="text" placeholder="例如 D:\同步\Nexy" spellcheck="false"><div class="set-btns"><button class="mini-btn" data-act="pick-sync-dir">选择文件夹</button><button class="mini-btn" data-act="sync-now">保存并同步</button></div></div>
+            <div data-sync-pane="webdav" hidden><div class="set-d">坚果云 / Nextcloud 等 WebDAV；填目标文件夹地址</div><input class="sync-input" id="webdavUrlInput" type="text" placeholder="https://dav.example.com/nexy" spellcheck="false"><input class="sync-input" id="webdavUserInput" type="text" placeholder="用户名 / 邮箱" spellcheck="false"><input class="sync-input" id="webdavPassInput" type="password" placeholder="密码 / 应用专用密码" spellcheck="false"><div class="set-btns"><button class="mini-btn" data-act="sync-now">保存并同步</button></div></div>
+            <div data-sync-pane="git" hidden><div class="set-d">已配置远端与上游分支的本地 git 仓库目录，只读写 nexy-sync.json</div><input class="sync-input" id="gitDirInput" type="text" placeholder="例如 D:\sync\nexy-repo" spellcheck="false"><div class="set-btns"><button class="mini-btn" data-act="pick-git-dir">选择仓库目录</button><button class="mini-btn" data-act="sync-now">保存并同步</button></div></div>
+            <div data-sync-pane="lan" hidden><div class="set-d">同一局域网两台电脑直接互传，无需账号；一台点“开启配对”，另一台查找后输 6 位配对码</div><div class="set-btns"><button class="mini-btn" data-act="lan-host">开启配对</button><button class="mini-btn" data-act="lan-find">查找附近设备</button></div><div class="set-d" id="lanCode"></div><div id="lanFound" class="set-btns"></div><input class="sync-input" id="lanAddrInput" type="text" placeholder="对方地址，如 192.168.1.5:51234" spellcheck="false"><input class="sync-input" id="lanCodeInput" type="text" placeholder="6 位配对码" maxlength="6" spellcheck="false"><div class="set-btns"><button class="mini-btn" data-act="lan-pair">配对</button><button class="mini-btn" data-act="sync-now">立即同步</button></div><div class="set-d" id="lanPeers">尚未配对任何设备</div></div>
           </div>
           <div class="set-row">
             <div class="set-label"><span class="set-t">导出</span></div>
@@ -231,10 +231,8 @@
         </div></div>
 
         <div class="set-group"><h2>Agent / MCP</h2><div class="set-card">
-          <div class="set-row">
-            <div class="set-label"><span class="set-t">MCP 接入</span><span class="set-d">单工具 nexy · 本机 stdio，Agent 完成蓝勾</span></div>
-            <button class="mini-btn" data-act="copy-mcp-config">复制配置</button>
-          </div>
+          <div class="set-row"><div class="set-label"><span class="set-t">MCP 接入</span><span class="set-d">单工具 nexy · 本机 stdio，Agent 完成蓝勾</span><span class="set-d" id="mcpInstallState"></span></div><div class="set-btns"><button class="mini-btn" data-act="copy-mcp-config">复制配置</button><button class="mini-btn" data-act="mcp-install-clients">写入客户端</button></div></div>
+          <div class="set-row set-row--stack"><div class="set-label"><span class="set-t">命令行 nexy</span><span class="set-d">在用户 PATH 放转发器，终端可直接 nexy --mcp</span><span class="set-d" id="mcpCliState"></span></div><div class="set-btns"><button class="mini-btn" data-act="mcp-install-cli">安装 nexy 命令</button></div></div>
         </div></div>
 
         <div class="set-group"><h2>帮助与诊断</h2><div class="set-card">
@@ -254,7 +252,7 @@
           </div>
         </div></div>
 
-        <div class="set-foot" id="buildMark">Nexy 0.5.7 · 构建 2026-12-11 · 7d89c77</div>
+        <div class="set-foot" id="buildMark">Nexy 0.5.8 · 构建 2026-12-15 · 7d89c77</div>
       </div>
     </div>
 
@@ -286,6 +284,7 @@
         </div>
         <div class="cand-pop board-cand" id="boardCandPop" hidden></div>
       </div>
+      <div class="board-modes" data-tauri-drag-region="false" role="tablist" aria-label="视图"><button type="button" class="board-filter sel" data-board-mode="kanban">看板</button><button type="button" class="board-filter" data-board-mode="cal">日历</button><button type="button" class="board-filter" data-board-mode="time">时间线</button><button type="button" class="board-filter" data-board-mode="stats">复盘</button></div>
       <div class="board-filters" data-tauri-drag-region="false" role="group" aria-label="筛选与排序"><button type="button" class="board-filter sel" data-board-filter="all">全部</button><button type="button" class="board-filter" data-board-filter="today">今天</button><button type="button" class="board-filter" data-board-filter="overdue">逾期</button><span class="board-filter-sep" aria-hidden="true"></span><button type="button" class="board-filter sel" data-board-sort="time">按时间</button><button type="button" class="board-filter" data-board-sort="priority">按优先级</button></div>
     </div>
     <div class="board-main"><nav class="board-rail" id="boardRail" aria-label="分组"></nav><div class="board-cols" id="boardCols"></div></div>

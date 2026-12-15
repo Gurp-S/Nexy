@@ -10,7 +10,7 @@
    commit 在每次推送时更新为上一笔提交的短 SHA：标记值必须在推送
    前写死，无法自指当前提交，所以永远落后一笔，见 UNDERSTANDING.md。
    ============================================================ */
-const BUILD = { version:'0.5.7', date:'2026-12-11', commit:'7d89c77' };
+const BUILD = { version:'0.5.8', date:'2026-12-15', commit:'7d89c77' };
 window.__BUILD = BUILD;
 console.log('[Nexy build]', BUILD.version, BUILD.date, BUILD.commit);
 function renderBuildMark(){
@@ -29,6 +29,16 @@ const SET_DEFAULTS = {
   globalHotkeyOn:true,
   hotkeys:{ global:'Ctrl+Alt+N', add:'Ctrl+K', complete:'Ctrl+Enter', search:'Ctrl+F' },
   autoBackup:true, syncDir:'', dataUpdatedAt:0, lastSyncSeenAt:0, lastBackupAt:0, agentBadge:true,
+  /* 多设备同步传输：folder=同步文件夹 / webdav / git / lan（见 settings-data.js syncTransport） */
+  syncKind:'folder', webdavUrl:'', webdavUser:'', webdavPass:'', gitDir:'',
+  /* 局域网已配对设备：[{ name, addr, port, token }]（token 为对方 LAN 服务令牌） */
+  lanPeers:[],
+  /* 每日汇总（复盘用）：YYYY-MM-DD → { c:完成数, a:Agent 完成数, n:新建数 }，高水位保存，
+     清理已归档后历史仍在（见 settings-data.js flushStatsDaily） */
+  statsDaily:{},
+  /* 多设备合并（记录级 LWW）：删除墓碑 { groups:{id:ts}, tasks:{id:ts} }，
+     仅本机用户删除产生（store.js 保存 diff 时记），随快照与同步文件传播 */
+  tombstones:{ groups:{}, tasks:{} },
   /* 批次3 手势示意：false=首次展开弹一屏，关掉后 true 不再弹（设置可重看） */
   gestureGuideSeen:false,
   /* 自定义背景图（2026-12-13 用户定）：当前黑白主题不变，只加图片选项；
@@ -70,6 +80,24 @@ function mergeSettings(saved){
   }
   /* 0.5.6 数据安全：同步文件夹路径与时间戳兜底 */
   if (typeof m.syncDir !== 'string') m.syncDir = '';
+  /* 0.5.8 多设备同步传输配置兜底 */
+  m.syncKind = ['webdav', 'git', 'lan'].includes(m.syncKind) ? m.syncKind : 'folder';
+  for (const k of ['webdavUrl', 'webdavUser', 'webdavPass', 'gitDir']) if (typeof m[k] !== 'string') m[k] = '';
+  m.lanPeers = Array.isArray(m.lanPeers) ? m.lanPeers.filter(p =>
+    p && typeof p.addr === 'string' && typeof p.token === 'string' && Number(p.port) > 0
+  ).map(p => ({
+    name: typeof p.name === 'string' ? p.name : 'Nexy 设备',
+    addr: p.addr, port: Number(p.port), token: p.token,
+  })) : [];
+  const sd = {};
+  if (m.statsDaily && typeof m.statsDaily === 'object'){
+    for (const d of Object.keys(m.statsDaily)){
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+      const r = m.statsDaily[d] || {};
+      sd[d] = { c: Math.max(0, Math.floor(Number(r.c) || 0)), a: Math.max(0, Math.floor(Number(r.a) || 0)), n: Math.max(0, Math.floor(Number(r.n) || 0)) };
+    }
+  }
+  m.statsDaily = sd;
   m.gestureGuideSeen = m.gestureGuideSeen === true;
   /* 自定义背景：只认 data:image/ 且限长，非法/超大存值回落无图，不崩不撑爆库 */
   if (typeof m.bgImage !== 'string' || !m.bgImage.startsWith('data:image/') || m.bgImage.length > 2500000) m.bgImage = '';
@@ -77,6 +105,9 @@ function mergeSettings(saved){
   m.dataUpdatedAt = Number(m.dataUpdatedAt) || 0;
   m.lastSyncSeenAt = Number(m.lastSyncSeenAt) || 0;
   m.lastBackupAt = Number(m.lastBackupAt) || 0;
+  m.tombstones = (window.NexyDataSafety && window.NexyDataSafety.pruneTombstones)
+    ? window.NexyDataSafety.pruneTombstones(m.tombstones, Date.now(), 60)
+    : { groups:{}, tasks:{} };
   return m;
 }
 /* 启动时先 loadSettings 再渲染；SQLite 为主，缺失读 localStorage 兜底并迁移 */
@@ -214,11 +245,32 @@ function syncSettingsUI(){
     if (lab) lab.textContent = v;
   });
   view.querySelectorAll('[data-hotkey]').forEach(b => { b.textContent = settings.hotkeys[b.dataset.hotkey] || ''; });
-  const syncInput = document.getElementById('syncDirInput');
-  if (syncInput && document.activeElement !== syncInput) syncInput.value = settings.syncDir || '';
+  const setSyncVal = (id, v) => {
+    const el = document.getElementById(id);
+    if (el && document.activeElement !== el) el.value = v || '';
+  };
+  setSyncVal('syncDirInput', settings.syncDir);
+  setSyncVal('webdavUrlInput', settings.webdavUrl);
+  setSyncVal('webdavUserInput', settings.webdavUser);
+  setSyncVal('webdavPassInput', settings.webdavPass);
+  setSyncVal('gitDirInput', settings.gitDir);
+  const sk = ['webdav', 'git', 'lan'].includes(settings.syncKind) ? settings.syncKind : 'folder';
+  view.querySelectorAll('[data-sync-pane]').forEach(p => { p.hidden = p.dataset.syncPane !== sk; });
   const syncState = document.getElementById('syncState');
-  if (syncState) syncState.textContent = settings.syncDir
-    ? ('已启用 · ' + settings.syncDir) : '未启用（留空）';
+  const lanPeers = Array.isArray(settings.lanPeers) ? settings.lanPeers : [];
+  if (syncState){
+    const where = sk === 'webdav' ? (settings.webdavUrl || '').trim()
+      : sk === 'git' ? (settings.gitDir || '').trim()
+      : sk === 'lan' ? lanPeers.map(p => p.name || p.addr).join('、')
+      : (settings.syncDir || '').trim();
+    syncState.textContent = sk === 'lan'
+      ? (lanPeers.length ? ('已启用 · ' + where) : '未配对设备')
+      : (where ? ('已启用 · ' + where) : '未启用（留空）');
+  }
+  const lanPeersEl = document.getElementById('lanPeers');
+  if (lanPeersEl) lanPeersEl.textContent = lanPeers.length
+    ? ('已配对：' + lanPeers.map(p => (p.name || 'Nexy 设备') + '（' + p.addr + ':' + p.port + '）').join('、'))
+    : '尚未配对任何设备';
   const backupState = document.getElementById('backupState');
   if (backupState) backupState.textContent = settings.lastBackupAt
     ? ('上次备份 ' + new Date(settings.lastBackupAt).toLocaleString('zh-CN')) : '尚未备份';
@@ -232,11 +284,25 @@ function syncSettingsUI(){
   const bgClear = document.getElementById('bgClearBtn');
   if (bgClear) bgClear.hidden = !settings.bgImage;
   const ghkState = document.getElementById('globalHotkeyState');
-  if (ghkState) ghkState.textContent = !settings.globalHotkeyOn
-    ? '已关闭'
-    : (window.LiteNote && window.LiteNote.IS_TAURI
-      ? ('当前：' + (settings.hotkeys.global || ''))
-      : '网页预览不可用，桌面端生效');
+  if (ghkState){
+    const failed = typeof globalHotkeyFail !== 'undefined' ? globalHotkeyFail : '';
+    const cur = settings.hotkeys.global || '';
+    if (!settings.globalHotkeyOn){
+      ghkState.textContent = '已关闭';
+      ghkState.style.color = '';
+    } else if (!(window.LiteNote && window.LiteNote.IS_TAURI)){
+      ghkState.textContent = '网页预览不可用，桌面端生效';
+      ghkState.style.color = '';
+    } else if (failed){
+      ghkState.textContent = failed === cur
+        ? ('注册失败：' + cur + ' 可能被其他软件占用，可换个组合')
+        : ('当前：' + cur + '（' + failed + ' 注册失败，可能被其他软件占用）');
+      ghkState.style.color = 'var(--c-pending)';
+    } else {
+      ghkState.textContent = '当前：' + cur;
+      ghkState.style.color = '';
+    }
+  }
 }
 
 
@@ -246,6 +312,7 @@ function pruneArchived(){
   const days = settings.archiveDays || 30;
   const cutoff = Date.now() - days * 86400000;
   const before = tasks.length;
+  if (typeof flushStatsDaily === 'function') flushStatsDaily(); /* 清理前先固化每日统计，历史不随归档删除丢失 */
   tasks = tasks.filter(t => {
     if (!t.done) return true;
     const doneAt = t.completedAt || t.createdAt || 0;

@@ -98,7 +98,7 @@ const lineOf = (text, idx) => text.slice(0, idx).split('\n').length;
 // 回涨、单文件 <=320 行防再长成巨石（超了按区块再拆一个文件）。
 const EXPECTED_STYLES = ['styles-base.css', 'styles-shell.css', 'styles-composer.css',
   'styles-list.css', 'styles-subtask.css', 'styles-status.css', 'styles-popups.css',
-  'styles-archive.css', 'styles-menus.css', 'styles-settings.css', 'styles-detail.css', 'styles-board.css',
+  'styles-archive.css', 'styles-menus.css', 'styles-settings.css', 'styles-detail.css', 'styles-board.css', 'styles-board-views.css',
   'styles-material.css'];
 ok(styleHrefs.join(',') === EXPECTED_STYLES.join(','),
   `样式 seam：link 加载顺序应为 ${EXPECTED_STYLES.join(' > ')}，实际 ${styleHrefs.join(' > ') || '（无）'}`);

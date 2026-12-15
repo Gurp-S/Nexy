@@ -12,6 +12,8 @@ html[data-theme="day"][data-material="glass"]{
   --c-sh: 0 0 0 1px rgba(255,255,255,.48), 0 8px 22px -12px rgba(31,38,52,.22), 0 24px 48px -26px rgba(31,38,52,.22);
   --c-glass-hi: rgba(255,255,255,.62);
   --c-glass-edge: rgba(255,255,255,.42);
+  --c-glass-face: #fafbfd;                   /* 添加栏/看板输入面：不透明，盖住底层墨色胶囊（半透会叠出半圆/叠色圆） */
+  --c-glass-veil: rgba(246,247,250,.46);   /* 底图上的玻璃色罩：自定义背景/内置渐变与面板同一层 */
   --c-glass-bg:
     radial-gradient(120% 72% at 10% 0%, rgba(160,190,240,.86) 0%, transparent 62%),
     radial-gradient(92% 62% at 102% 30%, rgba(240,186,214,.78) 0%, transparent 64%),
@@ -24,6 +26,8 @@ html[data-theme="night"][data-material="glass"]{
   --c-sh: 0 0 0 1px rgba(255,255,255,.07), 0 10px 24px -12px rgba(0,0,0,.5), 0 24px 48px -26px rgba(0,0,0,.55);
   --c-glass-hi: rgba(255,255,255,.14);
   --c-glass-edge: rgba(255,255,255,.08);
+  --c-glass-face: #1c1c20;
+  --c-glass-veil: rgba(18,18,22,.50);
   --c-glass-bg:
     radial-gradient(120% 72% at 10% 0%, rgba(60,90,150,.78) 0%, transparent 62%),
     radial-gradient(92% 62% at 102% 30%, rgba(126,62,116,.6) 0%, transparent 64%),
@@ -31,14 +35,36 @@ html[data-theme="night"][data-material="glass"]{
     linear-gradient(160deg, #14161f 0%, #191b25 100%);
 }
 
+/* 玻璃下面板是半透的：列表底部渐隐提前到添加栏上缘收尽，
+   滚动到底的行文字不会透在添加栏胶囊四周（实心底时 mask 到 100% 才透明） */
+html[data-material="glass"]{
+  --mask-list: linear-gradient(to bottom,
+    transparent 0, rgba(0,0,0,.28) 18px, rgba(0,0,0,.68) 34px,
+    #000 var(--h-fade), #000 calc(100% - 56px),
+    rgba(0,0,0,.55) calc(100% - 40px), transparent calc(100% - 26px));
+}
+
 /* ---- 玻璃面高光：顶部内亮边 + 外缘描边（静态，不参与动画） ---- */
 html[data-material="glass"] .panel,
 html[data-material="glass"] .detail-side,
-html[data-material="glass"] .settings-view,
 html[data-material="glass"] .board-view{
   box-shadow: var(--c-sh), inset 0 1px 0 var(--c-glass-hi);
 }
 html[data-material="glass"] .panel{ background: var(--c-surface-solid); }
+/* 设置页盖在面板内部：透明继承面板那层玻璃，不再叠第二层半透明底/阴影 */
+html[data-material="glass"] .settings-view{ background: transparent; box-shadow: none; }
+/* 添加栏/看板输入面：用近实心玻璃面，避免底层墨色胶囊（日黑/夜白）透出来露半圆 */
+html[data-material="glass"] .cs-face-body,
+html[data-material="glass"] .cs-face-cap,
+html[data-material="glass"] .board-composer-inner{ background: var(--c-glass-face); }
+
+/* ---- 待办行：玻璃下与自定义背景同口径——行面透明，只有悬停/选中浮半透面，
+   文字直接落在连续玻璃底上，不再每行一块半透明圆角卡片叠出扇贝缺角 ---- */
+html[data-material="glass"] .task-row{ background: transparent; }
+html[data-material="glass"] .task:hover .task-row{ background: var(--bg-row-hover); }
+html[data-material="glass"] .task.has-sub-open .task-row{ background: var(--bg-row-hl); }
+html[data-material="glass"] .task-row::before{ background: var(--bg-row-hl); }
+html[data-material="glass"] .sub-gray i{ background: var(--bg-row-hl); }
 
 /* ---- C 预烘焙底图：A 不可用时只绘这一层；有自定义背景图时仍用用户图 ---- */
 body.mat-baked .panel-bg{ opacity:1; }
@@ -48,11 +74,19 @@ body.mat-baked .panel-bg:not(.has-bg)::before{
 }
 /* 亚克力生效时不给未设图的面板铺底图，让真实模糊透出来 */
 body.mat-acrylic .panel-bg:not(.has-bg){ opacity:0; }
+/* 浮卡/看板不在 .panel 内，没有 .panel-bg 子层：回退预烘焙时自己铺同一张底图 */
+body.mat-baked .detail-side,
+body.mat-baked .board-view{ background: var(--c-glass-bg); }
+/* 底图（内置渐变或自定义背景）上的玻璃色罩：两种背景走同一层，玻璃与背景是一体的 */
+html[data-material="glass"] .panel-bg::after{ background: var(--c-glass-veil); }
 
 /* ---- 玻璃模式下弹层保持更实的表面，保证小字可读 ---- */
 html[data-material="glass"] .view-menu,
 html[data-material="glass"] .cand-pop,
 html[data-material="glass"] .confirm-pop,
-html[data-material="glass"] .st-pop{
+html[data-material="glass"] .st-pop,
+html[data-material="glass"] .cal-pop,
+html[data-material="glass"] .ctx,
+html[data-material="glass"] .gg-card{
   background: color-mix(in srgb, var(--c-surface-solid) 88%, var(--c-bg));
 }

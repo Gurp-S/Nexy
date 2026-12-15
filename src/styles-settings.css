@@ -23,7 +23,6 @@
   position:absolute; inset:0; z-index:35; /* 分层：盖顶栏/添加栏浮层（z30），菜单弹窗 40+ 仍在其上 */
   display:flex; flex-direction:column;
   background: var(--c-surface-solid); /* 与主面板同实心底 */
-  border-radius: var(--r-panel); /* 四角圆角：贴边侧不再直角（2026-12-13 真机截图） */
   transform: translateX(24px);
   opacity:0; pointer-events:none; visibility:hidden;
   transition: transform 98ms var(--ease-out), opacity 98ms var(--ease-out),
@@ -76,6 +75,9 @@
    下分行：标题 + 说明占满整行，控件另起一行左对齐。 */
 .set-row--stack{ flex-direction:column; align-items:stretch; gap:6px; }
 .set-row--stack .seg2{ align-self:flex-start; }
+/* 多设备同步分型面板（文件夹 / WebDAV / Git）：显式 display 后需补 hidden 规则 */
+.set-row--stack > [data-sync-pane]{ display:grid; gap:6px; }
+.set-row--stack > [data-sync-pane][hidden]{ display:none; }
 .sw{
   width:34px; height:20px; flex:0 0 34px;
   border-radius:999px; background: var(--c-line-2);

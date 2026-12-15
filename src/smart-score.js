@@ -258,7 +258,17 @@ function _reasonInfoFromParts(t, cfg, r, nowMs, ctxArg){
      一段由次要理由（进行中/待确认等）补位，仍上限两段。
      只有高优先、无其他理由时整行不显示。打分权重/阈值不变。 */
   const highPri = r.parts.priority > 0 && t.priority === 1;
-  const repeatLabel = { daily: '每天', weekly: '每周', monthly: '每月' }[t.repeat];
+  const repeatLabel = (function(v){
+    if (!v) return '';
+    const done = v.startsWith('done:');
+    const p = (done ? v.slice(5) : v).split(':');
+    let base;
+    if (p[0] === 'weekly' && p[1]){
+      const ds = p[1].split(',').map(Number).sort((a, b) => a - b);
+      base = ds.join(',') === '1,2,3,4,5' ? '工作日' : '每周' + ds.map(d => '一二三四五六日'[d - 1] || '').join('/');
+    } else base = { daily: '每天', weekly: '每周', monthly: '每月' }[p[0]] || '';
+    return base ? (done ? base + '·完成后' : base) : '';
+  })(t.repeat);
   const repeatSeg = repeatLabel ? { v: 0, kind: 'due', text: repeatLabel + '重复' } : null;
   const overdueSeg = bucket.kind === 'overdue'
     ? { v: r.parts.due, kind: 'overdue', text: dueText } : null;
@@ -351,7 +361,11 @@ function computeNoveltyBonus(tasksArg, cfg, nowMs){
   const c = cfg || SMART_SCORE_DEFAULTS;
   const now = nowMs == null ? Date.now() : nowMs;
   if (!(c.noveltyBoost && c.noveltyBoost.enabled && tasksArg && tasksArg.length)) return 0;
-  const lastCreated = Math.max(...tasksArg.map(t => Number(t.createdAt) || 0));
+  let lastCreated = 0;
+  for (const t of tasksArg){
+    const c = Number(t.createdAt) || 0;
+    if (c > lastCreated) lastCreated = c;
+  }
   if (!(lastCreated > 0)) return 0;
   const gap = now - lastCreated;
   if (gap > 7 * 86400000) return c.noveltyBoost.gap7dBonus || 25;

@@ -1,6 +1,6 @@
 [package]
 name = "litenote"
-version = "0.5.7"
+version = "0.5.8"
 description = "贴边待办"
 edition = "2021"
 rust-version = "1.77"
@@ -26,6 +26,8 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio",
 tokio = { version = "1", features = ["rt"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# WebDAV 同步传输：复用已解析过的 reqwest 大版本；Windows 走 native-tls(SChannel)，不引入 OpenSSL/构建工具
+reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Dwm", "Win32_UI_Shell", "Win32_System_Time"] }

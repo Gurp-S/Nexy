@@ -1,0 +1,63 @@
+/* Nexy styles-board-views.css — 看板大窗视图切换（2026-12-15）：
+   日历 / 时间线 / 复盘三种只读视图（看板三列仍在 styles-board.css），
+   外加模式标签与筛选栏显隐规则；颜色全部走 token。 */
+/* ---- 视图切换（2026-12-15）：看板 / 日历 / 时间线 / 复盘 ---- */
+.board-modes{ display:flex; gap:2px; flex:0 0 auto; }
+.board-rail[hidden]{ display:none; }
+.board-view[data-mode]:not([data-mode="kanban"]) .board-filters{ display:none; }
+.board-view[data-mode="cal"] .board-cols,
+.board-view[data-mode="time"] .board-cols,
+.board-view[data-mode="stats"] .board-cols{
+  display:block; overflow:auto; padding:10px 14px 16px;
+}
+/* 日历（周一首列，每格最多 3 条 + 余数） */
+.bcal{ display:flex; flex-direction:column; gap:8px; height:100%; }
+.bcal-hd{ display:flex; align-items:center; gap:6px; }
+.bcal-title{ font-size: var(--fs-body); font-weight:600; color: var(--c-ink-1); }
+.bcal-hint{ margin-left:auto; font-size: var(--fs-micro); color: var(--c-ink-3); }
+.bcal-grid{ flex:1; display:grid; grid-template-columns: repeat(7, minmax(0,1fr)); grid-auto-rows: minmax(64px, 1fr); gap:4px; min-height:0; }
+.bcal-wd{ text-align:center; font-size: var(--fs-micro); color: var(--c-ink-3); line-height:18px; }
+.bcal-d{ min-width:0; overflow:hidden; border-radius: var(--r-inner); background: var(--c-fill); padding:3px 4px; display:flex; flex-direction:column; gap:2px; }
+.bcal-d.out{ background:transparent; }
+.bcal-d.today{ box-shadow: inset 0 0 0 1.5px var(--c-ink-1); }
+.bcal-dn{ font-size: var(--fs-micro); color: var(--c-ink-2); line-height:14px; }
+.bcal-d.today .bcal-dn{ color: var(--c-ink-1); font-weight:700; }
+.bcal-t{ border:0; background:transparent; padding:1px 3px; border-radius:4px; cursor:pointer; text-align:left; font-family:var(--f); font-size:10px; line-height:14px; color:var(--c-ink-1); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.bcal-t:hover{ background: var(--c-fill-2); }
+.bcal-t.done{ text-decoration:line-through; color:var(--c-ink-3); }
+.bcal-more{ font-size:10px; color:var(--c-ink-3); padding-left:3px; }
+/* 时间线（按日期分组，逾期在前） */
+.btl{ display:flex; flex-direction:column; gap:6px; }
+.btl-empty{ padding:24px; text-align:center; color:var(--c-ink-3); font-size:var(--fs-label); }
+.btl-day{ display:flex; gap:10px; padding:6px 4px; border-bottom:1px solid var(--c-line-2); }
+.btl-day.overdue .btl-date b{ color: var(--c-pending); }
+.btl-date{ flex:0 0 72px; display:flex; flex-direction:column; gap:2px; }
+.btl-date b{ font-size: var(--fs-label); color: var(--c-ink-1); }
+.btl-date span{ font-size: var(--fs-micro); color: var(--c-ink-3); }
+.btl-items{ flex:1; display:flex; flex-direction:column; gap:2px; min-width:0; }
+.btl-row{ display:flex; align-items:center; gap:8px; height:28px; padding:0 8px; border:0; border-radius: var(--r-inner); background:transparent; cursor:pointer; text-align:left; color:var(--c-ink-1); font-family:var(--f); font-size:var(--fs-label); }
+.btl-row:hover{ background: var(--c-fill); }
+.btl-dot{ flex:0 0 6px; width:6px; height:6px; border-radius:50%; background: var(--c-ink-3); }
+.btl-dot.p1{ background: var(--c-pending); }
+.btl-dot.p2{ background: var(--c-ongoing); }
+.btl-t{ flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.btl-g, .btl-st{ flex:0 0 auto; font-size: var(--fs-micro); color: var(--c-ink-3); }
+/* 复盘（统计卡 + 14 天柱状 + 分组分布） */
+.bst{ display:flex; flex-direction:column; gap:14px; }
+.bst-cards{ display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:8px; }
+.bst-card{ display:flex; flex-direction:column; gap:2px; padding:10px 12px; border-radius: var(--r-card); background: var(--c-fill); }
+.bst-v{ font-size: 22px; line-height:26px; font-weight:700; color:var(--c-ink-1); letter-spacing:-.02em; }
+.bst-k{ font-size: var(--fs-micro); color:var(--c-ink-3); }
+.bst-sec{ display:flex; flex-direction:column; gap:6px; }
+.bst-h{ font-size: var(--fs-micro); color:var(--c-ink-3); font-weight:600; }
+.bst-bars{ display:flex; align-items:flex-end; gap:6px; height:120px; padding:6px 8px 0; border-radius: var(--r-card); background: var(--c-fill); }
+.bst-bar{ flex:1; min-width:0; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:2px; }
+.bst-bar-f{ width:100%; max-width:18px; min-height:2px; border-radius:4px 4px 2px 2px; background: var(--c-accent); opacity:.85; }
+.bst-bar-n{ font-size:10px; color:var(--c-ink-2); line-height:12px; }
+.bst-bar-d{ font-size:10px; color:var(--c-ink-3); line-height:12px; }
+.bst-g{ display:flex; align-items:center; gap:8px; }
+.bst-gn{ flex:0 0 72px; font-size: var(--fs-micro); color:var(--c-ink-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.bst-gbar{ flex:1; height:6px; border-radius:999px; background: var(--c-fill); overflow:hidden; }
+.bst-gbar i{ display:block; height:100%; border-radius:inherit; background: var(--c-ink-3); }
+.bst-gv{ flex:0 0 24px; text-align:right; font-size: var(--fs-micro); color:var(--c-ink-2); }
+.bst-note{ font-size: var(--fs-micro); color:var(--c-ink-3); }

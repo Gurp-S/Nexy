@@ -44,11 +44,17 @@ function _listKey(el, seen){
   const n = seen.get(base) || 0; seen.set(base, n + 1);
   return base + '#' + n;
 }
-function _normHTML(el){
-  const c = el.cloneNode(true);
-  c.removeAttribute('style');
-  c.classList.remove('animating', 'flip-sib', 'flash', 'lift', 'drag-shift');
-  return c.outerHTML;
+const _ROW_TRANSIENT = ['animating', 'flip-sib', 'flash', 'lift', 'drag-shift'];
+/* 行节点比较：不 cloneNode/不序列化 outerHTML，直接比根元素 class（剔除瞬态类）
+   与 innerHTML；fresh 来自刚解析的模板，天然干净。 */
+function _cleanRowClass(el){
+  let out = '';
+  const cl = el.classList;
+  for (let i = 0; i < cl.length; i++){
+    const c = cl[i];
+    if (!_ROW_TRANSIENT.includes(c)) out += c + ' ';
+  }
+  return out;
 }
 function patchListHTML(html){
   const tpl = document.createElement('div');
@@ -60,11 +66,11 @@ function patchListHTML(html){
   const nodes = [ ...tpl.children].map(fresh => {
     const old = pool.get(_listKey(fresh, seenNew));
     if (!old) return fresh;
-    if (_normHTML(old) === _normHTML(fresh)) return old;
+    if (_cleanRowClass(old) === fresh.className && old.innerHTML === fresh.innerHTML) return old;
     /* 同 key 变行原地 morph（2026-12-12）：整节点替换触发
        content-visibility 重绘+子元素过渡，整表文字闪。保留节点，
        只换 class（保 animating/flip-sib）与 innerHTML。 */
-    const keep = ['animating','flip-sib','flash','lift','drag-shift'].filter(c => old.classList.contains(c));
+    const keep = _ROW_TRANSIENT.filter(c => old.classList.contains(c));
     old.className = fresh.className;
     keep.forEach(c => old.classList.add(c));
     if (old.innerHTML !== fresh.innerHTML) old.innerHTML = fresh.innerHTML;
@@ -87,8 +93,9 @@ function render(){
     /* 分组头只留发丝线+计数，视图名/数量在顶栏胶囊，不重复 */
     html += `<div class="sec"><span class="rule"></span></div>`;
     const reasons = active.reasons; /* 仅智能视图有（smartTasks 挂的 Map） */
+    const todayStr = localISO(new Date());
     html += active.map(t => taskHTML(t,
-      reasons && reasons.has(t.id) ? reasons.get(t.id) : undefined)).join('');
+      reasons && reasons.has(t.id) ? reasons.get(t.id) : undefined, todayStr)).join('');
   } else {
     const _emptyText = currentView.type === 'smart' ? '没有需要关注的任务'
       : currentView.type === 'today' ? '今天没有待办'
@@ -97,7 +104,11 @@ function render(){
   }
   /* 智能首页的“最近查看”小分区：样式与“已归档”折叠行一样，可折叠 */
   if (currentView.type === 'smart'){
-    const recents = recentViewed.map(id => tasks.find(t => t.id === id)).filter(Boolean);
+    let recents = [];
+    if (recentViewed.length){
+      const byId = new Map(tasks.map(t => [t.id, t]));
+      recents = recentViewed.map(id => byId.get(id)).filter(Boolean);
+    }
     if (recents.length){
       /* 折叠时懒渲染：只出计数行，不建隐藏 DOM（展开时 render 重跑再建）。 */
       html += `<button class="archive-btn${recentOpen ? ' open' : ''}" id="recentBtn">
@@ -108,25 +119,34 @@ function render(){
   /* 已归档 = 已完成任务 + 已完成子任务（标题子任务/小字父任务，点恢复）。
      子任务按父任务所在范围计；父任务本身已归档时不重复列其子任务。 */
   const todayStr = localISO(new Date());
-  const archParents = tasks.filter(t => !t.done && (
+  const inArchScope = t => (
     currentView.type === 'smart' || currentView.type === 'all' ? true
     : currentView.type === 'group' ? t.gid === currentView.gid
     : currentView.type === 'today' ? t.due === todayStr
-    : t.due && t.due < todayStr));
-  /* 折叠时懒渲染：只数已完成子任务个数，不收集/排序/建隐藏 DOM；
-     展开（archiveOpen）时才走 archivedSubItems + 拼条目，行为与旧版一致。 */
+    : !!(t.due && t.due < todayStr));
+  /* 折叠时懒渲染：只数已完成子任务个数，单遍扫描，不建隐藏中间数组；
+     展开（archiveOpen）时才收集 archParents、走 archivedSubItems + 拼条目。 */
   let archSubCount = 0;
+  let archParents = null;
   if (settings.subtasks){
-    for (const t of archParents)
-      for (const s of subtasksOf(t)) if (s.done) archSubCount++;
+    if (archiveOpen){
+      archParents = tasks.filter(t => !t.done && inArchScope(t));
+      for (const t of archParents)
+        for (const s of subtasksOf(t)) if (s.done) archSubCount++;
+    } else {
+      for (const t of tasks){
+        if (t.done || !inArchScope(t)) continue;
+        for (const s of subtasksOf(t)) if (s.done) archSubCount++;
+      }
+    }
   }
   const archTotal = arch.length + archSubCount;
   if (archTotal){
     let archEntries = '';
     if (archiveOpen){
-      const archSubs = settings.subtasks ? archivedSubItems(archParents) : [];
+      const archSubs = (settings.subtasks && archParents) ? archivedSubItems(archParents) : [];
       archEntries = [
-        ...arch.map(t => ({ at: Number(t.completedAt) || 0, html: taskHTML(t) })),
+        ...arch.map(t => ({ at: Number(t.completedAt) || 0, html: taskHTML(t, undefined, todayStr) })),
         ...archSubs.map(e => ({ at: e.completedAt, html: archSubHTML(e) })),
       ].sort((a, b) => b.at - a.at).map(x => x.html).join('');
     }

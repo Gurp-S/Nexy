@@ -63,8 +63,10 @@
   checkReminders();
   /* MCP 外部变更轮询：Agent 写库后面板自动重载（settings-data.js） */
   if (typeof startMcpWatch === 'function') startMcpWatch();
-  /* 首帧已出，再异步与同步文件夹对一次；失败不阻塞、不报错。 */
-  if (settings.syncDir) syncNow(true, true).catch(() => {});
+  /* 局域网配对：轮询配对事件与对方推送（settings-data.js） */
+  if (typeof startLanWatch === 'function') startLanWatch();
+  /* 首帧已出，再异步与同步通道对一次（文件夹/WebDAV/Git/局域网）；失败不阻塞、不报错。 */
+  if (typeof syncConfigured === 'function' && syncConfigured()) syncNow(true, true).catch(() => {});
 
   /* 4. 通知 Rust 侧完成托盘/置顶/贴边（因为 setup 在本机不触发） */
   if (window.LiteNote && window.LiteNote.IS_TAURI){

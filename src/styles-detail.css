@@ -193,16 +193,18 @@ html[data-material="solid"]{ --c-surface: var(--c-surface-solid); }
 /* ============================================================
    11. 减少动效偏好
    ============================================================ */
-@media (prefers-reduced-motion: reduce){
-  *{ transition-duration: 1ms !important; animation-duration: 1ms !important; }
-}
+/* 不再用 @media (prefers-reduced-motion: reduce) 全局压 1ms：
+   Windows 关闭“动画效果”（SPI_GETCLIENTAREAANIMATION=0）时 WebView2 会把
+   该媒体查询置为 reduce，用户在本应用里选的“动画：流畅（full）”会被系统开关
+   直接抹成瞬间完成。动效强弱由本应用设置 full/reduced/off 统一接管（见
+   body.anim-reduced / body.anim-off 覆盖规则）。 */
 
 /* G2 连续曲率定版（用户 2026-12-12 看 A/B 选原生）：只用原生
    corner-shape:squircle，动画全程不切 round。Chromium 139+（含新版
    WebView2）支持；旧浏览器自动回落 border-radius 普通圆角，不破版。
    只给大表面，控件小圆角保持普通圆弧避免发糊。 */
 @supports (corner-shape: squircle){
-  .panel, .detail-side, .detail-card, .settings-view,
+  .panel, .detail-side, .detail-card,
   .task, .sg-top, .sg-bot,
   .cand-pop, .gmenu, .st-pop, .confirm-pop, .cal-pop, .view-menu{
     corner-shape: squircle;

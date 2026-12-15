@@ -8,6 +8,7 @@
    网页预览：全局键/系统通知不可用，降级为 toast，不报错。
    ============================================================ */
 let _registeredGlobalCombo = '';
+let globalHotkeyFail = ''; /* 最近一次注册失败的组合；空串=正常。失败不在启动时弹 toast，只在设置页显示 */
 async function applyGlobalHotkey(notifyUser, prevCombo){
   const combo = settings.hotkeys && settings.hotkeys.global;
   const hk = window.LiteNote && window.LiteNote.hotkey;
@@ -22,21 +23,26 @@ async function applyGlobalHotkey(notifyUser, prevCombo){
   if (!settings.globalHotkeyOn){
     if (_registeredGlobalCombo) await hk.unregister(_registeredGlobalCombo);
     _registeredGlobalCombo = '';
+    globalHotkeyFail = '';
+    if (typeof syncSettingsUI === 'function') syncSettingsUI();
     if (notifyUser) toast('全局快捷键已关闭');
     return true;
   }
   if (!combo) return false;
-  if (_registeredGlobalCombo === combo) return true;
+  if (_registeredGlobalCombo === combo){ globalHotkeyFail = ''; return true; }
   try {
     await hk.register(combo, e => {
       if (e && e.state && e.state !== 'Pressed') return;
       wakeForCapture();
     });
     _registeredGlobalCombo = combo;
+    globalHotkeyFail = '';
+    if (typeof syncSettingsUI === 'function') syncSettingsUI();
     return true;
   } catch (err) {
     console.warn('global shortcut register failed', err);
-    toast('全局快捷键 ' + combo + ' 注册失败，可能被其他软件占用');
+    /* 不弹 toast（启动时用户并未操作）：状态记录给设置页“全局唤出”一行显示 */
+    globalHotkeyFail = combo;
     /* 改键失败时尝试恢复旧组合 */
     if (prevCombo && prevCombo !== combo){
       try {
@@ -47,6 +53,7 @@ async function applyGlobalHotkey(notifyUser, prevCombo){
         _registeredGlobalCombo = prevCombo;
       } catch (_) {}
     }
+    if (typeof syncSettingsUI === 'function') syncSettingsUI();
     return false;
   }
 }
@@ -87,6 +94,7 @@ async function checkReminders(){
   try {
     const now = Date.now();
     let changed = false;
+    const fired = [];
     for (const t of tasks){
       const decision = window.NexyCapture.reminderDecision(t, now);
       if (decision === 'expire'){
@@ -95,23 +103,41 @@ async function checkReminders(){
       } else if (decision === 'fire'){
         t.remindedAt = now; /* 先标记，只弹一次 */
         changed = true;
-        const title = 'Nexy 提醒';
-        const body = t.title + (t.due ? '（截止 ' + fmtDue(t.due) + '）' : '');
-        let sent = false;
-        if (settings.winNotify && window.LiteNote && window.LiteNote.notify){
-          sent = await window.LiteNote.notify.send(title, body);
-        }
-        if (!sent){
-          /* 通知不可用/关闭：只弹独立 toast。详情开着时用户正在编辑，
-             不滚动列表、不给行加 flash 动画——旧版 scrollIntoView+flash
-             与 toast 同帧发生，整表文字像闪一下。详情关着才定位高亮。 */
-          toast('提醒：' + t.title);
-          const row = !detailId && listEl.querySelector(`.task[data-id="${t.id}"]`);
-          if (row){
-            row.scrollIntoView({ block:'nearest', behavior:'smooth' });
-            row.classList.add('flash');
-            setTimeout(() => row.classList.remove('flash'), 1200);
-          }
+        fired.push(t);
+      }
+    }
+    if (fired.length){
+      const title = 'Nexy 提醒';
+      const body = fired.length === 1
+        ? fired[0].title + (fired[0].due ? '（截止 ' + fmtDue(fired[0].due) + '）' : '')
+        : ('有 ' + fired.length + ' 条提醒：' + fired.slice(0, 3).map(x => x.title).join('、')
+           + (fired.length > 3 ? ' 等' : ''));
+      let sent = false;
+      if (settings.winNotify && window.LiteNote && window.LiteNote.notify){
+        sent = await window.LiteNote.notify.send(title, body);
+      }
+      /* 面板内合并成一条提示（一次错过多条也不刷屏），带“稍后10分钟”：
+         把本批任务推到 10 分钟后重新提醒；到点后再走同一套判断 */
+      const SNOOZE_MS = 10 * 60 * 1000;
+      toast(fired.length === 1 ? ('提醒：' + body) : body, {
+        label: '稍后10分钟',
+        fn: () => {
+          const at = Date.now() + SNOOZE_MS;
+          for (const t of fired){ if (!t.done){ t.remindAt = at; t.remindedAt = 0; } }
+          persist();
+          toast('已推迟 10 分钟');
+        },
+      });
+      if (!sent){
+        /* 通知不可用/关闭：定位第一条。详情开着时用户正在编辑，
+           不滚动列表、不给行加 flash 动画——旧版 scrollIntoView+flash
+           与 toast 同帧发生，整表文字像闪一下。详情关着才定位高亮。 */
+        const t0 = fired[0];
+        const row = !detailId && listEl.querySelector(`.task[data-id="${t0.id}"]`);
+        if (row){
+          row.scrollIntoView({ block:'nearest', behavior:'smooth' });
+          row.classList.add('flash');
+          setTimeout(() => row.classList.remove('flash'), 1200);
         }
       }
     }

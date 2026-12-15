@@ -1,4 +1,6 @@
 pub mod mcp;
+pub mod mcp_install;
+pub mod lan;
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -78,6 +80,8 @@ impl WindowGeom {
 }
 static CURRENT_GEOM: AtomicU64 = AtomicU64::new(0);
 static LOGICAL_H: AtomicU64 = AtomicU64::new(PANEL_H as u64); /* 显示变化重贴边时保留逻辑高 */
+static RAIL_RATIO_BITS: AtomicU64 = AtomicU64::new(0);        /* 窄条纵向位置比例 0..1（f64 bits） */
+static RAIL_RATIO_LOADED: AtomicBool = AtomicBool::new(false);
 
 /* ============================================================
    文件系统命令
@@ -199,6 +203,106 @@ fn read_text_file(path: String) -> Result<Option<String>, String> {
     }
 }
 
+/* ============================================================
+   多设备同步传输（0.5.8）：WebDAV 与 Git。
+   只提供最小 pull/push 通道，快照合并逻辑全在 JS（data-safety.js）。
+   ============================================================ */
+
+/// WebDAV 单文件读写：GET 取 nexy-sync.json（404 → None），PUT 覆盖写。
+/// 只接受 http/https；Basic 认证；15s 超时。错误带 HTTP 状态码/原因。
+#[tauri::command]
+async fn webdav_request(
+    url: String,
+    method: String,
+    user: String,
+    pass: String,
+    body: Option<String>,
+) -> Result<Option<String>, String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("WebDAV 地址需以 http:// 或 https:// 开头".into());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut req = match method.as_str() {
+        "GET" => client.get(&url),
+        "PUT" => client.put(&url).body(body.unwrap_or_default()),
+        _ => return Err("不支持的 WebDAV 方法".into()),
+    };
+    if !user.is_empty() || !pass.is_empty() {
+        req = req.basic_auth(&user, Some(&pass));
+    }
+    let resp = req.send().await.map_err(|e| format!("WebDAV 请求失败：{e}"))?;
+    let status = resp.status();
+    if method == "GET" {
+        if status.as_u16() == 404 {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            return Err(format!("WebDAV 读取失败：HTTP {}", status.as_u16()));
+        }
+        return Ok(Some(resp.text().await.map_err(|e| e.to_string())?));
+    }
+    if !status.is_success() {
+        return Err(format!("WebDAV 写入失败：HTTP {}", status.as_u16()));
+    }
+    Ok(None)
+}
+
+/// Git 同步传输：dir 是本地仓库目录（已配置远端与上游分支）。
+/// 只调系统 git，只动 nexy-sync.json；失败信息透传 git stderr。
+/// pull：fetch 后硬重置到上游（工作目录只是同步缓冲，真数据在 SQLite，
+/// 内容合并由前端完成）；push：add + commit + push，供前端写文件后调用。
+#[tauri::command]
+fn git_sync(dir: String, op: String) -> Result<(), String> {
+    let run = |args: &[&str]| -> Result<std::process::Output, String> {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(args)
+            .output()
+            .map_err(|e| {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    "未找到 git，请先安装 Git 或改用其它同步方式".to_string()
+                } else {
+                    e.to_string()
+                }
+            })
+    };
+    let check = |out: std::process::Output, what: &str| -> Result<(), String> {
+        if out.status.success() {
+            return Ok(());
+        }
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(format!("{what}失败：{}", if err.is_empty() { "git 返回非零退出码".to_string() } else { err }))
+    };
+    match op.as_str() {
+        "pull" => {
+            check(run(&["fetch", "--quiet"])?, "git fetch ")?;
+            check(run(&["reset", "--hard", "--quiet", "@{u}"])?, "git 重置到上游")?;
+            Ok(())
+        }
+        "push" => {
+            check(run(&["add", "--", "nexy-sync.json"])?, "git add ")?;
+            let commit = run(&["commit", "-m", "nexy sync", "--quiet", "--", "nexy-sync.json"])?;
+            if !commit.status.success() {
+                let out = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&commit.stdout),
+                    String::from_utf8_lossy(&commit.stderr)
+                );
+                if !out.contains("nothing to commit") && !out.contains("没有要提交") && !out.contains("無需提交") {
+                    return Err(format!("git commit 失败：{}", out.trim()));
+                }
+            }
+            check(run(&["push", "--quiet"])?, "git push ")?;
+            Ok(())
+        }
+        _ => Err("不支持的 git 同步操作".into()),
+    }
+}
+
 fn backup_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     let dir = app
         .path()
@@ -293,6 +397,8 @@ struct GroupRow {
     name: String,
     sort: i64,
     fixed: i64,
+    #[serde(default)]
+    updated_at: i64,
 }
 
 #[derive(Deserialize)]
@@ -321,6 +427,8 @@ struct TaskRow {
     completed_by: String,
     #[serde(default)]
     repeat: String,
+    #[serde(default)]
+    updated_at: i64,
 }
 
 #[derive(Deserialize)]
@@ -405,16 +513,17 @@ async fn save_batch(app: AppHandle, batch: SaveBatch) -> Result<(), String> {
 
     for g in &batch.groups {
         exec!(sqlx::query(
-            "INSERT OR REPLACE INTO groups(id,name,sort,fixed) VALUES(?,?,?,?)"
+            "INSERT OR REPLACE INTO groups(id,name,sort,fixed,updated_at) VALUES(?,?,?,?,?)"
         )
         .bind(&g.id)
         .bind(&g.name)
         .bind(g.sort)
-        .bind(g.fixed));
+        .bind(g.fixed)
+        .bind(g.updated_at));
     }
     for t in &batch.tasks {
         exec!(sqlx::query(
-            "INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            "INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         )
         .bind(&t.id)
         .bind(&t.gid)
@@ -437,7 +546,8 @@ async fn save_batch(app: AppHandle, batch: SaveBatch) -> Result<(), String> {
         .bind(t.remind_at)
         .bind(t.reminded_at)
         .bind(&t.completed_by)
-        .bind(&t.repeat));
+        .bind(&t.repeat)
+        .bind(t.updated_at));
     }
     for f in &batch.files {
         exec!(sqlx::query(
@@ -503,6 +613,33 @@ fn work_area(window: &WebviewWindow) -> (i32, i32, i32, i32, f64) {
     }
 }
 
+/// 窄条纵向位置持久化：app_data_dir/rail-pos.txt 存 0..1 比例（可移动区间内，
+/// 0.5 = 居中默认）。存比例而非绝对 y：工作区高度/分辨率/任务栏变化后重新映射不丢位。
+fn rail_ratio_path(window: &WebviewWindow) -> Option<std::path::PathBuf> {
+    window.app_handle().path().app_data_dir().ok().map(|d| d.join("rail-pos.txt"))
+}
+fn rail_ratio(window: &WebviewWindow) -> f64 {
+    if !RAIL_RATIO_LOADED.load(Ordering::SeqCst) {
+        let r = rail_ratio_path(window)
+            .and_then(|p| fs::read_to_string(p).ok())
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v >= 0.0 && *v <= 1.0)
+            .unwrap_or(0.5);
+        RAIL_RATIO_BITS.store(r.to_bits(), Ordering::SeqCst);
+        RAIL_RATIO_LOADED.store(true, Ordering::SeqCst);
+    }
+    f64::from_bits(RAIL_RATIO_BITS.load(Ordering::SeqCst))
+}
+fn save_rail_ratio(window: &WebviewWindow, ratio: f64) {
+    let r = ratio.clamp(0.0, 1.0);
+    RAIL_RATIO_BITS.store(r.to_bits(), Ordering::SeqCst);
+    RAIL_RATIO_LOADED.store(true, Ordering::SeqCst);
+    if let Some(p) = rail_ratio_path(window) {
+        if let Some(dir) = p.parent() { let _ = fs::create_dir_all(dir); }
+        let _ = fs::write(p, format!("{:.4}", r));
+    }
+}
+
 /// 当前逻辑高度只认 LOGICAL_H（默认 400、仅用户拖高时更新）。
 /// 禁止用 inner_size/scale_factor 反推：远程分辨率/DPI 跳变时两者
 /// 曾不一致，反推把 400 压到下限 260 并写回，面板变近方形、
@@ -559,12 +696,16 @@ fn apply_window_state(window: &WebviewWindow, geom: WindowGeom, height: Option<u
     let pw = (w as f64 * scale).round() as i32;
     let ph = (h as f64 * scale).round() as i32;
     let x = wr - pw; // 工作区右缘贴边
-    let y_raw = if POSITIONED.load(Ordering::SeqCst) {
-        window.outer_position().map(|p| p.y).unwrap_or(wt + ((wb - wt) - ph) / 2)
+    let lo = wt;
+    let hi = (wb - ph).max(wt);
+    /* 首次定位、或从看板回贴边：按保存的纵向比例落位（默认 0.5 居中）；
+       其余保持当前 y（标题栏拖窗、窄条上下拖动都直接移动了窗口）。 */
+    let from_board = WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst)) == WindowGeom::Board;
+    let y = if POSITIONED.load(Ordering::SeqCst) && !from_board {
+        window.outer_position().map(|p| p.y).unwrap_or(lo + (hi - lo) / 2).clamp(lo, hi)
     } else {
-        wt + ((wb - wt) - ph) / 2
+        (lo as f64 + (hi - lo) as f64 * rail_ratio(window)).round() as i32
     };
-    let y = y_raw.clamp(wt, (wb - ph).max(wt));
     // 几何已到位就不重复 SetWindowPos：重复 resize 会让透明窗重绘闪一帧
     // （设置页 applyPanelWidth、详情切换等都会发同状态命令）。
     let already = window.outer_position().map(|p| (p.x - x).abs() <= 1 && (p.y - y).abs() <= 1).unwrap_or(false)
@@ -717,6 +858,45 @@ fn move_resize_to(window: &WebviewWindow, x: i32, y: i32, w: u32, h: u32) {
 #[tauri::command]
 fn set_window_state(window: WebviewWindow, state: String, height: Option<u32>) -> Result<(), String> {
     apply_window_state(&window, WindowGeom::parse(&state)?, height);
+    Ok(())
+}
+
+/// 窄条拖动（收起态）：dy 为本次指针移动量（CSS px，正向下）。
+/// 只改纵向位置（尺寸不变、右缘仍贴屏），夹在当前显示器工作区内；
+/// commit=true 时把当前位置换算成比例落盘。不改命中区、不触发重绘 resize。
+#[tauri::command]
+fn move_rail(window: WebviewWindow, dy: f64, commit: bool) -> Result<(), String> {
+    let (_wl, wt, _wr, wb, scale) = work_area(&window);
+    let ph = window.inner_size().map(|s| s.height as i32).unwrap_or(0);
+    let lo = wt;
+    let hi = (wb - ph).max(wt);
+    let cur = window.outer_position().map(|p| p.y).unwrap_or(lo);
+    let step = if dy.is_finite() { (dy * scale).round() as i32 } else { 0 };
+    let y = (cur + step).clamp(lo, hi);
+    if y != cur {
+        #[cfg(target_os = "windows")]
+        unsafe {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+            };
+            if let Ok(hwnd) = window.hwnd() {
+                let h = hwnd.0 as *mut core::ffi::c_void;
+                let x = window.outer_position().map(|p| p.x).unwrap_or(0);
+                SetWindowPos(h, std::ptr::null_mut(), x, y, 0, 0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let x = window.outer_position().map(|p| p.x).unwrap_or(0);
+            let _ = window.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(x, y)));
+        }
+        POSITIONED.store(true, Ordering::SeqCst);
+    }
+    if commit && CURRENT_GEOM.load(Ordering::SeqCst) == WindowGeom::Collapsed.code() {
+        let ratio = if hi > lo { (y - lo) as f64 / (hi - lo) as f64 } else { 0.5 };
+        save_rail_ratio(&window, ratio);
+    }
     Ok(())
 }
 
@@ -909,6 +1089,16 @@ pub fn run() {
             stat_file,
             write_text_file,
             read_text_file,
+            webdav_request,
+            git_sync,
+            lan::lan_server_start,
+            lan::lan_set_local_snapshot,
+            lan::lan_host_begin,
+            lan::lan_find_hosts,
+            lan::lan_pair,
+            lan::lan_poll,
+            lan::lan_fetch,
+            lan::lan_push,
             write_backup,
             list_backups,
             read_backup,
@@ -916,11 +1106,14 @@ pub fn run() {
             reveal_in_folder,
             open_parent_folder,
             set_window_state,
+            move_rail,
             set_material,
             toggle_visible,
             show_panel,
             init_dock,
-            mcp_config_text
+            mcp_config_text,
+            mcp_install::mcp_install_clients,
+            mcp_install::mcp_install_cli
         ])
         .on_window_event(|window, event| {
             match event {
@@ -979,11 +1172,41 @@ fn mcp_config_text() -> String {
     mcp::config_text()
 }
 
+/// Windows 真实系统 build 号（RtlGetVersion 不受 GetVersionExW 的兼容性垫片影响）。
+#[cfg(target_os = "windows")]
+fn windows_build_number() -> u32 {
+    #[repr(C)]
+    struct OsVersionInfoW {
+        size: u32,
+        major: u32,
+        minor: u32,
+        build: u32,
+        platform: u32,
+        csd: [u16; 128],
+    }
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn RtlGetVersion(info: *mut OsVersionInfoW) -> i32;
+    }
+    let mut v = OsVersionInfoW {
+        size: std::mem::size_of::<OsVersionInfoW>() as u32,
+        major: 0,
+        minor: 0,
+        build: 0,
+        platform: 0,
+        csd: [0; 128],
+    };
+    unsafe { RtlGetVersion(&mut v); }
+    v.build
+}
+
 /// 材质切换（用户 2026-12-14 定：A+C，默认 A 原生亚克力，失败回落 C 预烘焙）。
 /// mode = "glass" | "solid"；dark 仅影响亚克力着色。
 /// 返回实际生效材质："acrylic" | "baked" | "solid"，前端据此挂 mat-* 类。
-/// 远程桌面会话（SM_REMOTESESSION）下 DWM 亚克力不生效，直接返回 baked，
-/// 不让面板发灰；apply_acrylic 报错同样回落 baked。
+/// 仅 Windows 11（build >= 22000，DWM 系统 backdrop）尝试亚克力：Windows 10 的
+/// SWCA 亚克力叠在 transparent WebView2 上会把整窗画成死灰（2026-12-15 实机卡死），
+/// 因此 Win10 一律回落 baked（预烘焙玻璃）。远程桌面会话（SM_REMOTESESSION）同理。
+/// apply_acrylic 报错同样回落 baked。
 #[tauri::command]
 fn set_material(window: WebviewWindow, mode: String, dark: bool) -> String {
     if mode == "solid" {
@@ -998,7 +1221,7 @@ fn set_material(window: WebviewWindow, mode: String, dark: bool) -> String {
         use windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
         const SM_REMOTESESSION: i32 = 0x1000;
         let remote = unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0;
-        if !remote {
+        if !remote && windows_build_number() >= 22000 {
             // 日间浅白罩 / 夜间深灰罩（ARGB，alpha 越低越透）
             let tint: (u8, u8, u8, u8) = if dark { (22, 22, 26, 168) } else { (246, 247, 250, 158) };
             if window_vibrancy::apply_acrylic(&window, Some(tint)).is_ok() {

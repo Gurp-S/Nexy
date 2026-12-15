@@ -33,6 +33,15 @@ ok(store.includes('getMcpRev') && store.includes('isSavePending'), '面板轮询
 ok(index.includes('copy-mcp-config') && index.includes('Agent / MCP'), '设置页 MCP 入口');
 ok(settingsData.includes('copy-mcp-config') && settingsData.includes('startMcpWatch'), '复制配置 + 外部变更重载');
 ok(boot.includes('startMcpWatch()'), '启动开启 MCP 轮询');
+/* 0.5.8 不发布 npm：应用内一键接入（写客户端配置 / WindowsApps 转发器） */
+const mi = read('src-tauri/src/mcp_install.rs');
+ok(lib.includes('pub mod mcp_install') && lib.includes('mcp_install_clients') && lib.includes('mcp_install_cli'),
+  'lib 注册 mcp_install 命令');
+ok(main.includes('"--install-cli"') && main.includes('install_cli'), '同 exe --install-cli 入口');
+ok(mi.includes('entry("mcpServers")') && mi.includes('.nexy-bak'), '写客户端配置只合并 nexy 且先备份');
+ok(mi.includes('未改动') && !mi.includes('remove_file(&target.path)'), '非法 JSON 拒写且不删原文件');
+ok(index.includes('data-act="mcp-install-clients"') && index.includes('data-act="mcp-install-cli"'), '设置页两个接入按钮');
+ok(settingsData.includes("'mcp-install-clients'") && settingsData.includes("'mcp-install-cli'"), '前端两个接入动作');
 
 console.log(`check-mcp: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

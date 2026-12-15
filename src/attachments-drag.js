@@ -117,6 +117,7 @@ function persist(){
   if (typeof scheduleReminders === 'function') scheduleReminders();
   /* 0.5.6：数据变更打时间戳，防抖写自动备份 + 同步文件 */
   if (typeof settings !== 'undefined' && settings){
+    if (typeof flushStatsDaily === 'function') flushStatsDaily(); /* 删除/变更前先固化当日统计 */
     settings.dataUpdatedAt = _applyingSnapshotAt || Date.now();
     scheduleDataSafety();
   }

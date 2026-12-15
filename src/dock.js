@@ -67,25 +67,51 @@ async function setOpen(v){
     dockAnimTimer = setTimeout(() => dock.classList.remove('animating'), 320);
     dock.classList.remove('open'); /* 面板纯 transform 滑出 250ms，窗口不动 */
     if (window.LiteNote && window.LiteNote.IS_TAURI){
-      const collapseStartedAt = Date.now();
       await new Promise(r => setTimeout(r, 270));
       if (gen !== dockGen || openState) return; /* 期间又展开，不再缩窗 */
       try { await window.LiteNote.win.collapse(); } catch (err) { window.__err.push('collapse failed: ' + err); }
-      setTimeout(() => {
-        if (!openState && lastMouseEnterAt > collapseStartedAt) setOpen(true);
-      }, 400);
     }
   }
 }
-/* 窄条：悬停 80ms 或点击展开 */
-let railTimer = 0;
+/* 窄条：单击展开；按住上下拖动 = 移动纵向位置（2026-12-15 用户定，方案 A）。
+   不再悬停自动展开：悬停计时会抢在按下之前展开成面板，无法拖动。
+   拖动用 screenY 差值（窗口跟随移动时 clientY 会被带着漂，screenY 不会），
+   每次移动把 dy（CSS px）交 Rust 改窗口 y（只动纵向、贴右缘、夹在工作区内），
+   松手 commit 一次落盘位置比例；没移动就当单击展开。 */
 const railEl = document.getElementById('rail');
-railEl.addEventListener('mouseenter', () => {
-  clearTimeout(railTimer);
-  railTimer = setTimeout(() => setOpen(true), 80);
-});
-railEl.addEventListener('mouseleave', () => clearTimeout(railTimer));
-railEl.addEventListener('click', () => { clearTimeout(railTimer); setOpen(true); });
+(() => {
+  let railDrag = null; /* { id, startY, lastY, moved } */
+  const canMove = () => !!(window.LiteNote && window.LiteNote.IS_TAURI && window.LiteNote.invoke);
+  railEl.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || openState) return;
+    e.preventDefault();
+    railDrag = { id: e.pointerId, startY: e.screenY, lastY: e.screenY, moved: false };
+    try { railEl.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  railEl.addEventListener('pointermove', e => {
+    if (!railDrag || e.pointerId !== railDrag.id) return;
+    if (!railDrag.moved && Math.abs(e.screenY - railDrag.startY) < 4) return;
+    railDrag.moved = true;
+    railEl.classList.add('dragging');
+    const dy = e.screenY - railDrag.lastY;
+    if (!dy) return;
+    railDrag.lastY = e.screenY;
+    if (canMove()) window.LiteNote.invoke('move_rail', { dy, commit: false }).catch(() => {});
+  });
+  const endRailDrag = e => {
+    if (!railDrag || e.pointerId !== railDrag.id) return;
+    const d = railDrag; railDrag = null;
+    railEl.classList.remove('dragging');
+    try { railEl.releasePointerCapture(d.id); } catch (_) {}
+    if (d.moved){
+      if (canMove()) window.LiteNote.invoke('move_rail', { dy: 0, commit: true }).catch(() => {});
+      return; /* 拖动结束不触发展开 */
+    }
+    setOpen(true); /* 没移动 = 单击展开 */
+  };
+  railEl.addEventListener('pointerup', endRailDrag);
+  railEl.addEventListener('pointercancel', endRailDrag);
+})();
 /* ============================================================
    自动收起：鼠标离开整个窗口 500ms 后收起，移回则取消。
    保护：编辑中、3 秒内刚打过字、有弹窗打开
@@ -93,7 +119,6 @@ railEl.addEventListener('click', () => { clearTimeout(railTimer); setOpen(true);
    Esc 与托盘菜单仍可收起（备用）。
    ============================================================ */
 let autoCollapseTimer = 0, mouseOutside = false, pointerDown = false;
-let lastMouseEnterAt = 0; /* 最近一次 mouseenter 的时间戳，供收起复核判断“鼠标是否在滑块期间回来” */
 document.addEventListener('mousedown', () => { pointerDown = true; }, true);
 document.addEventListener('mouseup', () => { pointerDown = false; }, true);
 /* pointerDown 卡住的 bug：标题栏拖窗口时在窗外松手，document 收不到 mouseup，
@@ -134,7 +159,7 @@ function armAutoCollapse(){
   if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) ae.blur();
   if (openState) scheduleAutoCollapse(500);
 }
-function disarmAutoCollapse(){ mouseOutside = false; lastMouseEnterAt = Date.now(); pointerDown = false; cancelAutoCollapse(); }
+function disarmAutoCollapse(){ mouseOutside = false; pointerDown = false; cancelAutoCollapse(); }
 document.documentElement.addEventListener('mouseleave', armAutoCollapse);
 document.documentElement.addEventListener('mouseenter', disarmAutoCollapse);
 document.addEventListener('mouseout', e => { if (!e.relatedTarget) armAutoCollapse(); });

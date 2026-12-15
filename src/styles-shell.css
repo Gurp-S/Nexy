@@ -48,7 +48,7 @@ html.web-preview .dock{ background: var(--c-surface-solid); }
 html.web-preview .dock.detail-open{
   width:500px; overflow:visible; background:transparent; box-shadow:none;
 }
-html.web-preview .panel, html.web-preview .settings-view{ border-radius: var(--r-panel); }
+html.web-preview .panel{ border-radius: var(--r-panel); }
 html.web-preview .dock.detail-open .panel{ border-radius: var(--r-panel); box-shadow: var(--c-sh); }
 
 /* ---- rail (collapsed) ----
@@ -75,6 +75,8 @@ html.web-preview .dock.detail-open .panel{ border-radius: var(--r-panel); box-sh
 }
 .rail:hover::before{ background: var(--c-rail-h); }
 .rail:active::before{ background: var(--c-rail-h); }
+.rail.dragging{ cursor:ns-resize; }
+.rail.dragging::before{ background: var(--c-rail-h); }
 
 /* ---- panel ---- */
 .panel{

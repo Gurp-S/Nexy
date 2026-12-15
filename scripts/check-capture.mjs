@@ -3,7 +3,7 @@
 // 固定时间：2026-12-11 是周五（本地时间构造，不依赖时区日期漂移）。
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { parseCapture, reminderDecision, presetRemindAt, remindPresetOf, stepRemindPreset, REMIND_PRESETS, nextRepeatDue, stepRepeat } = require('../src/capture-parse.js');
+const { parseCapture, reminderDecision, presetRemindAt, remindPresetOf, stepRemindPreset, REMIND_PRESETS, nextRepeatDue, stepRepeat, normalizeRepeat, repeatLabel } = require('../src/capture-parse.js');
 
 let checks = 0; const errors = [];
 function ok(cond, msg){ checks++; if (!cond) errors.push(msg); }
@@ -115,8 +115,23 @@ eq(nextRepeatDue('2026-01-31', 'monthly', '2026-01-31'), '2026-02-28', 'monthly 
 eq(nextRepeatDue('', 'monthly', '2026-12-11'), '2027-01-11', '无 due 以今天为锚');
 eq(nextRepeatDue('2026-12-11', '', '2026-12-11'), '', '无重复不生成');
 eq(stepRepeat('', 1, false), 'daily', '重复步进 无->每天');
-eq(stepRepeat('monthly', 1, false), 'monthly', '重复滚轮到头钳制');
-eq(stepRepeat('monthly', 1, true), '', '重复点击末档回无');
+eq(stepRepeat('monthly', 1, false), 'done:daily', '重复步进 每月->每天·完成后');
+eq(stepRepeat('done:monthly', 1, false), 'done:monthly', '重复滚轮到头钳制');
+eq(stepRepeat('done:monthly', 1, true), '', '重复点击末档回无');
+// RRULE 子集：weekday 子集 / 完成日锚点 / 规范化与标签
+eq(normalizeRepeat('weekly:3,1,3'), 'weekly:1,3', 'weekday 子集排序去重');
+eq(normalizeRepeat('daily:1'), '', '非 weekly 带子集归空');
+eq(normalizeRepeat('bogus'), '', '非法重复串归空');
+eq(normalizeRepeat('done:weekly:1,2,3,4,5'), 'done:weekly:1,2,3,4,5', '完成后锚点环绕');
+eq(repeatLabel('weekly:1,2,3,4,5'), '工作日', '工作日标签');
+eq(repeatLabel('weekly:1,3,5'), '每周一/三/五', '多 weekday 标签');
+eq(repeatLabel('done:daily'), '每天·完成后', '完成后锚点标签');
+eq(nextRepeatDue('2026-12-11', 'weekly:1,2,3,4,5', '2026-12-11'), '2026-12-14', '工作日：周五完成->下周一');
+eq(nextRepeatDue('2026-12-11', 'weekly:1,3,5', '2026-12-14'), '2026-12-16', '周一/三/五：跳过已过期的周一');
+eq(nextRepeatDue('2026-12-01', 'done:daily', '2026-12-11'), '2026-12-12', '完成后锚定：今天完成->明天');
+eq(nextRepeatDue('2026-12-20', 'done:daily', '2026-12-11'), '2026-12-12', '完成后锚定：提前完成也按完成日起算');
+eq(nextRepeatDue('2026-12-20', 'done:weekly', '2026-12-11'), '2026-12-18', '完成后锚定每周：完成日+7');
+eq(nextRepeatDue('2026-12-11', 'done:weekly:1,3,5', '2026-12-12'), '2026-12-14', '完成后锚定工作日：周六完成->下周一');
 
 /* 提醒判断 */
 const H = 3600 * 1000;

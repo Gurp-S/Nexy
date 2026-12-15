@@ -230,49 +230,88 @@ function parseCapture(text, groups, nowMs, exclude){
   };
 }
 
-/* ---------- 重复任务（每天/每周/每月三档，不做自定义间隔/结束日） ----------
-   完成当前条进归档、生成下一条：下次日期按原到期日推一档；
-   逾期多轮直接跳到下一个未来日期（>今天），不补账。无 due 以今天为锚。 */
+/* ---------- 重复任务（RRULE 子集） ----------
+   repeat 取值：'' 不重复；base = daily | weekly | weekly:1,3,5（ISO 周一=1..周日=7）| monthly；
+   前缀 done: 表示按“完成日”锚定（默认按原截止日 due 锚定）。
+   完成当前条进归档、生成下一条：下次日期按锚点推一档；
+   默认锚定逾期多轮直接跳到下一个未来日期（>今天）不补账；完成后锚定从今天起算。
+   无 due 以今天为锚。 */
 const REPEAT_OPTIONS = [
   { key: '', label: '无' },
   { key: 'daily', label: '每天' },
+  { key: 'weekly:1,2,3,4,5', label: '工作日' },
   { key: 'weekly', label: '每周' },
   { key: 'monthly', label: '每月' },
+  { key: 'done:daily', label: '每天·完成后' },
+  { key: 'done:weekly', label: '每周·完成后' },
+  { key: 'done:monthly', label: '每月·完成后' },
 ];
-function normalizeRepeat(v){ return ['daily', 'weekly', 'monthly'].includes(v) ? v : ''; }
+const _WD_CN = '一二三四五六日';
+function repeatParts(v){
+  let s = typeof v === 'string' ? v.trim() : '';
+  let done = false;
+  if (s.startsWith('done:')){ done = true; s = s.slice(5); }
+  const m = /^(daily|weekly|monthly)(?::([1-7](?:,[1-7])*))?$/.exec(s);
+  if (!m) return null;
+  if (m[2] && m[1] !== 'weekly') return null;
+  const days = m[2] ? [...new Set(m[2].split(',').map(Number))].sort((a, b) => a - b) : null;
+  return { done, base: m[1], days };
+}
+function normalizeRepeat(v){
+  const p = repeatParts(v);
+  if (!p) return '';
+  return (p.done ? 'done:' : '') + p.base + (p.days ? ':' + p.days.join(',') : '');
+}
 function repeatLabel(v){
-  const o = REPEAT_OPTIONS.find(x => x.key === normalizeRepeat(v));
-  return o ? o.label : '无';
+  if (!v) return '无';
+  const p = repeatParts(v);
+  if (!p) return '无';
+  let base;
+  if (p.base === 'daily') base = '每天';
+  else if (p.base === 'monthly') base = '每月';
+  else if (!p.days) base = '每周';
+  else if (p.days.join(',') === '1,2,3,4,5') base = '工作日';
+  else if (p.days.length === 1) base = '每周' + _WD_CN[p.days[0] - 1];
+  else base = '每周' + p.days.map(d => _WD_CN[d - 1]).join('/');
+  return p.done ? base + '·完成后' : base;
 }
 function stepRepeat(v, dir, wrap){
-  const i = REPEAT_OPTIONS.findIndex(x => x.key === normalizeRepeat(v));
+  const cur = normalizeRepeat(v);
+  const i = REPEAT_OPTIONS.findIndex(x => x.key === cur);
   let j = i + (dir > 0 ? 1 : -1);
   if (j >= REPEAT_OPTIONS.length) j = wrap ? 0 : REPEAT_OPTIONS.length - 1;
   if (j < 0) j = wrap ? REPEAT_OPTIONS.length - 1 : 0;
   return REPEAT_OPTIONS[j].key;
 }
-function _repeatAdvance(d, repeat){
+function _repeatAdvance(d, p){
   const n = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  if (repeat === 'daily') n.setDate(n.getDate() + 1);
-  else if (repeat === 'weekly') n.setDate(n.getDate() + 7);
-  else if (repeat === 'monthly'){
-    const day = n.getDate();
-    n.setDate(1); n.setMonth(n.getMonth() + 1);
-    const last = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate();
-    n.setDate(Math.min(day, last)); /* 月末钳制：1/31 -> 2/28 */
+  if (p.base === 'daily'){ n.setDate(n.getDate() + 1); return n; }
+  if (p.base === 'weekly'){
+    if (p.days){
+      for (let i = 1; i <= 7; i++){
+        const t = new Date(n.getFullYear(), n.getMonth(), n.getDate() + i);
+        const iso = t.getDay() === 0 ? 7 : t.getDay();
+        if (p.days.includes(iso)) return t;
+      }
+    }
+    n.setDate(n.getDate() + 7); return n;
   }
+  const day = n.getDate();
+  n.setDate(1); n.setMonth(n.getMonth() + 1);
+  const last = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate();
+  n.setDate(Math.min(day, last)); /* 月末钳制：1/31 -> 2/28 */
   return n;
 }
 function nextRepeatDue(due, repeat, todayISO){
-  const r = normalizeRepeat(repeat);
-  if (!r) return '';
+  const p = repeatParts(repeat);
+  if (!p) return '';
   const parse = iso => {
-    const p = String(iso || '').split('-').map(Number);
-    return p.length === 3 && p.every(Number.isFinite) ? new Date(p[0], p[1] - 1, p[2]) : null;
+    const a = String(iso || '').split('-').map(Number);
+    return a.length === 3 && a.every(Number.isFinite) ? new Date(a[0], a[1] - 1, a[2]) : null;
   };
   const today = parse(todayISO) || _capAddDays(new Date(), 0);
-  let cand = _repeatAdvance(parse(due) || today, r);
-  while (_capISO(cand) <= _capISO(today)) cand = _repeatAdvance(cand, r);
+  let cand = _repeatAdvance(p.done ? today : (parse(due) || today), p);
+  while (_capISO(cand) <= _capISO(today)) cand = _repeatAdvance(cand, p);
   return _capISO(cand);
 }
 

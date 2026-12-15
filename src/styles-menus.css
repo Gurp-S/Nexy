@@ -32,6 +32,22 @@
 }
 .view-menu button[aria-selected="true"]{ color: var(--c-ink-1); font-weight:600; }
 .view-menu button[aria-selected="true"] .dotmark{ opacity:1; background: var(--c-ink-1); }
+/* 组行：主按钮 + 悬停/选中/聚焦才浮出的改名/删除小按钮（常态零额外占位） */
+.view-menu .vm-row{ display:flex; align-items:center; gap:2px; }
+.view-menu .vm-row > button[data-gid]{ flex:1; min-width:0; width:auto; }
+.view-menu .vm-row .vm-name{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.view-menu .vm-op{ display:none; flex:0 0 22px; width:22px; height:24px; padding:0; gap:0;
+  justify-content:center; align-items:center; border-radius:6px; color:var(--c-ink-3); }
+.view-menu .vm-op svg{ width:12px; height:12px; }
+.view-menu .vm-op:hover{ background: var(--c-fill-2); color: var(--c-ink-1); }
+.view-menu .vm-op-del:hover{ color: var(--c-pending); }
+.view-menu .vm-row:hover .vm-op,
+.view-menu .vm-row:focus-within .vm-op,
+.view-menu .vm-row.sel .vm-op{ display:flex; }
+.view-menu .vm-row:hover .cnt,
+.view-menu .vm-row:focus-within .cnt,
+.view-menu .vm-row.sel .cnt{ display:none; }
+.view-menu .vm-row .gchip-input{ flex:1; min-width:0; width:auto; }
 .view-menu .vm-sep{ height:1px; margin:4px 6px; background: var(--c-line); }
 .view-menu .vm-hd{
   font-size:9.5px; color: var(--c-ink-3); padding:3px 8px 5px; letter-spacing:.06em;

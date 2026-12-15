@@ -303,7 +303,7 @@ function remindMetaHTML(t){
     const preset = cap ? cap.REMIND_PRESETS.find(x => x.key === key) : null;
     value = preset ? preset.label : fmtRemindAt(t.remindAt);
   }
-  return `<span class="d-meta-item d-meta-toggle"><button type="button" data-d-wheel="meta-mode" title="滚轮/点击切换提醒与重复"><span class="d-meta-label d-val-in">${modeLabel}</span></button><button type="button" data-d-wheel="${detailMetaMode}" title="${detailMetaMode === 'repeat' ? '重复：滚轮/点击切换每天/每周/每月' : '提醒：滚轮增减提前量，点击下一档'}"><span class="d-val-in">${value}</span></button></span>`;
+  return `<span class="d-meta-item d-meta-toggle"><button type="button" data-d-wheel="meta-mode" title="滚轮/点击切换提醒与重复"><span class="d-meta-label d-val-in">${modeLabel}</span></button><button type="button" data-d-wheel="${detailMetaMode}" title="${detailMetaMode === 'repeat' ? '重复：滚轮/点击切换规则（工作日/完成后锚点等）' : '提醒：滚轮增减提前量，点击下一档'}"><span class="d-val-in">${value}</span></button></span>`;
 }
 function setTaskRepeat(t, repeat){
   t.repeat = window.NexyCapture.normalizeRepeat(repeat);
@@ -552,16 +552,38 @@ detailBody.addEventListener('paste', e => {
 });
 
 /* ---------- toast ---------- */
-let toastEl = null, toastTimer = 0;
-function toast(msg){
+let toastEl = null, toastTimer = 0, toastActFn = null;
+function hideToast(){
+  clearTimeout(toastTimer);
+  if (toastEl) toastEl.classList.remove('show');
+  toastActFn = null;
+}
+/* msg + 可选动作按钮 { label, fn }（如提醒的“稍后10分钟”） */
+function toast(msg, action){
   if (!toastEl){
     toastEl = document.createElement('div');
     toastEl.className = 'toast';
+    toastEl.addEventListener('click', e => {
+      if (!e.target.closest('[data-toast-act]') || !toastActFn) return;
+      const fn = toastActFn;
+      hideToast();
+      fn();
+    });
     document.body.appendChild(toastEl);
   }
-  toastEl.textContent = msg;
+  toastEl.textContent = '';
+  const sp = document.createElement('span');
+  sp.textContent = msg;
+  toastEl.appendChild(sp);
+  toastActFn = null;
+  if (action && action.label && action.fn){
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'toast-act'; b.textContent = action.label;
+    toastEl.appendChild(b);
+    toastActFn = action.fn;
+  }
   requestAnimationFrame(() => toastEl.classList.add('show'));
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1600);
+  toastTimer = setTimeout(hideToast, action ? 5200 : 1600);
 }
 

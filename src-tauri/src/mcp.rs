@@ -207,7 +207,7 @@ fn db_path() -> PathBuf {
 
 const SCHEMA: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, fixed INTEGER NOT NULL DEFAULT 0)",
-    "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, gid TEXT NOT NULL, title TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', done INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, due TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 2, completed_at INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT 'user', preview TEXT NOT NULL DEFAULT '', agent_session TEXT NOT NULL DEFAULT '', subtasks TEXT NOT NULL DEFAULT '[]', sequential INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, novelty_bonus INTEGER NOT NULL DEFAULT 0, remind_at INTEGER NOT NULL DEFAULT 0, reminded_at INTEGER NOT NULL DEFAULT 0, completed_by TEXT NOT NULL DEFAULT 'human', repeat TEXT NOT NULL DEFAULT '')",
+    "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, gid TEXT NOT NULL, title TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', done INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, due TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 2, completed_at INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT 'user', preview TEXT NOT NULL DEFAULT '', agent_session TEXT NOT NULL DEFAULT '', subtasks TEXT NOT NULL DEFAULT '[]', sequential INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, novelty_bonus INTEGER NOT NULL DEFAULT 0, remind_at INTEGER NOT NULL DEFAULT 0, reminded_at INTEGER NOT NULL DEFAULT 0, completed_by TEXT NOT NULL DEFAULT 'human', repeat TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0)",
     "CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, name TEXT NOT NULL, size TEXT NOT NULL DEFAULT '', abs_path TEXT NOT NULL DEFAULT '', checked_at INTEGER NOT NULL DEFAULT 0, missing INTEGER NOT NULL DEFAULT 0)",
     "CREATE INDEX IF NOT EXISTS idx_tasks_gid ON tasks(gid)",
     "CREATE INDEX IF NOT EXISTS idx_files_task ON files(task_id)",
@@ -227,6 +227,7 @@ const TASK_COLUMNS: &[(&str, &str)] = &[
     ("reminded_at", "ALTER TABLE tasks ADD COLUMN reminded_at INTEGER NOT NULL DEFAULT 0"),
     ("completed_by", "ALTER TABLE tasks ADD COLUMN completed_by TEXT NOT NULL DEFAULT 'human'"),
     ("repeat", "ALTER TABLE tasks ADD COLUMN repeat TEXT NOT NULL DEFAULT ''"),
+    ("updated_at", "ALTER TABLE tasks ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0"),
 ];
 
 async fn connect() -> Result<SqliteConnection, String> {
@@ -640,7 +641,7 @@ async fn action_add(conn: &mut SqliteConnection, args: &Value) -> Result<Value, 
         .await
         .map_err(|e| e.to_string())?;
     sqlx::query(
-        "INSERT INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat) VALUES(?,?,?,?,?,0,?,?,?,?,0,'agent','','','[]',0,0,0,0,0,'human',?)",
+        "INSERT INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat,updated_at) VALUES(?,?,?,?,?,0,?,?,?,?,0,'agent','','','[]',0,0,0,0,0,'human',?,?)",
     )
     .bind(&id)
     .bind(&gid)
@@ -652,6 +653,7 @@ async fn action_add(conn: &mut SqliteConnection, args: &Value) -> Result<Value, 
     .bind(&due)
     .bind(priority)
     .bind(&repeat)
+    .bind(now)
     .execute(&mut *tx)
     .await
     .map_err(|e| e.to_string())?;
@@ -677,7 +679,8 @@ async fn action_complete(conn: &mut SqliteConnection, args: &Value) -> Result<Va
     }
     let now = now_ms();
     let mut tx = conn.begin().await.map_err(|e| e.to_string())?;
-    sqlx::query("UPDATE tasks SET done=1, completed_at=?, completed_by='agent' WHERE id=?")
+    sqlx::query("UPDATE tasks SET done=1, completed_at=?, completed_by='agent', updated_at=? WHERE id=?")
+        .bind(now)
         .bind(now)
         .bind(&id)
         .execute(&mut *tx)
@@ -728,7 +731,7 @@ async fn action_complete(conn: &mut SqliteConnection, args: &Value) -> Result<Va
             .await
             .map_err(|e| e.to_string())?;
         sqlx::query(
-            "INSERT INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat) VALUES(?,?,?,?,'pending',0,?,?,?,?,0,?,?,?,?,?,0,0,?,0,'human',?)",
+            "INSERT INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat,updated_at) VALUES(?,?,?,?,'pending',0,?,?,?,?,0,?,?,?,?,?,0,0,?,0,'human',?,?)",
         )
         .bind(&next_id)
         .bind(&task.gid)
@@ -745,6 +748,7 @@ async fn action_complete(conn: &mut SqliteConnection, args: &Value) -> Result<Va
         .bind(task.sequential)
         .bind(remind_at)
         .bind(&task.repeat)
+        .bind(now)
         .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
@@ -854,7 +858,8 @@ async fn action_update(conn: &mut SqliteConnection, args: &Value) -> Result<Valu
                 .into(),
         );
     }
-    let sql = format!("UPDATE tasks SET {} WHERE id=?", sets.join(","));
+    let sql = format!("UPDATE tasks SET {}, updated_at=? WHERE id=?", sets.join(","));
+    let now = now_ms();
     let mut tx = conn.begin().await.map_err(|e| e.to_string())?;
     let mut query = sqlx::query(&sql);
     for b in &binds {
@@ -865,6 +870,7 @@ async fn action_update(conn: &mut SqliteConnection, args: &Value) -> Result<Valu
         };
     }
     query
+        .bind(now)
         .bind(&id)
         .execute(&mut *tx)
         .await

@@ -105,6 +105,67 @@ eq(D.decideSync(200, 100, 0), 'push', '首次启用本机较新 push');
 eq(D.decideSync(100, 100, 100), 'none', '相等 none');
 eq(D.decideSync(0, 100, 0), 'pull', '本机无时间戳远程拉取');
 
+// 记录级合并（多设备）：墓碑往返 / 裁剪 / LWW / 删除压过旧版本 / 幂等
+const tbText = D.snapshotText(groups, tasks, 100, 100, true, { groups: {}, tasks: { t9: 99 } });
+ok(tbText.includes('"tombstones"'), '带墓碑快照含 tombstones 字段');
+eq(D.parseSnapshot(tbText).tombstones.tasks.t9, 99, '墓碑快照往返');
+eq(Object.keys(D.parseSnapshot(text).tombstones.tasks).length, 0, '无墓碑快照归一化为空');
+eq(Object.keys(D.pruneTombstones({ groups: {}, tasks: { old: 1, keep: 50 * 86400000 } }, 100 * 86400000, 60).tasks).join(','), 'keep', '超 60 天墓碑被裁剪');
+
+const mkT = (id, title, updatedAt, gid = 'g0') => ({
+  id, gid, title, note: '', status: 'pending', done: false, createdAt: 1, due: '', priority: 2,
+  completedAt: 0, completedBy: 'human', source: 'user', preview: '', agentSession: '',
+  subtasks: [], sequential: false, views: 0, noveltyBonus: 0, remindAt: 0, remindedAt: 0,
+  repeat: '', updatedAt, files: [],
+});
+const g0 = { id: 'g0', name: '收件箱', fixed: false, updatedAt: 0 };
+const mLocal = {
+  updatedAt: 200, groups: [g0],
+  tasks: [mkT('a', '本地改', 200), mkT('b', '本地旧', 100)],
+  tombstones: { groups: {}, tasks: {} },
+};
+const mRemote = {
+  updatedAt: 180,
+  groups: [g0, { id: 'g1', name: '远端组', fixed: false, updatedAt: 160 }],
+  tasks: [mkT('a', '远程旧', 100), mkT('b', '远程新', 210), mkT('c', '远程独有', 170, 'g1')],
+  tombstones: { groups: {}, tasks: { x: 90 } },
+};
+const m = D.mergeSnapshots(mLocal, mRemote, 1000);
+eq(m.tasks.length, 3, '合并：两边任务取并集');
+eq(m.tasks.find(t => t.id === 'a').title, '本地改', 'LWW：本地 updatedAt 较新胜出');
+eq(m.tasks.find(t => t.id === 'b').title, '远程新', 'LWW：远端 updatedAt 较新胜出');
+eq(m.tasks.find(t => t.id === 'c').title, '远程独有', '远端独有任务并入');
+eq(m.groups.length, 2, '远端的组并入');
+ok(!!m.tombstones.tasks.x, '墓碑合并保留');
+eq(m.localChanged, true, '远端有本机缺的内容 → localChanged');
+eq(m.remoteChanged, true, '本机有远端缺的内容 → remoteChanged');
+const again = D.mergeSnapshots(
+  { updatedAt: m.updatedAt, groups: m.groups, tasks: m.tasks, tombstones: m.tombstones }, mRemote, 1000);
+eq(again.localChanged, false, '合并结果再合并：幂等，本机不再变更');
+eq(again.remoteChanged, true, '合并结果再合并：远端仍需写入');
+
+const delLocal = {
+  updatedAt: 300, groups: [g0], tasks: [mkT('t', '旧', 200)],
+  tombstones: { groups: {}, tasks: { t: 300 } },
+};
+const dm = D.mergeSnapshots(delLocal, { updatedAt: 300, groups: [g0], tasks: [mkT('t', '旧', 200)], tombstones: {} }, 1000);
+eq(dm.tasks.length, 0, '墓碑 >= 记录 updatedAt：任务被删且不复活');
+ok(dm.tombstones.tasks.t === 300, '删除后墓碑保留');
+eq(dm.remoteChanged, true, '删除结果需要同步到远端');
+const dr = D.mergeSnapshots(delLocal, {
+  updatedAt: 400, groups: [g0], tasks: [mkT('t', '编辑更晚', 400)], tombstones: {},
+}, 1000);
+eq(dr.tasks.length, 1, '记录 updatedAt 晚于墓碑：编辑胜出（复活）');
+eq(dr.tasks[0].title, '编辑更晚', '复活保留新内容');
+
+const orphan = [mkT('z', '孤儿', 1, 'gX')];
+const og = D.mergeSnapshots({ updatedAt: 1, groups: [g0], tasks: orphan, tombstones: {} }, null, 1000);
+eq(og.tasks[0].gid, 'g0', '合并后悬空 gid 回退首组');
+eq(orphan[0].gid, 'gX', '合并改写 gid 不污染调用方对象');
+const m0 = D.mergeSnapshots(mLocal, null, 1000);
+eq(m0.localChanged, false, '无远端文件：本机数据不变');
+eq(m0.remoteChanged, true, '无远端文件：需要写入');
+
 // Markdown：分组、勾选、截止/优先级、子任务、备注
 const md = D.buildMarkdown(groups, tasks, new Date(2026, 11, 11, 10).getTime());
 ok(md.includes('# Nexy 任务导出'), 'Markdown 标题');
