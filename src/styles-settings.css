@@ -276,3 +276,11 @@ body.no-manual-sort .task-row{ cursor:pointer; }
 body.anim-reduced .slide-ind{ transition-duration:100ms,60ms; }
 body.anim-reduced .st-pop{ transition-duration:90ms,110ms; }
 body.anim-reduced .composer.shake .composer-inner{ animation-duration:150ms; }
+
+/* 活动日志（设置 Agent/MCP 区）：最近 8 条，纯文字行不加盒子 */
+.act-log{ display:flex; flex-direction:column; gap:3px; width:100%; }
+.act-row{ display:flex; gap:6px; align-items:baseline; font-size:var(--fs-label); color:var(--c-ink-2); min-width:0; }
+.act-when{ color:var(--c-ink-3); flex:none; }
+.act-who{ flex:none; font-weight:600; color:var(--c-ink-2); }
+.act-who.agent{ color:var(--c-done-agent, var(--c-ongoing)); }
+.act-text{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

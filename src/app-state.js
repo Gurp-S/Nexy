@@ -115,10 +115,20 @@ tasks.forEach((t, i) => {
   t.remindAt = Number(t.remindAt) || 0;   /* 0.5.7 提醒时刻，0=无 */
   t.remindedAt = Number(t.remindedAt) || 0;
   t.repeat = ['daily','weekly','monthly'].includes(t.repeat) ? t.repeat : '';
+  t.startAt = /^\d{4}-\d{2}-\d{2}$/.test(t.startAt || '') ? t.startAt : '';
+  t.tags = (typeof window !== 'undefined' && window.__nexyNormTags) ? window.__nexyNormTags(t.tags) : (Array.isArray(t.tags) ? t.tags : []);
+  t.snoozeUntil = /^\d{4}-\d{2}-\d{2}$/.test(t.snoozeUntil || '') ? t.snoozeUntil : '';
   t.files = t.files || [];
 });
 
 const groupOf = id => groups.find(g => g.id === id);
+/* 开始日/暂缓：任一未来日期未到即暂不打扰（智能/今天/逾期退出） */
+function deferredUntil(t){
+  const today = localISO(new Date());
+  const dates = [t && t.startAt, t && t.snoozeUntil].filter(d => d && d > today).sort();
+  return dates.length ? dates[dates.length - 1] : '';
+}
+const isDeferred = t => !!deferredUntil(t);
 /* 各组未完成计数单遍 O(n+g)：菜单不再每组 filter 全部任务。 */
 function groupOpenCounts(){
   const counts = new Map();
@@ -141,6 +151,7 @@ function groupNameError(name, exceptId){
 function createGroup(name){
   if (groupNameError(name, null)) return null;
   const g = { id: 'g' + Date.now(), name: String(name).trim() };
+  recordHistory('新建分组「' + g.name + '」');
   groups.push(g);
   persist();
   render();
@@ -149,6 +160,7 @@ function createGroup(name){
 function renameGroup(id, name){
   const g = groups.find(x => x.id === id);
   if (!g || groupNameError(name, id)) return false;
+  recordHistory('分组「' + g.name + '」改名为「' + String(name).trim() + '」');
   g.name = String(name).trim();
   persist();
   render();
@@ -159,6 +171,7 @@ function deleteGroup(id){
   const g = groups.find(x => x.id === id);
   if (!g) return false;
   const fallback = groups.find(x => x.id !== id);
+  recordHistory('删除分组「' + g.name + '」');
   let moved = 0;
   for (const t of tasks) if (t.gid === id){ t.gid = fallback.id; moved++; }
   groups = groups.filter(x => x.id !== id);
@@ -170,7 +183,7 @@ function deleteGroup(id){
   persist();
   render();
   if (typeof boardOpen !== 'undefined' && boardOpen && typeof syncBoardComposer === 'function') syncBoardComposer();
-  toast('已删除分组「' + g.name + '」' + (moved ? '，' + moved + ' 条任务移入「' + fallback.name + '」' : ''));
+  toast('已删除分组「' + g.name + '」' + (moved ? '，' + moved + ' 条任务移入「' + fallback.name + '」' : ''), '撤销', undoHistory);
   return true;
 }
 
@@ -241,6 +254,7 @@ function scopeIncludes(t){
   if (t.done) return false;
   if (currentView.type === 'smart') return !!smartCat(t);
   if (currentView.type === 'group') return t.gid === currentView.gid;
+  if (isDeferred(t)) return currentView.type === 'all';
   if (currentView.type === 'today') return t.due === localISO(new Date());
   if (currentView.type === 'overdue') return t.due && t.due < localISO(new Date());
   return true; /* all */

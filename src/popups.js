@@ -70,6 +70,7 @@ function openStatusPop(anchor, t){
     if (b){ setState(t, b.dataset.v); closeStatusPop(); return; }
     const pb = ev.target.closest('[data-p]');
     if (!pb) return;
+    recordHistory('「' + t.title + '」优先级改为' + (PRIO_LABEL[+pb.dataset.p] || '无'), { key: 'prio:' + t.id });
     t.priority = +pb.dataset.p;
     persist(); render();
     if (detailId === t.id) renderDetail();
@@ -110,6 +111,7 @@ function spawnNextRepeat(t){
     })),
     sequential: !!t.sequential, views: 0, noveltyBonus: 0,
     remindAt, remindedAt: 0, repeat: t.repeat,
+    startAt: shiftISO(t.startAt), snoozeUntil: '', tags: Array.isArray(t.tags) ? t.tags.slice() : [],
     files: (t.files || []).map(f => ({ ...f })),
   };
   const idx = tasks.indexOf(t);
@@ -120,6 +122,11 @@ function spawnNextRepeat(t){
 /* by：完成者，UI 调用默认 human（绿勾）；MCP 将来完成任务传 'agent'（蓝勾） */
 function setState(t, v, by){
   const beforeDone = t.done;
+  const _curState = t.done ? 'done' : t.status;
+  if (_curState !== v)
+    recordHistory(v === 'done' ? '完成「' + t.title + '」'
+      : v === 'ongoing' ? '「' + t.title + '」改为进行中'
+      : (beforeDone ? '恢复「' + t.title + '」' : '「' + t.title + '」改为待办'));
   let spawned = null;
 
   if (v === 'done'){
@@ -139,7 +146,7 @@ function setState(t, v, by){
   if (beforeDone !== t.done){
     render();
     persist();
-    if (spawned) toast('已生成下一次 · ' + fmtDue(spawned.due));
+    if (spawned) toast('已生成下一次 · ' + fmtDue(spawned.due), '撤销', undoHistory);
     /* 详情保持打开（任务只是换了分区），同步底部按钮文案与内容 */
     if (detailId === t.id) renderDetail();
     return;
@@ -204,7 +211,7 @@ function openConfirmPop(opts){
    纯函数 calCells(year, month) 返回 42 格，周一起始；
    点某天 / 今天 / 清除 → setDue 落盘并关闭。
    ============================================================ */
-let calPopEl = null, calYear = 0, calMonth = 0, calTaskId = null, calSubIdx = -1; /* calSubIdx>=0 时改的是子任务的 due */
+let calPopEl = null, calYear = 0, calMonth = 0, calTaskId = null, calSubIdx = -1, calField = 'due'; /* calSubIdx>=0 子任务 due；calField due|startAt|snoozeUntil */
 function calCells(year, month){
   const first = new Date(year, month, 1);
   const startOffset = (first.getDay() + 6) % 7; /* 周一为首：周日(0)→6 */
@@ -222,15 +229,21 @@ function fmtDue(iso){
 }
 function closeCalPop(){
   if (!calPopEl) return;
-  const el = calPopEl; calPopEl = null; calTaskId = null; calSubIdx = -1;
+  const el = calPopEl; calPopEl = null; calTaskId = null; calSubIdx = -1; calField = 'due';
   el.classList.remove('show');
   setTimeout(() => el.remove(), 170);
 }
 function setDue(id, iso){
   const t = tasks.find(x => x.id === id); if (!t) return;
+  const _fieldName = calField === 'startAt' ? '开始日' : calField === 'snoozeUntil' ? '暂缓至' : '截止';
+  recordHistory('「' + t.title + '」' + (calSubIdx >= 0 ? '子任务' : '') +
+    (iso ? _fieldName + '改为 ' + fmtDue(iso) : '清除' + _fieldName),
+    { key: calField + ':' + id + ':' + calSubIdx });
   if (calSubIdx >= 0){
     const s = subtasksOf(t)[calSubIdx];
     if (s) s.due = iso;
+  } else if (calField !== 'due'){
+    t[calField] = iso;
   } else {
     /* 改截止日期保持提醒提前量同步：预设档按新 due 重算；
        旧自定义时刻同移天数；清除 due 不清提醒（绝对时刻保留） */
@@ -253,7 +266,8 @@ function setDue(id, iso){
 function renderCalPop(){
   const pop = calPopEl; if (!pop) return;
   const _t = tasks.find(x => x.id === calTaskId) || null;
-  const t = calSubIdx >= 0 ? { due: (_t && subtasksOf(_t)[calSubIdx] || {}).due || '' } : _t;
+  const t = calSubIdx >= 0 ? { due: (_t && subtasksOf(_t)[calSubIdx] || {}).due || '' }
+    : (_t ? { due: _t[calField] || '' } : null);
   const today = new Date();
   const cells = calCells(calYear, calMonth);
   pop.innerHTML = `
@@ -274,11 +288,12 @@ function renderCalPop(){
     }).join('')}</div>
     <div class="cal-foot"><button type="button" data-cal-clear>清除</button><button type="button" data-cal-today>今天</button></div>`;
 }
-function openCalPop(triggerBtn, t, subIdx){
+function openCalPop(triggerBtn, t, subIdx, field){
   closeCalPop();
   calTaskId = t.id;
   calSubIdx = (typeof subIdx === 'number') ? subIdx : -1;
-  const _due = calSubIdx >= 0 ? (subtasksOf(t)[calSubIdx] || {}).due : t.due;
+  calField = (calSubIdx < 0 && (field === 'startAt' || field === 'snoozeUntil')) ? field : 'due';
+  const _due = calSubIdx >= 0 ? (subtasksOf(t)[calSubIdx] || {}).due : t[calField];
   const base = _due ? new Date(_due + 'T00:00:00') : new Date();
   calYear = base.getFullYear(); calMonth = base.getMonth();
   const card = document.querySelector('.detail-card');

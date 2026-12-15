@@ -39,6 +39,7 @@ function syncFilePath(){
 }
 /* 把快照应用为当前数据（同步拉取/导入/恢复共用） */
 function applySnapshot(snap, label){
+  recordHistory(label + '覆盖当前数据');
   groups = snap.groups;
   tasks = snap.tasks;
   if (!groups.some(g => g.id === activeGid)) activeGid = groups[0].id;
@@ -56,7 +57,7 @@ function applySnapshot(snap, label){
   persist();
   _applyingSnapshotAt = 0;
   render();
-  toast(label + '完成，共 ' + tasks.length + ' 条任务');
+  toast(label + '完成，共 ' + tasks.length + ' 条任务', '撤销', undoHistory);
 }
 /* 同步一次：读同步文件 → decideSync → pull/push/conflict/none。
    auto=true 时（数据变更后）只推不拉：远程更新只提示，不自动覆盖
@@ -268,11 +269,12 @@ settingsView.addEventListener('click', e => {
         return;
       }
       const n = tasks.filter(t => t.done).length;
+      if (n) recordHistory('清空 ' + n + ' 条已归档');
       tasks = tasks.filter(t => !t.done);
       closeDetail(); archiveOpen = false;
       persist(); render();
       act.classList.remove('armed'); act.textContent = '清空';
-      toast(n ? ('已清空 ' + n + ' 条已归档') : '没有已归档任务');
+      toast(n ? ('已清空 ' + n + ' 条已归档') : '没有已归档任务', n ? '撤销' : null, n ? undoHistory : null);
     } else if (a === 'copy-mcp-config'){
       /* MCP 接入配置：Rust 给当前 exe 路径，复制后粘到 Agent 客户端 */
       if (!window.LiteNote || !window.LiteNote.IS_TAURI){ toast('MCP 配置需要在桌面版里复制'); return; }
@@ -492,6 +494,7 @@ function startMcpWatch(){
       _mcpDeferSince = 0;
       const data = await window.LiteStore.loadAll();
       if (!data || !data.groups.length) return;
+      recordHistory('Agent 更新待办', { log: false, actor: 'agent' });
       groups = data.groups;
       tasks = data.tasks;
       if (!groups.some(g => g.id === activeGid)) activeGid = groups[0].id;
@@ -508,7 +511,8 @@ function startMcpWatch(){
       if (detailId){
         if (detailTask()) renderDetail(); else closeDetail();
       }
-      toast('Agent 已更新待办');
+      loadActivityLog();
+      toast('Agent 已更新待办', '撤销', undoHistory);
     } catch (e) { console.warn('mcp watch failed', e); }
     finally { _mcpWatchBusy = false; }
   };

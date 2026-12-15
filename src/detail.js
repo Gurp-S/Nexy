@@ -227,6 +227,7 @@ async function closeDetail(){
 }
 
 function deleteTask(t){
+  recordHistory('删除「' + t.title + '」');
   closeConfirmPop();
   recentViewed = recentViewed.filter(id => id !== t.id);
   settings.recentViewed = recentViewed;
@@ -235,7 +236,7 @@ function deleteTask(t){
   if (detailId === t.id) closeDetail();
   persist();
   render();
-  toast('已删除「' + t.title + '」');
+  toast('已删除「' + t.title + '」', '撤销', undoHistory);
 }
 
 /* preview 字段解析：先试 JSON {steps:[...]}（store.js 的约定），
@@ -287,30 +288,58 @@ function fmtRemindAt(ms){
 /* 提醒/重复共用同一 meta 段（用户定：不加新段会丑）：标签本身是滚轮，
    滚轮/点击标签在「提醒」「重复」间切换，值滚轮复用同一套步进+滚动动画
    改对应档位。切到新任务时默认提醒；有重复无提醒的任务默认露重复。 */
+/* 标签滚轮四档（2026-12-14 用户定）：提醒→重复→开始日→暂缓，
+   复用同一段不加新段；切到开始日/暂缓时右边值改为设日期
+   （点击开日历、滚轮逐日、Shift+滚轮逐月，同截止日期）。 */
+const DETAIL_META_MODES = ['remind', 'repeat', 'start', 'snooze'];
+const DETAIL_META_LABEL = { remind: '提醒', repeat: '重复', start: '开始日', snooze: '暂缓' };
 let detailMetaMode = 'remind', detailMetaTaskId = null;
+function cycleMetaMode(dir){
+  const i = DETAIL_META_MODES.indexOf(detailMetaMode);
+  detailMetaMode = DETAIL_META_MODES[(i + dir + DETAIL_META_MODES.length) % DETAIL_META_MODES.length];
+}
 function remindMetaHTML(t){
   const cap = window.NexyCapture;
   if (detailMetaTaskId !== t.id){
     detailMetaTaskId = t.id;
-    detailMetaMode = (t.repeat && !t.remindAt) ? 'repeat' : 'remind';
+    const today = localISO(new Date());
+    detailMetaMode = (t.snoozeUntil && t.snoozeUntil > today) ? 'snooze'
+      : (t.startAt && t.startAt > today) ? 'start'
+      : (t.repeat && !t.remindAt) ? 'repeat' : 'remind';
   }
-  const modeLabel = detailMetaMode === 'repeat' ? '重复' : '提醒';
-  let value;
+  const modeLabel = DETAIL_META_LABEL[detailMetaMode];
+  let value, valueTitle;
   if (detailMetaMode === 'repeat'){
     value = cap ? cap.repeatLabel(t.repeat) : '无';
+    valueTitle = '重复：滚轮/点击切换每天/每周/每月';
+  } else if (detailMetaMode === 'start' || detailMetaMode === 'snooze'){
+    const iso = detailMetaMode === 'start' ? t.startAt : t.snoozeUntil;
+    value = iso ? fmtDueShort(iso) : '无日期';
+    valueTitle = modeLabel + '：滚轮逐日、Shift+滚轮逐月，点击打开日历；未来日期前不进智能列表';
   } else {
     const key = cap ? cap.remindPresetOf(t) : 'none';
     const preset = cap ? cap.REMIND_PRESETS.find(x => x.key === key) : null;
     value = preset ? preset.label : fmtRemindAt(t.remindAt);
+    valueTitle = '提醒：滚轮增减提前量，点击下一档';
   }
-  return `<span class="d-meta-item d-meta-toggle"><button type="button" data-d-wheel="meta-mode" title="滚轮/点击切换提醒与重复"><span class="d-meta-label d-val-in">${modeLabel}</span></button><button type="button" data-d-wheel="${detailMetaMode}" title="${detailMetaMode === 'repeat' ? '重复：滚轮/点击切换每天/每周/每月' : '提醒：滚轮增减提前量，点击下一档'}"><span class="d-val-in">${value}</span></button></span>`;
+  const dateAttr = (detailMetaMode === 'start' || detailMetaMode === 'snooze') ? ' data-d-due' : '';
+  return `<span class="d-meta-item d-meta-toggle"><button type="button" data-d-wheel="meta-mode" title="滚轮/点击切换提醒/重复/开始日/暂缓"><span class="d-meta-label d-val-in">${modeLabel}</span></button><button type="button" data-d-wheel="${detailMetaMode}"${dateAttr} title="${valueTitle}"><span class="d-val-in">${value}</span></button></span>`;
+}
+function setTaskDateField(t, field, iso){
+  const name = field === 'startAt' ? '开始日' : '暂缓至';
+  recordHistory('「' + t.title + '」' + (iso ? name + '改为 ' + fmtDue(iso) : '清除' + name),
+    { key: field + ':' + t.id });
+  t[field] = iso;
+  persist(); renderDetail(); render();
 }
 function setTaskRepeat(t, repeat){
+  recordHistory('「' + t.title + '」重复改为' + window.NexyCapture.repeatLabel(repeat), { key: 'repeat:' + t.id });
   t.repeat = window.NexyCapture.normalizeRepeat(repeat);
   if (t.repeat && !t.due) t.due = localISO(new Date()); /* 无锚点以今天起算 */
   persist(); renderDetail(); render();
 }
 function setTaskRemind(t, remindAt){
+  recordHistory('「' + t.title + '」' + (remindAt ? '设置提醒' : '清除提醒'), { key: 'remind:' + t.id });
   t.remindAt = Number(remindAt) || 0;
   t.remindedAt = 0;
   persist(); renderDetail(); render();
@@ -391,14 +420,16 @@ detailBody.addEventListener('click', async e => {
   if (wheelBtn){
     const kind = wheelBtn.dataset.dWheel;
     if (kind === 'due'){ openCalPop(wheelBtn, t); return; }
-    if (kind === 'prio'){ t.priority = cyclePrio(t.priority, 1); persist(); renderDetail(); render(); return; }
-    if (kind === 'meta-mode'){ detailMetaMode = detailMetaMode === 'repeat' ? 'remind' : 'repeat'; detailRollDir = 1; detailRollKind = 'meta-mode'; renderDetail(); return; }
+    if (kind === 'prio'){ recordHistory('「' + t.title + '」改优先级', { key: 'prio:' + t.id }); t.priority = cyclePrio(t.priority, 1); persist(); renderDetail(); render(); return; }
+    if (kind === 'meta-mode'){ cycleMetaMode(1); detailRollDir = 1; detailRollKind = 'meta-mode'; renderDetail(); return; }
     if (kind === 'remind'){ applyRemindPreset(t, window.NexyCapture.stepRemindPreset(t, 1, true)); return; }
     if (kind === 'repeat'){ setTaskRepeat(t, window.NexyCapture.stepRepeat(t.repeat, 1, true)); return; }
+    if (kind === 'start'){ openCalPop(wheelBtn, t, -1, 'startAt'); return; }
+    if (kind === 'snooze'){ openCalPop(wheelBtn, t, -1, 'snoozeUntil'); return; }
   }
   if (e.target.closest('[data-d-preview-toggle]')){ detailPreviewOpen = !detailPreviewOpen; renderDetail(); return; }
   const rm = e.target.closest('[data-rmfile]');
-  if (rm){ t.files.splice(+rm.dataset.rmfile, 1); persist(); renderDetail(); render(); toast('已移除关联文件'); return; }
+  if (rm){ recordHistory('「' + t.title + '」移除关联文件'); t.files.splice(+rm.dataset.rmfile, 1); persist(); renderDetail(); render(); toast('已移除关联文件', '撤销', undoHistory); return; }
   if (e.target.closest('[data-d-addfile]')){
     await addFiles(t);   /* 真实文件选择器 + stat；addFiles 内已 render + renderDetail */
     return;
@@ -437,9 +468,12 @@ detailBody.addEventListener('wheel', e => {
     calSubIdx = -1;
     setDue(t.id, wheelDueISO(t.due, dir, e.shiftKey, localISO(new Date())));
   } else if (detailRollKind === 'prio'){
-    t.priority = cyclePrio(t.priority, dir); persist(); renderDetail(); render();
+    recordHistory('「' + t.title + '」改优先级', { key: 'prio:' + t.id }); t.priority = cyclePrio(t.priority, dir); persist(); renderDetail(); render();
   } else if (detailRollKind === 'meta-mode'){
-    detailMetaMode = detailMetaMode === 'repeat' ? 'remind' : 'repeat'; renderDetail();
+    cycleMetaMode(dir); renderDetail();
+  } else if (detailRollKind === 'start' || detailRollKind === 'snooze'){
+    const field = detailRollKind === 'start' ? 'startAt' : 'snoozeUntil';
+    setTaskDateField(t, field, wheelDueISO(t[field], dir, e.shiftKey, localISO(new Date())));
   } else if (detailRollKind === 'repeat'){
     setTaskRepeat(t, window.NexyCapture.stepRepeat(t.repeat, dir, false));
   } else {
@@ -488,7 +522,7 @@ detailBody.addEventListener('dblclick', e => {
   const commit = () => {
     if (finished) return; finished = true;
     const v = inp.value.trim();
-    if (v) t.title = v;
+    if (v && v !== t.title){ recordHistory('任务改名为「' + v + '」'); t.title = v; }
     detailTitleEditing = false;
     renderDetail(); render(); persist();
   };
@@ -515,6 +549,7 @@ detailBody.addEventListener('input', e => {
   const noteEl = e.target.closest('[data-d-note]');
   if (!noteEl) return;
   const t = detailTask(); if (!t) return;
+  if ((t.note || '') === detailNoteOriginal) recordHistory('编辑「' + t.title + '」备注', { key: 'note:' + t.id });
   t.note = noteEl.innerText.replace(/\u00a0/g, ' ');
   clearTimeout(detailNoteSaveTimer);
   detailNoteSaveTimer = setTimeout(persist, 400);
@@ -553,15 +588,27 @@ detailBody.addEventListener('paste', e => {
 
 /* ---------- toast ---------- */
 let toastEl = null, toastTimer = 0;
-function toast(msg){
+function toast(msg, actionLabel, actionFn){
   if (!toastEl){
     toastEl = document.createElement('div');
     toastEl.className = 'toast';
     document.body.appendChild(toastEl);
   }
-  toastEl.textContent = msg;
+  toastEl.innerHTML = '';
+  const span = document.createElement('span');
+  span.textContent = msg;
+  toastEl.appendChild(span);
+  toastEl.classList.toggle('has-action', !!(actionLabel && actionFn));
+  if (actionLabel && actionFn){
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'toast-act'; b.textContent = actionLabel;
+    b.addEventListener('click', () => {
+      toastEl.classList.remove('show'); clearTimeout(toastTimer); actionFn();
+    });
+    toastEl.appendChild(b);
+  }
   requestAnimationFrame(() => toastEl.classList.add('show'));
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1600);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), actionLabel ? 4200 : 1600);
 }
 

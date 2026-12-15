@@ -129,6 +129,8 @@ function scoreTask(t, cfg, nowMs, ctxArg){
   const todayStr = ctx.todayStr;
   const parts = { priority: 0, due: 0, status: 0, views: 0, createdToday: 0, agent: 0, urgentSubtask: 0, boost: 0, novelty: 0, tieBreak: 0 };
   if (t.done) return { score: 0, parts };
+  /* 开始日/暂缓未到：整条退出智能列表（组/看板仍可见），到日自动回来 */
+  if ((t.startAt && t.startAt > todayStr) || (t.snoozeUntil && t.snoozeUntil > todayStr)) return { score: 0, parts };
   /* 优先级：1=高 2=中 3=低 0=无 */
   parts.priority = t.priority === 1 ? w.priority.high : t.priority === 2 ? w.priority.medium
     : t.priority === 3 ? w.priority.low : w.priority.none;

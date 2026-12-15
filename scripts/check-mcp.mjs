@@ -34,5 +34,8 @@ ok(index.includes('copy-mcp-config') && index.includes('Agent / MCP'), '设置�
 ok(settingsData.includes('copy-mcp-config') && settingsData.includes('startMcpWatch'), '复制配置 + 外部变更重载');
 ok(boot.includes('startMcpWatch()'), '启动开启 MCP 轮询');
 
+
+ok(mcp.includes('"start"') && mcp.includes('"snooze"') && mcp.includes('start_at') && mcp.includes('snooze_until'), 'MCP 开始日/暂缓参数与列');
+ok(mcp.includes('log_activity') && mcp.includes('activity_log'), 'MCP 写活动日志');
 console.log(`check-mcp: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

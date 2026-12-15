@@ -4,7 +4,7 @@
      groups(id, name, sort, fixed)
      tasks(id, gid, title, note, status, done, sort, created_at,
            due, priority, completed_at, source, preview, agent_session,
-           subtasks, sequential, views, novelty_bonus, remind_at, reminded_at, completed_by, repeat)
+           subtasks, sequential, views, novelty_bonus, remind_at, reminded_at, completed_by, repeat, start_at, snooze_until, tags)
    remind_at：提醒时刻毫秒戳，0=无提醒；reminded_at：已弹时刻，0=未弹（只弹一次）。
    子任务只做一层：subtasks TEXT 存 JSON 数组 [{id,title,done,due,priority,completedAt,completedBy}]，
    completed_by/completedBy：完成者 'human'（绿勾）| 'agent'（蓝勾，MCP 完成时传），旧数据默认 human。
@@ -82,7 +82,10 @@
       remind_at INTEGER NOT NULL DEFAULT 0,
       reminded_at INTEGER NOT NULL DEFAULT 0,
       completed_by TEXT NOT NULL DEFAULT 'human',
-      repeat TEXT NOT NULL DEFAULT ''
+      repeat TEXT NOT NULL DEFAULT '',
+      start_at TEXT NOT NULL DEFAULT '',
+      snooze_until TEXT NOT NULL DEFAULT '',
+      tags TEXT NOT NULL DEFAULT '[]'
     );
     CREATE TABLE IF NOT EXISTS files (
       id TEXT PRIMARY KEY,
@@ -147,6 +150,11 @@
     if (!names.has('completed_by')) await d.execute("ALTER TABLE tasks ADD COLUMN completed_by TEXT NOT NULL DEFAULT 'human'");
     /* 重复任务：repeat 档位，旧库补列默认 ''（不重复） */
     if (!names.has('repeat')) await d.execute("ALTER TABLE tasks ADD COLUMN repeat TEXT NOT NULL DEFAULT ''");
+    /* 开始日/暂缓：未来日期前不进智能/今天/逾期，组与看板仍可见 */
+    if (!names.has('start_at')) await d.execute("ALTER TABLE tasks ADD COLUMN start_at TEXT NOT NULL DEFAULT ''");
+    if (!names.has('snooze_until')) await d.execute("ALTER TABLE tasks ADD COLUMN snooze_until TEXT NOT NULL DEFAULT ''");
+    /* 标签：只在轻量看板显示/编辑（主面板详情不露防噪音），JSON 数组存 tags 列 */
+    if (!names.has('tags')) await d.execute("ALTER TABLE tasks ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
   }
 
   function webData(){
@@ -154,6 +162,20 @@
     return data && Array.isArray(data.groups) && Array.isArray(data.tasks)
       ? { groups: data.groups, tasks: data.tasks } : null;
   }
+
+  function normTags(v){
+    let arr = v;
+    if (typeof v === 'string'){ try { arr = JSON.parse(v || '[]'); } catch (_) { arr = []; } }
+    if (!Array.isArray(arr)) return [];
+    const out = [];
+    for (const x of arr){
+      const s = String(x || '').trim().replace(/^[@#]/, '').slice(0, 12);
+      if (s && !out.includes(s)) out.push(s);
+      if (out.length >= 6) break;
+    }
+    return out;
+  }
+  window.__nexyNormTags = normTags;
 
   async function loadAll() {
     if (isWeb()) return webData();
@@ -231,6 +253,9 @@
       remindAt: Number(t.remind_at) || 0,
       remindedAt: Number(t.reminded_at) || 0,
       repeat: ['daily','weekly','monthly'].includes(t.repeat) ? t.repeat : '',
+      startAt: /^\d{4}-\d{2}-\d{2}$/.test(t.start_at || '') ? t.start_at : '',
+      snoozeUntil: /^\d{4}-\d{2}-\d{2}$/.test(t.snooze_until || '') ? t.snooze_until : '',
+      tags: normTags(t.tags),
       files: (filesByTask.get(t.id) || [])
         .map(f => ({
           name: f.name,
@@ -293,6 +318,9 @@
       if (!(Number(t.noveltyBonus) >= 0)) t.noveltyBonus = 0;
       t.completedBy = t.completedBy === 'agent' ? 'agent' : 'human';
       t.repeat = ['daily','weekly','monthly'].includes(t.repeat) ? t.repeat : '';
+      t.startAt = /^\d{4}-\d{2}-\d{2}$/.test(t.startAt || '') ? t.startAt : '';
+      t.snoozeUntil = /^\d{4}-\d{2}-\d{2}$/.test(t.snoozeUntil || '') ? t.snoozeUntil : '';
+      t.tags = normTags(t.tags);
       if (Array.isArray(t.subtasks)) t.subtasks.forEach(s => {
         if (![1, 2, 3].includes(+s.priority)) s.priority = 2;
         s.completedBy = s.completedBy === 'agent' ? 'agent' : 'human';
@@ -325,7 +353,7 @@
         sequential: t.sequential ? 1 : 0,
         views: Number(t.views) || 0, noveltyBonus: Number(t.noveltyBonus) || 0,
         remindAt: Number(t.remindAt) || 0, remindedAt: Number(t.remindedAt) || 0,
-        completedBy: t.completedBy, repeat: t.repeat || '',
+        completedBy: t.completedBy, repeat: t.repeat || '', startAt: t.startAt || '', snoozeUntil: t.snoozeUntil || '', tags: JSON.stringify(normTags(t.tags)),
       });
       (t.files || []).forEach((f, fi) => {
         // 文件 id 带下标：同任务重复添加同名同路径也不撞主键（旧口径）。
@@ -451,15 +479,15 @@
       const t = tasks[i];
       taskIds.push(t.id);
       await d.execute(
-        `INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+        `INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat,start_at,snooze_until,tags)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
         [t.id, t.gid, t.title, t.note || '', t.status, t.done ? 1 : 0, i,
          Number(t.createdAt) || now,
          t.due || '', +t.priority, Number(t.completedAt) || 0,
          t.source || 'user', t.preview || '', t.agentSession || '',
          JSON.stringify(Array.isArray(t.subtasks) ? t.subtasks : []),
          t.sequential ? 1 : 0, Number(t.views) || 0, Number(t.noveltyBonus) || 0,
-         Number(t.remindAt) || 0, Number(t.remindedAt) || 0, t.completedBy, t.repeat || '']
+         Number(t.remindAt) || 0, Number(t.remindedAt) || 0, t.completedBy, t.repeat || '', t.startAt || '', t.snoozeUntil || '', JSON.stringify(normTags(t.tags))]
       );
       const files = t.files || [];
       for (let fi = 0; fi < files.length; fi++) {
@@ -606,6 +634,22 @@
     saveChain = run.catch(() => {});
     return run;
   }
+  /* 活动日志独立 settings 键：面板与 MCP 共写同一份，cap 在 history/mcp 侧；
+     不塞进 settings.all，避免整份设置保存覆盖 Agent 刚写的日志。 */
+  async function loadActivityInner(){
+    if (isWeb()){ const d=webRead(); return d && Array.isArray(d.activityLog) ? d.activityLog : []; }
+    const d=await open(); if(!d){ const w=webRead(); return w && Array.isArray(w.activityLog) ? w.activityLog : []; }
+    const rows=await d.select("SELECT value FROM settings WHERE key='activity_log'");
+    try { const v=rows.length?JSON.parse(rows[0].value):[]; return Array.isArray(v)?v:[]; } catch(_){ return []; }
+  }
+  async function saveActivityInner(list){
+    const v=Array.isArray(list)?list.slice(-200):[];
+    if (isWeb()){ webWrite({activityLog:v}); return; }
+    const d=await open(); if(!d){ webWrite({activityLog:v}); return; }
+    await d.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('activity_log',$1)",[JSON.stringify(v)]);
+  }
+  function loadActivity(){ return queueSettings(loadActivityInner); }
+  function saveActivity(list){ return queueSettings(()=>saveActivityInner(list)); }
   function loadSettings() { return queueSettings(loadSettingsInner); }
   function saveSetting(key, value) {
     return queueSettings(async () => {
@@ -619,5 +663,5 @@
     return queueSettings(() => saveSettingsInner(obj));
   }
 
-  window.LiteStore = { open, loadAll, saveAll, scheduleSave, markFullReplace, loadSettings, saveSetting, saveSettingsAll, getMcpRev, isSavePending };
+  window.LiteStore = { open, loadAll, saveAll, scheduleSave, markFullReplace, loadSettings, saveSetting, saveSettingsAll, getMcpRev, isSavePending, loadActivity, saveActivity };
 })();

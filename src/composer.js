@@ -307,6 +307,8 @@ function candMatches(q){
 }
 function candMeta(t){
   const g = groupOf(t.gid);
+  const def = typeof deferredUntil === 'function' ? deferredUntil(t) : '';
+  if (def) return '暂缓至 ' + fmtDue(def);
   if (t.due) return fmtDue(t.due);
   return g ? g.name : '';
 }
@@ -365,6 +367,7 @@ function addTask(){
   if (subParent){
     /* 子任务模式：日期/优先级解析作用于子任务，#分组已在解析时忽略 */
     const parsedSub = currentCapture() || { title: v, due: '', priority: null };
+    recordHistory('添加子任务「' + (parsedSub.title || v) + '」');
     subtasksOf(subParent).push({
       id: nid(), title: parsedSub.title || v, done: false,
       due: parsedSub.due || '', priority: parsedSub.priority == null ? 2 : parsedSub.priority,
@@ -391,7 +394,8 @@ function addTask(){
   const cfg = smartScoreCfg();
   const noveltyBonus = computeNoveltyBonus(tasks, cfg, now);
   const newId = nid();
-  tasks.unshift({ id:newId, title:parsed.title || v, note:'', status:'pending', done:false, files:[],
+  recordHistory('添加「' + (parsed.title || v) + '」');
+  tasks.unshift({ startAt:'', snoozeUntil:'', tags:[], id:newId, title:parsed.title || v, note:'', status:'pending', done:false, files:[],
     gid: parsed.gid || targetGid(), createdAt: now, due:parsed.due || '',
     priority: parsed.priority == null ? 2 : parsed.priority, completedAt:0, completedBy:'human',
     source:'user', preview:'', agentSession:'', subtasks:[], sequential:false,

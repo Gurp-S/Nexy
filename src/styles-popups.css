@@ -152,6 +152,8 @@
               transform var(--d-3) var(--ease-out);
 }
 .toast.show{ opacity:1; transform: translate3d(-50%, 0, 0); }
+.toast.has-action{ pointer-events:auto; display:flex; align-items:center; gap:10px; }
+.toast-act{ color:inherit; font-weight:700; text-decoration:underline; text-underline-offset:2px; }
 
 /* ---------- 附件右键菜单 ---------- */
 .ctx{

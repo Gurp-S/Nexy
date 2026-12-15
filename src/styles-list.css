@@ -71,9 +71,17 @@
      region 裁剪/DPI 变化下 WebView2 判定屏外不重画。面板只露约6行，
      cv 收益可忽略，正确性优先，lint 守着不许加回）。 */
   min-height: var(--h-row);
+  margin-bottom: 0; /* 连续列表：不靠行距切块，呼吸在高亮内部 */
+  transition: opacity var(--d-hl) var(--ease-out); /* 非选中退后与高亮同节拍 */
   border-radius: var(--r-hl);
 }
 .task:hover{ background: var(--c-hl-hover); }
+/* 有选中时非选中微降透明：焦点靠明暗退后，不靠把列表切成卡片。
+   展开子任务/拖拽/删除/弹窗行不压暗，悬停近乎恢复。 */
+.list:has(.task.selected) .task:not(.selected):not(.has-sub-open):not(.lift):not(.dragging):not(.del-open):not(.swiping):not(:has(.st-pop)):not(:has(.confirm-pop)),
+.list:has(.task.kb-sel) .task:not(.kb-sel):not(.has-sub-open):not(.lift):not(.dragging):not(.del-open):not(.swiping):not(:has(.st-pop)):not(:has(.confirm-pop)){ opacity:.78; }
+.list:has(.task.selected) .task:not(.selected):hover,
+.list:has(.task.kb-sel) .task:not(.kb-sel):hover{ opacity:.94; }
 .task:has(.st-pop),.task:has(.confirm-pop){ contain:none; z-index:30; }
 /* 高亮层：伪元素 opacity 90ms 交叉淡化（旧行淡出新行淡入同步），
    不动 background 逐帧；层在 task-row 内、内容之下（见 styles-subtask） */
@@ -117,3 +125,8 @@
 .reason-line.kind-overdue .reason-dot, .reason-line.kind-priority .reason-dot{ background: var(--c-pending); }
 .reason-line.kind-due .reason-dot, .reason-line.kind-ongoing .reason-dot{ background: var(--c-ongoing); }
 .reason-line.kind-agent .reason-dot, .reason-line.kind-subtask .reason-dot{ background: var(--c-brand-x); }
+
+/* 键盘选中行：复用详情高亮层（90ms 淡化），焦点环不另加 */
+.task.kb-sel{ outline:none; }
+.task.kb-sel .task-row::before{ opacity:1; }
+.board-card:focus-visible{ outline:2px solid var(--c-ink-3); outline-offset:1px; }

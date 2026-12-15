@@ -254,11 +254,11 @@ listEl.addEventListener('click', e => {
   }
 
   const subPrio = e.target.closest('[data-sub-prio]');
-  if (subPrio){ e.stopPropagation(); const s = subtasksOf(t)[+subPrio.dataset.subPrio]; if (s){ s.priority = s.priority === 1 ? 2 : s.priority === 2 ? 3 : 1; persist(); rerenderKeepScroll(); } return; }
+  if (subPrio){ e.stopPropagation(); const s = subtasksOf(t)[+subPrio.dataset.subPrio]; if (s){ recordHistory('子任务「' + s.title + '」改优先级', { key: 'subprio:' + t.id + ':' + subPrio.dataset.subPrio }); s.priority = s.priority === 1 ? 2 : s.priority === 2 ? 3 : 1; persist(); rerenderKeepScroll(); } return; }
   const subDue = e.target.closest('[data-sub-due]');
   if (subDue){ e.stopPropagation(); openCalPop(subDue, t, +subDue.dataset.subDue); return; }
   const subDel = e.target.closest('[data-sub-del]');
-  if (subDel){ e.stopPropagation(); subtasksOf(t).splice(+subDel.dataset.subDel, 1); persist(); rerenderKeepScroll(); return; }
+  if (subDel){ e.stopPropagation(); const _sd = subtasksOf(t)[+subDel.dataset.subDel]; recordHistory('删除子任务「' + (_sd ? _sd.title : '') + '」'); subtasksOf(t).splice(+subDel.dataset.subDel, 1); persist(); rerenderKeepScroll(); return; }
   if (e.target.closest('.sub-inline')) return; /* 行内子任务区点击不开关详情 */
 
   /* 右拖露出的「删除」：点一下才真删（右拖露出本身就是第一步确认，

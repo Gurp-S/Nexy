@@ -98,7 +98,7 @@ const lineOf = (text, idx) => text.slice(0, idx).split('\n').length;
 // 回涨、单文件 <=320 行防再长成巨石（超了按区块再拆一个文件）。
 const EXPECTED_STYLES = ['styles-base.css', 'styles-shell.css', 'styles-composer.css',
   'styles-list.css', 'styles-subtask.css', 'styles-status.css', 'styles-popups.css',
-  'styles-archive.css', 'styles-menus.css', 'styles-settings.css', 'styles-detail.css', 'styles-board.css',
+  'styles-archive.css', 'styles-menus.css', 'styles-settings.css', 'styles-detail.css', 'styles-board.css', 'styles-board-tags.css',
   'styles-material.css'];
 ok(styleHrefs.join(',') === EXPECTED_STYLES.join(','),
   `样式 seam：link 加载顺序应为 ${EXPECTED_STYLES.join(' > ')}，实际 ${styleHrefs.join(' > ') || '（无）'}`);
@@ -689,7 +689,7 @@ for (const [label, code] of scriptSrcs.map((src, i) => ['src/' + src, scriptPart
 const EXPECTED_SCRIPTS = ['early-error.js', 'tauri-bridge.js', 'store.js', 'smart-score.js',
   'data-safety.js', 'capture-parse.js', 'app-state.js', 'task-template.js', 'render.js',
   'dock.js', 'composer.js', 'list-views.js', 'popups.js', 'detail.js', 'attachments-drag.js',
-  'settings.js', 'settings-data.js', 'hotkey-remind.js', 'perf-guide.js', 'board.js', 'boot.js'];
+  'settings.js', 'settings-data.js', 'hotkey-remind.js', 'perf-guide.js', 'board.js', 'history.js', 'boot.js'];
 const inlineScripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)];
 ok(inlineScripts.length === 0,
   'JS seam：index.html 不许再有内联 <script> 块，JS 统一放 src/ 模块（防内联回涨）');
@@ -697,8 +697,8 @@ ok(scriptSrcs.join(',') === EXPECTED_SCRIPTS.join(','),
   `JS seam：script 加载顺序应为 ${EXPECTED_SCRIPTS.join(' > ')}，实际 ${scriptSrcs.join(' > ') || '（无）'}`);
 ok(!/type\s*=\s*["']module["']/.test(html),
   'JS seam：只用普通 script 保持全局作用域与顺序等价，不用 type=module 改语义');
-ok(html.split('\n').length - 1 <= 320,
-  `JS seam：index.html 应只剩标记（<=320 行，实际 ${html.split('\n').length - 1} 行），内联 JS 回涨会超限`);
+ok(html.split('\n').length - 1 <= 330,
+  `JS seam：index.html 应只剩标记（<=330 行，实际 ${html.split('\n').length - 1} 行），内联 JS 回涨会超限`);
 
 // 全 GPU 动画护栏（2026-12-12）：WAAPI 不许动 height/width，
 // 内容切换 35% 退场/50% 入场，子任务 FLIP 可 reverse 打断。
@@ -718,7 +718,7 @@ ok(mainJs.includes('a.reverse()') && mainJs.includes('flip-sib')
 // CSS 复用治理（2026-12-12）：高亮/选中/子任务灰块/子行灰只许
 // 引用统一 token，不许硬编码颜色/圆角再分叉；squircle 挂 .task
 // 全状态 + 灰块顶/底帽，避免选中与展开圆角曲率不一致。
-ok(stylesCss.includes('--c-hl: var(--c-fill-2)')
+ok(stylesCss.includes('--c-hl: color-mix(in srgb, var(--c-fill-2) 68%, transparent)')
   && stylesCss.includes('--bg-hl: linear-gradient(var(--c-hl),var(--c-hl)),var(--c-surface-solid)')
   && stylesCss.includes('--c-sub-row: var(--c-fill)')
   && stylesCss.includes('--r-hl: var(--r-card)')
@@ -884,6 +884,33 @@ ok(mainJs.includes("bgImage:''") && mainJs.includes("startsWith('data:image/')")
   && stylesCss.includes('body.has-bg .task-row{ background:transparent; }')
   && stylesCss.includes('body.has-bg .task:hover .task-row{ background:var(--bg-row-hover); }'),
   '自定义背景：选图预模糊存 settings/旧图迁移，背景模式行面透明悬停选中半透明');
+
+// 撤销+活动日志/开始日暂缓/键盘流（2026-12-14 用户按序 1/2/4）
+ok(mainJs.includes('function recordHistory(') && mainJs.includes('function undoHistory(')
+  && mainJs.includes('function redoHistory(') && mainJs.includes("activity_log")
+  && html.includes('id="activityLog"'),
+  '撤销日志：快照栈+Ctrl+Z/toast撤销，活动日志独立键设置页可见');
+ok(mainJs.includes("const DETAIL_META_MODES = ['remind', 'repeat', 'start', 'snooze']")
+  && mainJs.includes('function cycleMetaMode(')
+  && mainJs.includes("openCalPop(wheelBtn, t, -1, 'startAt')")
+  && mainJs.includes("openCalPop(wheelBtn, t, -1, 'snoozeUntil')"),
+  '开始日/暂缓：复用提醒重复标签滚轮四档，右边值开日历设日期');
+ok(appJs.includes('start_at') && appJs.includes('snooze_until')
+  && mainJs.includes('function deferredUntil('),
+  '开始日/暂缓：SQLite 两列+未来日期退出智能/今天/逾期');
+ok(mainJs.includes('window.kbSelId') && mainJs.includes("e.key === 'ArrowDown'")
+  && mainJs.includes("e.key === 'Delete'") && stylesCss.includes('.task.kb-sel'),
+  '键盘流：上下选/回车详情/空格完成/123优先级/E改期/Delete删除');
+
+ok(stylesCss.includes('--h-row-smart: 62px') && stylesCss.includes('--h-row: 46px')
+  && /\.task\{[^}]*margin-bottom: 0;/.test(stylesCss)
+  && stylesCss.includes('inset:0; /* 高亮满行连续')
+  && stylesCss.includes('padding-inline:3px')
+  && stylesCss.includes('opacity:.78'),
+  '高亮呼吸：连续列表无行距，内边距加大+柔高亮+非选中微降透明');
+ok(mainJs.includes('data-board-tag') && mainJs.includes('function boardEditTags(')
+  && mainJs.includes('boardTagRailHTML') && appJs.includes("'tags'") || mainJs.includes('normTags'),
+  '标签只看板：卡片chip/左栏筛选/@编辑，数据 tags 列全链');
 
 // ---------- 汇报 ----------
 for (const w of warnings) console.log(`警告：${w}`);

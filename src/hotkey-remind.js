@@ -73,6 +73,7 @@ function scheduleReminders(){
   let next = Infinity;
   for (const t of tasks){
     if (t.done || !t.remindAt || t.remindedAt) continue;
+    if (typeof isDeferred === 'function' && isDeferred(t)) continue; /* 暂缓中不打扰 */
     if (t.remindAt <= now){ next = now; break; } /* 已到期未弹：尽快查 */
     if (t.remindAt < next) next = t.remindAt;
   }
@@ -88,6 +89,7 @@ async function checkReminders(){
     const now = Date.now();
     let changed = false;
     for (const t of tasks){
+      if (typeof isDeferred === 'function' && isDeferred(t)) continue;
       const decision = window.NexyCapture.reminderDecision(t, now);
       if (decision === 'expire'){
         t.remindedAt = now; /* 静默过期，只标记不再弹 */

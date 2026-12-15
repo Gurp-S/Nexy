@@ -16,6 +16,7 @@ let boardOpen = false;
 let boardGid = 'all';        /* 'all' | gid */
 let boardFilter = 'all';     /* all|today|overdue（2026-12-14 用户定：筛选只管时间范围） */
 let boardSort = 'time';      /* time|priority（排序与筛选分开，不再混在一排） */
+let boardTag = '';           /* 标签筛选（只看板有标签，主面板详情不露防噪音） */
 const boardViewEl = document.getElementById('boardView');
 const boardColsEl = document.getElementById('boardCols');
 const boardRailEl = document.getElementById('boardRail');
@@ -35,6 +36,7 @@ function boardVisible(t){
   const today = localISO(new Date());
   if (boardFilter === 'today' && t.due !== today) return false;
   if (boardFilter === 'overdue' && !(t.due && t.due < today && !t.done)) return false;
+  if (boardTag && !(Array.isArray(t.tags) && t.tags.includes(boardTag))) return false;
   return true;
 }
 
@@ -61,6 +63,8 @@ function boardCardHTML(t, i){
     ? (groupOf(t.gid) || {}).name : '';
   if (t.due) meta.push(fmtDue(t.due));
   if (t.repeat) meta.push(repeatLabel(t.repeat) + '重复');
+  const _def = typeof deferredUntil === 'function' ? deferredUntil(t) : '';
+  if (_def) meta.push((t.snoozeUntil && t.snoozeUntil >= _def ? '暂缓至 ' : '开始于 ') + fmtDue(_def));
   const subs = subtasksOf(t);
   if (subs.length) meta.push('子任务 ' + subDoneCount(t) + '/' + subs.length);
   if (t.done) meta.push(completedByOf(t) === 'agent' ? 'Agent 完成' : '人完成');
@@ -71,17 +75,36 @@ function boardCardHTML(t, i){
   return '<article class="board-card' + (t.done ? ' is-done' : '') + '" data-board-task="' + esc(t.id) +
     '" style="--i:' + Math.min(i, 10) + '" tabindex="0" role="button" aria-label="' + esc(t.title) + '">' +
     '<span class="board-card-main"><span class="board-card-t">' + prio + esc(t.title) + '</span>' +
-    ((gname || meta.length)
+    ((gname || meta.length || (t.tags && t.tags.length))
       ? '<span class="board-card-sub">' +
         (gname ? '<span class="board-card-group">' + esc(gname) + '</span>' : '') +
         (meta.length ? '<span class="board-card-m num">' + esc(meta.join(' · ')) + '</span>' : '') +
+        (Array.isArray(t.tags) ? t.tags.map(tag =>
+          '<button type="button" class="board-tag' + (boardTag === tag ? ' sel' : '') +
+          '" data-board-tag="' + esc(tag) + '" title="只看 @' + esc(tag) + '">@' + esc(tag) + '</button>').join('') : '') +
         '</span>' : '') +
     '</span>' +
+    '<button type="button" class="board-tag-edit" data-board-tagedit="' + esc(t.id) +
+    '" title="编辑标签（逗号分隔）" aria-label="编辑标签">@</button>' +
     '<button type="button" class="board-check' + checkCls + '" data-board-check="' + esc(t.id) +
     '" title="' + (t.done ? '恢复待办' : '完成') + '" aria-label="' + (t.done ? '恢复待办' : '完成') + '">' +
     (t.done ? I.checkSmall : '') + '</button></article>';
 }
 
+function boardAllTags(){
+  const m = new Map();
+  for (const t of tasks) if (Array.isArray(t.tags))
+    for (const tag of t.tags) m.set(tag, (m.get(tag) || 0) + 1);
+  return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+function boardTagRailHTML(){
+  const tags = boardAllTags();
+  if (!tags.length) return '';
+  return '<div class="board-rail-h">标签</div>' + tags.map(([tag, n]) =>
+    '<button type="button" class="board-group' + (boardTag === tag ? ' sel' : '') +
+    '" data-board-tag="' + esc(tag) + '"><span class="board-group-n">@' + esc(tag) + '</span>' +
+    '<span class="board-group-c num">' + n + '</span></button>').join('');
+}
 function renderBoard(animate){
   if (!boardColsEl || !boardRailEl) return;
   if (boardGid !== 'all' && !groupOf(boardGid)) boardGid = 'all';
@@ -101,7 +124,8 @@ function renderBoard(animate){
         '<button type="button" class="board-gop board-gop-del" data-board-gdel="' + esc(g.id) + '" title="删除分组" aria-label="删除分组 ' + esc(g.name) + '">' + I.x + '</button>' +
         '</div>';
     }).join('') +
-    '<button type="button" class="board-newgroup" data-board-newgroup>＋ 新建组</button>';
+    '<button type="button" class="board-newgroup" data-board-newgroup>＋ 新建组</button>' +
+    boardTagRailHTML();
   let shown = 0;
   boardColsEl.innerHTML = BOARD_COLS.map(col => {
     const list = tasks.filter(t => boardColOf(t) === col.key && boardVisible(t))
@@ -242,6 +266,12 @@ boardRailEl.addEventListener('click', e => {
       toast('已新建分组「' + name + '」');
       return true;
     });
+    return;
+  }
+  const tg = e.target.closest('[data-board-tag]');
+  if (tg){
+    boardTag = boardTag === tg.dataset.boardTag ? '' : tg.dataset.boardTag;
+    boardRefreshAnimated();
     return;
   }
   const b = e.target.closest('[data-board-gid]');
@@ -418,6 +448,11 @@ function boardAddTask(){
     return;
   }
   const parsed = boardCapture() || { title: v, due: '', remindAt: 0, priority: null, gid: null, repeat: '' };
+  /* 看板添加 @标签：从原文摘 @词进 tags，标题里去掉（主界面不解析，防噪音） */
+  const addTags = window.__nexyNormTags
+    ? window.__nexyNormTags([...v.matchAll(/@([^\s@#，,]+)/g)].map(m => m[1])) : [];
+  if (addTags.length && parsed.title)
+    parsed.title = parsed.title.replace(/@[^\s@#，,]+/g, '').replace(/\s{2,}/g, ' ').trim() || parsed.title;
   const eff = boardEffectiveAttrs(parsed);
   const now = Date.now();
   const gid = parsed.gid || boardAddGid || (boardGid !== 'all' ? boardGid : defaultGid());
@@ -430,14 +465,15 @@ function boardAddTask(){
     noveltyBonus: computeNoveltyBonus(tasks, smartScoreCfg(), now),
     /* 手动改到期后解析出的提醒时刻对不上新日期，宁可不提醒不误报 */
     remindAt: eff.due === (parsed.due || '') ? (parsed.remindAt || 0) : 0,
-    remindedAt: 0, repeat: parsed.repeat || '',
+    remindedAt: 0, repeat: parsed.repeat || '', startAt: '', snoozeUntil: '', tags: addTags,
   };
+  recordHistory('添加「' + t.title + '」');
   tasks.unshift(t);
   lastSendAt = now;
   boardAddEl.value = '';
   boardAttr = { status: null, due: null, priority: null };
   closeBoardCand(); syncBoardComposer();
-  if (eff.status === 'done') setState(t, 'done'); /* 人绿勾/重复生成下一条全复用 */
+  if (eff.status === 'done'){ window._histSuppress = (window._histSuppress || 0) + 1; setState(t, 'done'); window._histSuppress--; } /* 人绿勾/重复生成下一条全复用 */
   else if (eff.status === 'ongoing'){ t.status = 'ongoing'; persist(); render(); }
   else { persist(); render(); }
   /* render() 内已 renderBoard()（boardOpen 时），不再重复整板重建 */
@@ -513,11 +549,59 @@ boardColsEl.addEventListener('click', e => {
     if (t) setState(t, t.done ? 'pending' : 'done');
     return;
   }
+  const tg = e.target.closest('[data-board-tag]');
+  if (tg){
+    boardTag = boardTag === tg.dataset.boardTag ? '' : tg.dataset.boardTag;
+    boardRefreshAnimated();
+    return;
+  }
+  const te = e.target.closest('[data-board-tagedit]');
+  if (te){
+    const t = tasks.find(x => x.id === te.dataset.boardTagedit);
+    if (t) boardEditTags(t, te);
+    return;
+  }
   const card = e.target.closest('[data-board-task]');
   if (!card) return;
   const t = tasks.find(x => x.id === card.dataset.boardTask);
   if (t) openDetail(t);
 });
+/* 标签编辑：卡片 @ 就地输入，逗号/空格分隔，回车或失焦保存，Esc 取消。
+   只在看板出现；主面板与详情不显示标签，防噪音（用户定）。 */
+function boardEditTags(t, anchor){
+  document.querySelectorAll('.board-tag-pop').forEach(el => el.remove());
+  const pop = document.createElement('div');
+  pop.className = 'board-tag-pop';
+  pop.innerHTML = '<input type="text" placeholder="标签，逗号分隔，如 等待, 电脑前" autocomplete="off" spellcheck="false">';
+  boardViewEl.appendChild(pop);
+  const inp = pop.querySelector('input');
+  inp.value = (Array.isArray(t.tags) ? t.tags : []).join(', ');
+  const ar = anchor.getBoundingClientRect(), vr = boardViewEl.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(ar.left - vr.left - 180, vr.width - 248)) + 'px';
+  pop.style.top = (ar.bottom - vr.top + 6) + 'px';
+  requestAnimationFrame(() => pop.classList.add('show'));
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = ok => {
+    if (done) return; done = true;
+    pop.remove();
+    if (!ok) return;
+    const next = window.__nexyNormTags
+      ? window.__nexyNormTags(inp.value.split(/[,，\s]+/)) : [];
+    if (JSON.stringify(next) === JSON.stringify(t.tags || [])) return;
+    recordHistory('改标签「' + t.title + '」');
+    t.tags = next;
+    logActivity('改标签「' + t.title + '」' + (next.length ? ' @' + next.join(' @') : '（清空）'));
+    persist(); render();
+  };
+  inp.addEventListener('blur', () => finish(true), { once: true });
+  inp.addEventListener('keydown', ev => {
+    ev.stopPropagation();
+    if (ev.key === 'Enter'){ ev.preventDefault(); inp.blur(); }
+    if (ev.key === 'Escape'){ ev.preventDefault(); finish(false); }
+  });
+  pop.addEventListener('pointerdown', ev => ev.stopPropagation());
+}
 boardColsEl.addEventListener('keydown', e => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
   const card = e.target.closest && e.target.closest('[data-board-task]');
@@ -532,7 +616,7 @@ boardColsEl.addEventListener('keydown', e => {
    其它卡片靠占位自然让位（Kaneo 同款思路，自己实现）。 */
 let boardDrag = null;
 boardColsEl.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || e.target.closest('[data-board-check]')) return;
+  if (e.button !== 0 || e.target.closest('[data-board-check],[data-board-tag],[data-board-tagedit]')) return;
   const card = e.target.closest('[data-board-task]');
   if (!card) return;
   boardDrag = {
@@ -643,13 +727,16 @@ function endBoardDrag(commit){
     if (d.card){ d.card.classList.remove('drag-src'); d.card.style.display = ''; }
     if (!commit || !t || !d.colKey){ renderBoard(false); return; }
     /* 顺序：按占位后一张卡定位插入 tasks（手动排序即数组序） */
+    recordHistory('看板移动「' + t.title + '」');
     const from = tasks.indexOf(t);
     if (from >= 0) tasks.splice(from, 1);
     const at = nextId ? tasks.findIndex(x => x.id === nextId) : -1;
     if (at >= 0) tasks.splice(at, 0, t); else tasks.push(t);
     if (boardColOf(t) !== d.colKey){
       /* setState 内部 render+persist：完成人绿勾/重复生成下一条全复用 */
+      window._histSuppress = (window._histSuppress || 0) + 1;
       setState(t, d.colKey === 'done' ? 'done' : d.colKey);
+      window._histSuppress--;
     } else {
       persist(); render();
     }

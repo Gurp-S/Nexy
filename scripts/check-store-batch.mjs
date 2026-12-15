@@ -35,7 +35,7 @@ function makeEnv(seed) {
       stats.select++;
       if (sql.startsWith('PRAGMA')) {
         return ['due', 'priority', 'completed_at', 'subtasks', 'sequential',
-          'views', 'novelty_bonus', 'remind_at', 'reminded_at', 'completed_by', 'repeat']
+          'views', 'novelty_bonus', 'remind_at', 'reminded_at', 'completed_by', 'repeat', 'start_at', 'snooze_until']
           .map(name => ({ name }));
       }
       const m = /FROM (\w+)/.exec(sql);
@@ -82,6 +82,7 @@ function makeEnv(seed) {
       preview: t.preview, agent_session: t.agentSession, subtasks: t.subtasks,
       sequential: t.sequential, views: t.views, novelty_bonus: t.noveltyBonus,
       remind_at: t.remindAt, reminded_at: t.remindedAt, completed_by: t.completedBy, repeat: t.repeat,
+      start_at: t.startAt, snooze_until: t.snoozeUntil,
     });
     for (const f of b.files) tables.files.set(f.id, {
       id: f.id, task_id: f.taskId, name: f.name, size: f.size,
@@ -177,8 +178,8 @@ async function main() {
   ok(eq(Object.keys(r.batch.tasks[0]).sort(), ['agentSession', 'completedAt',
     'completedBy', 'createdAt', 'done', 'due', 'gid', 'id', 'note',
     'noveltyBonus', 'preview', 'priority', 'remindAt', 'remindedAt', 'repeat',
-    'sequential', 'sort', 'source', 'status', 'subtasks', 'title', 'views'].sort()),
-    'task 行字段应与 Rust TaskRow 22 字段一致');
+    'sequential', 'snoozeUntil', 'tags', 'sort', 'source', 'startAt', 'status', 'subtasks', 'title', 'views'].sort()),
+    'task 行字段应与 Rust TaskRow 25 字段一致');
 
   // 2. 无变更保存：0 次 IPC
   r = await measure(env, () => env.store.saveAll(groups, tasks));
