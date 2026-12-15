@@ -15,7 +15,7 @@
   --panel-w: 260px;
   --detail-w: 232px;   /* 详情浮卡宽（用户 2026-12-12 拍板：分开的、比主面板小） */
   --detail-gap: 8px;   /* 浮卡与主面板间隙；总宽 232+8+260=500 */
-  --h-row-smart: 56px; /* 智能列表双行高：标题 20 + 间距 2 + 原因小字 14 + 上下各 10 */
+  --h-row-smart: 62px; /* 智能双行：标题20+间距4+小字14+上下各12；呼吸放高亮内部，不靠行距分开 */
   --pad: 12px;                 /* 主面板各区左右边距统一 12px（与 A 精修预览同步） */
   /* 间距规则（2A，用户 2026-12-11 确认）：只约束布局级结构间距，按 4/8/12/16/24；
      1-2px 的发丝线/微调（gap:2px、padding 3/5/6/9/10px 等）保留，不批量改。 */
@@ -33,8 +33,8 @@
      硬编码颜色/圆角/留白再分叉。--c-hl 引用主题 --c-fill-2，
      日夜自动跟随；子行在灰块之上只叠一档 --c-fill，避免旧版
      fill-2 叠 fill-2 双层变深（有效 alpha .139 vs 高亮 .072）。 */
-  --c-hl: var(--c-fill-2);
-  --c-hl-hover: var(--c-fill);
+  --c-hl: color-mix(in srgb, var(--c-fill-2) 68%, transparent); /* 更柔低对比，靠非选中退后分层 */
+  --c-hl-hover: color-mix(in srgb, var(--c-fill) 78%, transparent);
   --bg-hl: linear-gradient(var(--c-hl),var(--c-hl)),var(--c-surface-solid);
   --c-sub-row: var(--c-fill);
   --r-hl: var(--r-card);
@@ -88,7 +88,7 @@
   --d-collapse: 250ms; /* 收起：250ms ease-in 纯 transform，播完窗口才一次缩到 20 */
 
   /* --- 固定几何：一切"不变形"的保证 --- */
-  --h-row: 44px;       /* 任务行高（token 表 row.h） */
+  --h-row: 46px;       /* 单行高：标题20+上下各13，内呼吸 */
   --rail-w: 20px;       /* 收起窗口宽 = 不可见命中区 20px，必须与 Rust RAIL_W 一致 */
   --rail-bar-w: 4px;    /* 可见实心条宽（窗口右缘内侧 4px，带高光） */
   --h-head: 40px;       /* 顶栏浮层高（分层后不占布局；列表上内边距同此值，首行位置不变） */
@@ -111,7 +111,7 @@
              0 6px 16px -8px rgba(0,0,0,.22);
   /* 自定义背景模式行面：去实心白底，悬停/选中半透明主题面（有效色叠在模糊图+色罩上） */
   --bg-row-hover: color-mix(in srgb, var(--c-surface-solid) 42%, transparent);
-  --bg-row-hl: color-mix(in srgb, var(--c-surface-solid) 64%, transparent);
+  --bg-row-hl: color-mix(in srgb, var(--c-surface-solid) 52%, transparent);
   --c-add-bg: #2b2b2e; /* 添加圆钮面：深炭灰墨色体系（非纯黑）；夜间反白、背景模式微透见主题块/styles-composer */
   --c-add-plus: #ffffff; /* 收起圆钮加号色：与 --c-add-bg 成对，夜间反黑 */
   /* --h-list/--h-panel/--h-status/--h-files 已删：无任何引用，

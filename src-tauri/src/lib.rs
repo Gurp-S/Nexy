@@ -429,6 +429,12 @@ struct TaskRow {
     repeat: String,
     #[serde(default)]
     updated_at: i64,
+    #[serde(default)]
+    start_at: String,
+    #[serde(default)]
+    snooze_until: String,
+    #[serde(default)]
+    tags: String,
 }
 
 #[derive(Deserialize)]
@@ -523,7 +529,7 @@ async fn save_batch(app: AppHandle, batch: SaveBatch) -> Result<(), String> {
     }
     for t in &batch.tasks {
         exec!(sqlx::query(
-            "INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            "INSERT OR REPLACE INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat,start_at,snooze_until,tags,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         )
         .bind(&t.id)
         .bind(&t.gid)
@@ -547,6 +553,9 @@ async fn save_batch(app: AppHandle, batch: SaveBatch) -> Result<(), String> {
         .bind(t.reminded_at)
         .bind(&t.completed_by)
         .bind(&t.repeat)
+        .bind(&t.start_at)
+        .bind(&t.snooze_until)
+        .bind(&t.tags)
         .bind(t.updated_at));
     }
     for f in &batch.files {

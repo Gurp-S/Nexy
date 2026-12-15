@@ -43,5 +43,8 @@ ok(mi.includes('未改动') && !mi.includes('remove_file(&target.path)'), '非�
 ok(index.includes('data-act="mcp-install-clients"') && index.includes('data-act="mcp-install-cli"'), '设置页两个接入按钮');
 ok(settingsData.includes("'mcp-install-clients'") && settingsData.includes("'mcp-install-cli'"), '前端两个接入动作');
 
+
+ok(mcp.includes('"start"') && mcp.includes('"snooze"') && mcp.includes('start_at') && mcp.includes('snooze_until'), 'MCP 开始日/暂缓参数与列');
+ok(mcp.includes('log_activity') && mcp.includes('activity_log'), 'MCP 写活动日志');
 console.log(`check-mcp: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

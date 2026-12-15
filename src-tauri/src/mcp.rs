@@ -33,6 +33,8 @@ pub fn tool_json() -> Value {
                 "query": {"type": "string", "description": "list 按标题/备注搜索"},
                 "group": {"type": "string", "description": "分组名；list 过滤，add/update 归组。不存在时报错并列出现有分组，不自动建组"},
                 "due": {"type": ["string", "null"], "description": "YYYY-MM-DD；null 清除日期"},
+                "start": {"type": ["string", "null"], "description": "开始日 YYYY-MM-DD；未来日期前不进智能列表，null 清除"},
+                "snooze": {"type": ["string", "null"], "description": "暂缓至 YYYY-MM-DD；未来日期前不打扰，null 清除"},
                 "priority": {"type": "string", "enum": ["high", "medium", "low"]},
                 "repeat": {"type": "string", "enum": ["none", "daily", "weekly", "monthly"]},
                 "status": {"type": "string", "enum": ["pending", "ongoing"], "description": "完成只能走 complete"},
@@ -207,7 +209,7 @@ fn db_path() -> PathBuf {
 
 const SCHEMA: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, fixed INTEGER NOT NULL DEFAULT 0)",
-    "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, gid TEXT NOT NULL, title TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', done INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, due TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 2, completed_at INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT 'user', preview TEXT NOT NULL DEFAULT '', agent_session TEXT NOT NULL DEFAULT '', subtasks TEXT NOT NULL DEFAULT '[]', sequential INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, novelty_bonus INTEGER NOT NULL DEFAULT 0, remind_at INTEGER NOT NULL DEFAULT 0, reminded_at INTEGER NOT NULL DEFAULT 0, completed_by TEXT NOT NULL DEFAULT 'human', repeat TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, gid TEXT NOT NULL, title TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', done INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, due TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 2, completed_at INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT 'user', preview TEXT NOT NULL DEFAULT '', agent_session TEXT NOT NULL DEFAULT '', subtasks TEXT NOT NULL DEFAULT '[]', sequential INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, novelty_bonus INTEGER NOT NULL DEFAULT 0, remind_at INTEGER NOT NULL DEFAULT 0, reminded_at INTEGER NOT NULL DEFAULT 0, completed_by TEXT NOT NULL DEFAULT 'human', repeat TEXT NOT NULL DEFAULT '', start_at TEXT NOT NULL DEFAULT '', snooze_until TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', updated_at INTEGER NOT NULL DEFAULT 0)",
     "CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, name TEXT NOT NULL, size TEXT NOT NULL DEFAULT '', abs_path TEXT NOT NULL DEFAULT '', checked_at INTEGER NOT NULL DEFAULT 0, missing INTEGER NOT NULL DEFAULT 0)",
     "CREATE INDEX IF NOT EXISTS idx_tasks_gid ON tasks(gid)",
     "CREATE INDEX IF NOT EXISTS idx_files_task ON files(task_id)",
@@ -228,6 +230,9 @@ const TASK_COLUMNS: &[(&str, &str)] = &[
     ("completed_by", "ALTER TABLE tasks ADD COLUMN completed_by TEXT NOT NULL DEFAULT 'human'"),
     ("repeat", "ALTER TABLE tasks ADD COLUMN repeat TEXT NOT NULL DEFAULT ''"),
     ("updated_at", "ALTER TABLE tasks ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0"),
+    ("start_at", "ALTER TABLE tasks ADD COLUMN start_at TEXT NOT NULL DEFAULT ''"),
+    ("tags", "ALTER TABLE tasks ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'"),
+    ("snooze_until", "ALTER TABLE tasks ADD COLUMN snooze_until TEXT NOT NULL DEFAULT ''"),
 ];
 
 async fn connect() -> Result<SqliteConnection, String> {
@@ -336,9 +341,11 @@ struct Task {
     remind_at: i64,
     completed_by: String,
     repeat: String,
+    start_at: String,
+    snooze_until: String,
 }
 
-const TASK_COLS: &str = "id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,remind_at,completed_by,repeat";
+const TASK_COLS: &str = "id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,remind_at,completed_by,repeat,start_at,snooze_until";
 
 fn row_to_task(r: &sqlx::sqlite::SqliteRow) -> Task {
     Task {
@@ -361,6 +368,8 @@ fn row_to_task(r: &sqlx::sqlite::SqliteRow) -> Task {
         remind_at: r.get("remind_at"),
         completed_by: r.get("completed_by"),
         repeat: r.get("repeat"),
+        start_at: r.get("start_at"),
+        snooze_until: r.get("snooze_until"),
     }
 }
 
@@ -400,6 +409,8 @@ fn task_json(t: &Task, groups: &[Group]) -> Value {
     if !t.repeat.is_empty() {
         o.insert("repeat".into(), json!(t.repeat));
     }
+    if !t.start_at.is_empty() { o.insert("start".into(), json!(t.start_at)); }
+    if !t.snooze_until.is_empty() { o.insert("snooze".into(), json!(t.snooze_until)); }
     if !t.note.is_empty() {
         o.insert("note".into(), json!(t.note));
     }
@@ -494,10 +505,24 @@ async fn bump_rev(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>) -> Result<(), St
     Ok(())
 }
 
+/// 活动日志与面板共写 settings.activity_log（JSON 数组，cap 200）：
+/// Agent 每笔写都留痕，面板设置页可查、Ctrl+Z 可撤。
+async fn log_activity(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, text: &str) -> Result<(), String> {
+    let prev: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key='activity_log'")
+        .fetch_optional(&mut **tx).await.map_err(|e| e.to_string())?;
+    let mut list: Vec<Value> = prev.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+    list.push(json!({"at": now_ms(), "actor": "agent", "text": text}));
+    if list.len() > 200 { list.drain(0..list.len() - 200); }
+    sqlx::query("INSERT OR REPLACE INTO settings(key,value) VALUES('activity_log',?)")
+        .bind(serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()))
+        .execute(&mut **tx).await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /* ---------------- 参数校验 ---------------- */
 
 const ALLOWED_FIELDS: &[&str] = &[
-    "action", "id", "title", "query", "group", "due", "priority", "repeat", "status", "note",
+    "action", "id", "title", "query", "group", "due", "start", "snooze", "priority", "repeat", "status", "note",
     "include_done", "limit",
 ];
 
@@ -540,17 +565,18 @@ fn priority_value(args: &Value) -> Result<Option<i64>, String> {
 }
 
 /// due 三态：未传=None（不动），null=Some("") 清除，字符串校验后 Some(日期)
-fn due_value(args: &Value) -> Result<Option<String>, String> {
-    match args.get("due") {
+fn due_value(args: &Value) -> Result<Option<String>, String> { date_value(args, "due") }
+fn date_value(args: &Value, key: &str) -> Result<Option<String>, String> {
+    match args.get(key) {
         None => Ok(None),
         Some(Value::Null) => Ok(Some(String::new())),
         Some(Value::String(s)) => {
             if parse_date(s).is_none() {
-                return Err(format!("参数 due=\"{s}\" 不是合法日期，格式 YYYY-MM-DD"));
+                return Err(format!("参数 {key}=\"{s}\" 不是合法日期，格式 YYYY-MM-DD"));
             }
             Ok(Some(s.clone()))
         }
-        Some(_) => Err("参数 due 必须是 YYYY-MM-DD 字符串或 null".into()),
+        Some(_) => Err(format!("参数 {key} 必须是 YYYY-MM-DD 字符串或 null")),
     }
 }
 
@@ -629,6 +655,8 @@ async fn action_add(conn: &mut SqliteConnection, args: &Value) -> Result<Value, 
     if !repeat.is_empty() && due.is_empty() {
         due = fmt_date(today_local()); // 重复无锚点：今天起算（与前端一致）
     }
+    let start = date_value(args, "start")?.unwrap_or_default();
+    let snooze = date_value(args, "snooze")?.unwrap_or_default();
     let priority = priority_value(args)?.unwrap_or(2);
     let status = enum_str(args, "status", &["pending", "ongoing"])?.unwrap_or("pending");
     let note = get_str(args, "note")?.unwrap_or("").to_string();
@@ -641,7 +669,7 @@ async fn action_add(conn: &mut SqliteConnection, args: &Value) -> Result<Value, 
         .await
         .map_err(|e| e.to_string())?;
     sqlx::query(
-        "INSERT INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat,updated_at) VALUES(?,?,?,?,?,0,?,?,?,?,0,'agent','','','[]',0,0,0,0,0,'human',?,?)",
+        "INSERT INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat,start_at,snooze_until,updated_at) VALUES(?,?,?,?,?,0,?,?,?,?,0,'agent','','','[]',0,0,0,0,0,'human',?,?,?,?)",
     )
     .bind(&id)
     .bind(&gid)
@@ -653,10 +681,13 @@ async fn action_add(conn: &mut SqliteConnection, args: &Value) -> Result<Value, 
     .bind(&due)
     .bind(priority)
     .bind(&repeat)
+    .bind(&start)
+    .bind(&snooze)
     .bind(now)
     .execute(&mut *tx)
     .await
     .map_err(|e| e.to_string())?;
+    log_activity(&mut tx, &format!("Agent 添加「{title}」")).await?;
     bump_rev(&mut tx).await?;
     tx.commit().await.map_err(|e| e.to_string())?;
 
@@ -731,7 +762,7 @@ async fn action_complete(conn: &mut SqliteConnection, args: &Value) -> Result<Va
             .await
             .map_err(|e| e.to_string())?;
         sqlx::query(
-            "INSERT INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat,updated_at) VALUES(?,?,?,?,'pending',0,?,?,?,?,0,?,?,?,?,?,0,0,?,0,'human',?,?)",
+            "INSERT INTO tasks(id,gid,title,note,status,done,sort,created_at,due,priority,completed_at,source,preview,agent_session,subtasks,sequential,views,novelty_bonus,remind_at,reminded_at,completed_by,repeat,start_at,snooze_until,updated_at) VALUES(?,?,?,?,'pending',0,?,?,?,?,0,?,?,?,?,?,0,0,?,0,'human',?,?,'',?)",
         )
         .bind(&next_id)
         .bind(&task.gid)
@@ -748,6 +779,7 @@ async fn action_complete(conn: &mut SqliteConnection, args: &Value) -> Result<Va
         .bind(task.sequential)
         .bind(remind_at)
         .bind(&task.repeat)
+        .bind(match parse_date(&task.start_at) { Some(d) if shift_days != 0 => fmt_date(add_days(d, shift_days)), _ => task.start_at.clone() })
         .bind(now)
         .execute(&mut *tx)
         .await
@@ -779,6 +811,7 @@ async fn action_complete(conn: &mut SqliteConnection, args: &Value) -> Result<Va
         }
         next_json = Some(json!({ "id": next_id, "due": next_due }));
     }
+    log_activity(&mut tx, &format!("Agent 完成「{}」", task.title)).await?;
     bump_rev(&mut tx).await?;
     tx.commit().await.map_err(|e| e.to_string())?;
 
@@ -822,6 +855,8 @@ async fn action_update(conn: &mut SqliteConnection, args: &Value) -> Result<Valu
         sets.push("due=?");
         binds.push(json!(due));
     }
+    if let Some(v) = date_value(args, "start")? { sets.push("start_at=?"); binds.push(json!(v)); }
+    if let Some(v) = date_value(args, "snooze")? { sets.push("snooze_until=?"); binds.push(json!(v)); }
     if let Some(p) = priority_value(args)? {
         sets.push("priority=?");
         binds.push(json!(p));
@@ -854,7 +889,7 @@ async fn action_update(conn: &mut SqliteConnection, args: &Value) -> Result<Valu
     }
     if sets.is_empty() {
         return Err(
-            "action=update 至少传一个要改的字段：title/group/due/priority/repeat/status/note"
+            "action=update 至少传一个要改的字段：title/group/due/start/snooze/priority/repeat/status/note"
                 .into(),
         );
     }
@@ -875,6 +910,7 @@ async fn action_update(conn: &mut SqliteConnection, args: &Value) -> Result<Valu
         .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
+    log_activity(&mut tx, &format!("Agent 修改「{}」", task.title)).await?;
     bump_rev(&mut tx).await?;
     tx.commit().await.map_err(|e| e.to_string())?;
 

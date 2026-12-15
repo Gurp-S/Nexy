@@ -174,6 +174,11 @@ eq(S.smartReasonInfo(base({ priority:1, status:'ongoing', due:'2026-12-12' }), c
   '进行中 · 明天到期', '小字：无重复时高优先去字腾段给进行中 + 到期');
 
 
+// 开始日/暂缓未到退出智能列表，到日回来
+eq(S.scoreTask(base({ priority:1, due:'2026-12-11', startAt:'2026-12-20' }), cfg, NOW).score, 0, '开始日未到不进智能');
+eq(S.scoreTask(base({ priority:1, due:'2026-12-11', snoozeUntil:'2026-12-20' }), cfg, NOW).score, 0, '暂缓未到不进智能');
+ok(S.scoreTask(base({ priority:1, due:'2026-12-11', snoozeUntil:'2026-12-11' }), cfg, NOW).score > 0, '暂缓到日回来');
+
 if (failures.length) {
   for (const f of failures) console.error(`错误：${f}`);
   console.error(`\nsmart-score 检查失败：${failures.length} 个错误（共 ${checks} 项检查）`);

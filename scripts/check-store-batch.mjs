@@ -38,7 +38,7 @@ function makeEnv(seed) {
           return ['id', 'name', 'sort', 'fixed', 'updated_at'].map(name => ({ name }));
         }
         return ['due', 'priority', 'completed_at', 'subtasks', 'sequential',
-          'views', 'novelty_bonus', 'remind_at', 'reminded_at', 'completed_by', 'repeat', 'updated_at']
+          'views', 'novelty_bonus', 'remind_at', 'reminded_at', 'completed_by', 'repeat', 'start_at', 'snooze_until', 'tags', 'updated_at']
           .map(name => ({ name }));
       }
       const m = /FROM (\w+)/.exec(sql);
@@ -94,6 +94,7 @@ function makeEnv(seed) {
       sequential: t.sequential, views: t.views, novelty_bonus: t.noveltyBonus,
       remind_at: t.remindAt, reminded_at: t.remindedAt, completed_by: t.completedBy, repeat: t.repeat,
       updated_at: t.updatedAt,
+      start_at: t.startAt, snooze_until: t.snoozeUntil, tags: t.tags,
     });
     for (const f of b.files) tables.files.set(f.id, {
       id: f.id, task_id: f.taskId, name: f.name, size: f.size,
@@ -190,8 +191,8 @@ async function main() {
   ok(eq(Object.keys(r.batch.tasks[0]).sort(), ['agentSession', 'completedAt',
     'completedBy', 'createdAt', 'done', 'due', 'gid', 'id', 'note',
     'noveltyBonus', 'preview', 'priority', 'remindAt', 'remindedAt', 'repeat',
-    'sequential', 'sort', 'source', 'status', 'subtasks', 'title', 'views', 'updatedAt'].sort()),
-    'task 行字段应与 Rust TaskRow 23 字段一致');
+    'sequential', 'snoozeUntil', 'sort', 'source', 'startAt', 'status', 'subtasks', 'tags', 'title', 'updatedAt', 'views'].sort()),
+    'task 行字段应与 Rust TaskRow 26 字段一致');
   ok(r.batch.tasks[0].updatedAt > 1000, '内容变更应刷新记录级 updatedAt（LWW）');
 
   // 2. 无变更保存：0 次 IPC

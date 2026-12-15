@@ -306,3 +306,4 @@ body.anim-reduced .board-card.flash{ animation-duration:300ms; }
 body.anim-reduced .board-composer.shake .board-composer-inner{ animation-duration:150ms; }
 body.anim-off .board-view{ transition-duration:1ms !important; }
 body.anim-off .board-cols.enter .board-card{ animation-duration:1ms !important; animation-delay:0ms !important; }
+

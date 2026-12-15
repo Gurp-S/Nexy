@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="styles-menus.css">
 <link rel="stylesheet" href="styles-settings.css">
 <link rel="stylesheet" href="styles-detail.css">
-<link rel="stylesheet" href="styles-board.css"><link rel="stylesheet" href="styles-board-views.css"><link rel="stylesheet" href="styles-material.css">
+<link rel="stylesheet" href="styles-board.css"><link rel="stylesheet" href="styles-board-views.css"><link rel="stylesheet" href="styles-board-tags.css"><link rel="stylesheet" href="styles-material.css">
 </head>
 <body>
 
@@ -233,6 +233,7 @@
         <div class="set-group"><h2>Agent / MCP</h2><div class="set-card">
           <div class="set-row"><div class="set-label"><span class="set-t">MCP 接入</span><span class="set-d">单工具 nexy · 本机 stdio，Agent 完成蓝勾</span><span class="set-d" id="mcpInstallState"></span></div><div class="set-btns"><button class="mini-btn" data-act="copy-mcp-config">复制配置</button><button class="mini-btn" data-act="mcp-install-clients">写入客户端</button></div></div>
           <div class="set-row set-row--stack"><div class="set-label"><span class="set-t">命令行 nexy</span><span class="set-d">在用户 PATH 放转发器，终端可直接 nexy --mcp</span><span class="set-d" id="mcpCliState"></span></div><div class="set-btns"><button class="mini-btn" data-act="mcp-install-cli">安装 nexy 命令</button></div></div>
+          <div class="set-row set-row--stack"><div class="set-label"><span class="set-t">活动日志</span><span class="set-d">谁改了什么 · Ctrl+Z 可撤销最近操作</span></div><div class="act-log" id="activityLog"></div><button class="mini-btn" data-act="clear-activity">清空日志</button></div>
         </div></div>
 
         <div class="set-group"><h2>帮助与诊断</h2><div class="set-card">
@@ -278,7 +279,7 @@
       <div class="board-composer" id="boardComposer" data-tauri-drag-region="false">
         <div class="board-composer-inner">
           <button type="button" class="composer-plus board-plus" id="boardPlus" title="清空" aria-label="清空输入"><svg class="plus-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><svg class="plus-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
-          <input id="boardAdd" type="text" placeholder="搜索或一句话添加待办，明天高优先级 #开发" autocomplete="off" spellcheck="false">
+          <input id="boardAdd" type="text" placeholder="搜索或一句话添加待办，明天高优先级 #开发 @等待" autocomplete="off" spellcheck="false">
           <div class="board-attrs" role="group" aria-label="添加属性"><button type="button" class="board-attr" data-board-attr="status" title="点按切换状态"></button><button type="button" class="board-attr" data-board-attr="due" title="点按切换到期"></button><button type="button" class="board-attr" data-board-attr="priority" title="点按切换优先级"></button></div>
           <div class="split-btn board-split"><button class="split-main" id="boardAddBtn" type="button">添加</button><span class="split-div"></span><button class="split-caret" id="boardAddGroupBtn" type="button" title="选择分组" aria-label="选择分组"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></div>
         </div>
@@ -313,6 +314,7 @@
 <script src="hotkey-remind.js"></script>
 <script src="perf-guide.js"></script>
 <script src="board.js"></script>
+<script src="history.js"></script>
 <script src="boot.js"></script>
 </body>
 </html>

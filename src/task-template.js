@@ -29,8 +29,10 @@ function taskHTML(t, reasonInfoArg, todayStrArg){
   /* 小字行左侧永远是父任务自己的智能原因。紧急子任务只参与打分，
      不得覆盖/截断主原因，也不在这里重复子任务标题；子任务信息只由
      右侧“子任务 1/4 >”入口表达（用户 2026-12-12 第三轮修正）。 */
+  const _defUntil = (!t.done && typeof deferredUntil === 'function') ? deferredUntil(t) : '';
   const reasonLine = reasonInfo
-    ? `<span class="reason-line kind-${reasonInfo.kind}"><span class="reason-dot"></span>${esc(reasonInfo.text)}</span>` : '';
+    ? `<span class="reason-line kind-${reasonInfo.kind}"><span class="reason-dot"></span>${esc(reasonInfo.text)}</span>`
+    : (_defUntil ? `<span class="reason-line kind-deferred"><span class="reason-dot"></span>${t.snoozeUntil && t.snoozeUntil >= _defUntil ? '暂缓至' : '开始于'} ${fmtDue(_defUntil)}</span>` : '');
   /* 小字行：左原因（仅智能列表）+ 右子任务入口（见下方子任务区块
      subEntryHTML）。普通分组无原因时，有子任务才出现小字行，
      只放子任务计数入口靠右；无子任务不显示「+ 子任务」（2026-12-12
@@ -40,7 +42,7 @@ function taskHTML(t, reasonInfoArg, todayStrArg){
     ? `<span class="meta-line">${reasonLine}${subEntry}</span>` : '';
 
   return `
-  <div class="task${t.done?' done':''}${detailId===t.id?' selected':''}${metaLine?' has-meta':''}${expandedSubs.has(t.id) && subtasksOf(t).length?' has-sub-open':''}" data-id="${t.id}">
+  <div class="task${t.done?' done':''}${detailId===t.id?' selected':''}${window.kbSelId===t.id?' kb-sel':''}${metaLine?' has-meta':''}${expandedSubs.has(t.id) && subtasksOf(t).length?' has-sub-open':''}" data-id="${t.id}" tabindex="-1">
     ${expandedSubs.has(t.id) && subtasksOf(t).length ? '<i class="sub-gray"><i class="sg-top"></i><i class="sg-mid"></i><i class="sg-bot"></i></i>' : ''}
     <button class="task-del-reveal" data-del-reveal title="删除这个任务" aria-label="删除「${esc(t.title)}」">删除</button>
     <div class="task-row" data-row>
@@ -129,6 +131,7 @@ function archSubHTML(entry){
 function restoreArchivedSub(parent, index){
   const s = subtasksOf(parent)[index];
   if (!s || !s.done) return false;
+  recordHistory('恢复子任务「' + s.title + '」');
   s.done = false;
   s.completedAt = 0;
   s.completedBy = 'human';
@@ -268,7 +271,7 @@ function beginSubDrag(taskEl, rowEl, pointerId, clientX, clientY, captureEl){
     swipeLabelW: 0, lastClientY: clientY, dropPos: -1, committed: false,
     rowW: rowEl.getBoundingClientRect().width || SUB_ROW_W_FALLBACK,
     rects: rowEls.map(el => { const r = el.getBoundingClientRect(); return { top: r.top, height: r.height }; }),
-    slotHs: rowEls.map(el => el.getBoundingClientRect().height + 4), /* 行高+4px 间隙 */
+    slotHs: rowEls.map(el => el.getBoundingClientRect().height), /* 连续列表无行距 */
   };
   if (_subDrag.swipeLabel) _subDrag.swipeLabelW = _subDrag.swipeLabel.offsetWidth;
   try { (captureEl || rowEl).setPointerCapture(pointerId); } catch (_) {}
@@ -580,6 +583,7 @@ function toggleSub(t, i, taskEl, alreadyAnimated, by){
   const s = subtasksOf(t)[i];
   if (!s || s.done) return;
   const commit = () => {
+    recordHistory('完成子任务「' + s.title + '」');
     s.done = true;
     s.completedAt = Date.now();
     s.completedBy = by === 'agent' ? 'agent' : 'human';

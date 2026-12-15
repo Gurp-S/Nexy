@@ -110,6 +110,9 @@ function normalizeSnapshot(raw){
       remindedAt: Number(t.remindedAt) || 0,
       repeat: typeof t.repeat === 'string' ? t.repeat : '',
       updatedAt: Number(t.updatedAt) || 0,
+      startAt: /^\d{4}-\d{2}-\d{2}$/.test(t.startAt || '') ? t.startAt : '',
+      tags: (typeof window !== 'undefined' && window.__nexyNormTags) ? window.__nexyNormTags(t.tags) : [],
+      snoozeUntil: /^\d{4}-\d{2}-\d{2}$/.test(t.snoozeUntil || '') ? t.snoozeUntil : '',
       files: Array.isArray(t.files) ? t.files
         .filter(f => f && typeof f.name === 'string')
         .map(f => ({
@@ -246,6 +249,9 @@ function buildMarkdown(groups, tasks, nowMs){
         } else base = { daily: '每天', weekly: '每周', monthly: '每月' }[p[0]] || '';
         if (base) meta.push(base + '重复' + (done ? '（按完成日）' : ''));
       }
+      if (t.startAt) meta.push('开始 ' + t.startAt);
+      if (Array.isArray(t.tags) && t.tags.length) meta.push(t.tags.map(x => '@' + x).join(' '));
+      if (t.snoozeUntil) meta.push('暂缓至 ' + t.snoozeUntil);
       if (prio[t.priority]) meta.push(prio[t.priority] + '优先级');
       if (t.status === 'ongoing' && !t.done) meta.push('进行中');
       if (t.done && t.completedBy === 'agent') meta.push('Agent 完成');

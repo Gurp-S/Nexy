@@ -185,7 +185,7 @@ listEl.addEventListener('pointerdown', e => {
       fromPos: sibs.indexOf(taskEl), pos: sibs.indexOf(taskEl),
       startY: pending.lastY, lastClientY: pending.lastY, dy: 0, active: true, liftAnim: null, scrollRaf: 0, committed: false,
       rects: sibs.map(el => { const r = el.getBoundingClientRect(); return { top: r.top, height: r.height }; }),
-      slotHs: sibs.map(el => el.getBoundingClientRect().height),
+      slotHs: sibs.map(el => el.getBoundingClientRect().height), /* 连续列表无行距 */
     };
     /* 长按已成立：吞掉随后 pointerup/click，绝不顺带开详情；
        右拖删除的候选状态一并取消。 */

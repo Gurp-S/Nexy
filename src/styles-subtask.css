@@ -71,7 +71,7 @@
 }
 .sub-row-main{
   position:relative; z-index:1;
-  display:flex; align-items:center; gap:2px; height:100%;
+  display:flex; align-items:center; gap:6px; height:100%;
   padding-left:calc(var(--content-x) - var(--inset-hl) * 2); /* 无六点，标题左线不变 */
   background: var(--c-sub-row); border-radius:var(--r-sub);
 }
@@ -183,7 +183,7 @@
   display:flex; align-items:center; gap:2px;
   /* 右 padding 3：状态钮右缘 245，16px 环在 22px 钮内居中，环右缘 = 242，
      与齿轮图标右缘（248-6）、添加按钮右缘（248-6）同线 */
-  padding: 0 3px 0 calc(var(--content-x) - var(--inset-hl)); /* 无六点，标题左线面板 24 不变 */
+  padding: 0 6px 0 calc(var(--content-x) - var(--inset-hl)); /* 右内边距加大；左由 task-main 内边距补 */
   cursor:pointer; user-select:none;
   border-radius: var(--r-hl);
   position:relative; z-index:1;
@@ -193,7 +193,7 @@
 }
 .task:hover .task-row{ background:linear-gradient(var(--c-hl-hover),var(--c-hl-hover)),var(--c-surface-solid); }
 .task.has-sub-open .task-row{ background:var(--bg-hl); }
-.task-row::before{ content:''; position:absolute; inset:0; z-index:0;
+.task-row::before{ content:''; position:absolute; inset:0; /* 高亮满行连续，文字内边距负责呼吸 */ z-index:0;
   border-radius:var(--r-hl); background:var(--c-hl); opacity:0;
   transition:opacity var(--d-hl) var(--ease-out); pointer-events:none; }
 .task.selected .task-row::before{ opacity:1; }
@@ -214,8 +214,8 @@ body.has-bg .sub-gray i{ background:var(--bg-row-hl); }
 /* 主区：两行固定高度（20 + 14 + gap 2 = 36），永远两行占位 → 无跳动 */
 .task-main{
   flex:1; min-width:0; /* 标题独占第一行，原因小字在第二行，不再互相挤 */
-  display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:2px;
-  height: 100%;
+  display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:4px;
+  height: 100%; padding-inline:3px; /* 文字离高亮左右缘更远 */
 }
 .task-title{
   display:block;

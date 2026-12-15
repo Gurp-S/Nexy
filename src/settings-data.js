@@ -104,6 +104,7 @@ async function flushPendingSave(){
 }
 /* 把快照应用为当前数据（同步拉取/导入/恢复共用） */
 function applySnapshot(snap, label, doneMsg){
+  recordHistory(label + '覆盖当前数据');
   groups = snap.groups;
   tasks = snap.tasks;
   settings.tombstones = snap.tombstones || { groups: {}, tasks: {} };
@@ -122,7 +123,7 @@ function applySnapshot(snap, label, doneMsg){
   persist();
   _applyingSnapshotAt = 0;
   render();
-  toast(doneMsg || (label + '完成，共 ' + tasks.length + ' 条任务'));
+  toast(doneMsg || (label + '完成，共 ' + tasks.length + ' 条任务'), { label: '撤销', fn: undoHistory });
 }
 /* 与一份远端快照文本合并（所有通道共用）：
    同 id 取 updatedAt 较新者，删除墓碑压过更旧的版本；两边各自的新增/
@@ -521,11 +522,12 @@ settingsView.addEventListener('click', e => {
       }
       const n = tasks.filter(t => t.done).length;
       if (typeof flushStatsDaily === 'function') flushStatsDaily(); /* 清理前固化统计 */
+      if (n) recordHistory('清空 ' + n + ' 条已归档');
       tasks = tasks.filter(t => !t.done);
       closeDetail(); archiveOpen = false;
       persist(); render();
       act.classList.remove('armed'); act.textContent = '清空';
-      toast(n ? ('已清空 ' + n + ' 条已归档') : '没有已归档任务');
+      toast(n ? ('已清空 ' + n + ' 条已归档') : '没有已归档任务', n ? '撤销' : null, n ? undoHistory : null);
     } else if (a === 'copy-mcp-config'){
       /* MCP 接入配置：Rust 给当前 exe 路径，复制后粘到 Agent 客户端 */
       if (!window.LiteNote || !window.LiteNote.IS_TAURI){ toast('MCP 配置需要在桌面版里复制'); return; }
@@ -776,6 +778,7 @@ function startMcpWatch(){
       const goneT = tasks.filter(t => !newT.has(t.id)).map(t => t.id);
       const goneG = groups.filter(g => !newG.has(g.id)).map(g => g.id);
       if (goneT.length || goneG.length) recordDeletedIds(goneG, goneT);
+      recordHistory('Agent 更新待办', { log: false, actor: 'agent' });
       groups = data.groups;
       tasks = data.tasks;
       if (!groups.some(g => g.id === activeGid)) activeGid = groups[0].id;
@@ -792,7 +795,8 @@ function startMcpWatch(){
       if (detailId){
         if (detailTask()) renderDetail(); else closeDetail();
       }
-      toast('Agent 已更新待办');
+      loadActivityLog();
+      toast('Agent 已更新待办', '撤销', undoHistory);
     } catch (e) { console.warn('mcp watch failed', e); }
     finally { _mcpWatchBusy = false; }
   };
