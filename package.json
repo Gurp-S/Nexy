@@ -4,6 +4,7 @@
   "version": "0.5.8",
   "description": "贴边待办 · 屏幕右边缘吸附的桌面待办小部件",
   "scripts": {
+    "tauri": "tauri",
     "dev": "tauri dev",
     "check": "npm run lint && npm run check:smart && npm run check:data && npm run check:capture && npm run check:boot && npm run check:store && npm run check:perf && npm run check:mcp && npm run check:version",
     "check:version": "node scripts/check-version.mjs",
