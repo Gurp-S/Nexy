@@ -85,15 +85,15 @@ function syncSelectedHighlight(id){
 /* 窗口宽度：详情开着 = 面板宽 + 240（浮卡 232 + 间隙 8）；恢复 = 面板宽 */
 function expandForDetail(){
   if (typeof boardOpen !== 'undefined' && boardOpen) return Promise.resolve(); /* 看板大窗内详情浮层，不改几何 */
-  if (window.LiteNote && window.LiteNote.IS_TAURI){
-    return window.LiteNote.win.setState('detail', window.innerHeight).catch(() => {});
+  if (window.Nexy && window.Nexy.IS_TAURI){
+    return window.Nexy.win.setState('detail', window.innerHeight).catch(() => {});
   }
   return Promise.resolve();
 }
 function restorePanelWidth(){
   if (typeof boardOpen !== 'undefined' && boardOpen) return Promise.resolve();
-  if (window.LiteNote && window.LiteNote.IS_TAURI){
-    return window.LiteNote.win.setState('expanded', window.innerHeight).catch(() => {});
+  if (window.Nexy && window.Nexy.IS_TAURI){
+    return window.Nexy.win.setState('expanded', window.innerHeight).catch(() => {});
   }
   return Promise.resolve();
 }

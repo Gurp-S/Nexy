@@ -2,6 +2,70 @@ pub mod mcp;
 pub mod mcp_install;
 pub mod lan;
 
+/* ============================================================
+   旧名迁移（LiteNote → Nexy）：identifier com.litenote.dock →
+   com.nexy.dock、库文件 litenote.db → nexy.db。应用数据目录
+   随 identifier 变，老用户数据在旧目录。新库不存在且旧库存在
+   时复制迁移（db + wal/shm + backups/ + rail-pos.txt），旧
+   目录原样保留不删，可回滚；新库已存在则什么都不做，绝不
+   覆盖新数据。面板启动（run）与 MCP 直连（db_path）都先跑，
+   保证谁先启动谁迁移、两边看同一份库。
+   ============================================================ */
+pub(crate) fn config_base_dir() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            return Some(std::path::PathBuf::from(appdata));
+        }
+    }
+    let home = std::env::var("HOME").ok()?;
+    Some(std::path::PathBuf::from(home).join(".config"))
+}
+
+pub(crate) fn migrate_legacy_data() {
+    let Some(base) = config_base_dir() else { return };
+    let old_dir = base.join("com.litenote.dock");
+    let new_dir = base.join("com.nexy.dock");
+    let old_db = old_dir.join("litenote.db");
+    let new_db = new_dir.join("nexy.db");
+    if new_db.exists() || !old_db.exists() {
+        return;
+    }
+    if fs::create_dir_all(&new_dir).is_err() {
+        return;
+    }
+    // 先复制 wal/shm 再复制主库：即使中途失败，新库缺失时下次
+    // 启动会重试，不会留半份库被当成已迁移。
+    for suffix in ["-wal", "-shm"] {
+        let src = old_dir.join(format!("litenote.db{suffix}"));
+        if src.exists() {
+            let _ = fs::copy(&src, new_dir.join(format!("nexy.db{suffix}")));
+        }
+    }
+    if fs::copy(&old_db, &new_db).is_err() {
+        let _ = fs::remove_file(&new_db);
+        return;
+    }
+    let rail = old_dir.join("rail-pos.txt");
+    if rail.exists() && !new_dir.join("rail-pos.txt").exists() {
+        let _ = fs::copy(&rail, new_dir.join("rail-pos.txt"));
+    }
+    let old_backups = old_dir.join("backups");
+    if old_backups.is_dir() {
+        let new_backups = new_dir.join("backups");
+        if fs::create_dir_all(&new_backups).is_ok() {
+            if let Ok(entries) = fs::read_dir(&old_backups) {
+                for e in entries.flatten() {
+                    let dst = new_backups.join(e.file_name());
+                    if !dst.exists() {
+                        let _ = fs::copy(e.path(), dst);
+                    }
+                }
+            }
+        }
+    }
+}
+
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -380,7 +444,7 @@ fn read_backup(app: AppHandle, name: String) -> Result<Option<String>, String> {
    一个事务里 upsert + delete，原子提交/回滚。full=true 是
    全量覆盖路径（导入/恢复/同步拉取/无快照首存）：事务内
    先删三表再全量插入，与旧全量语义等价。
-   DB 文件与 tauri-plugin-sql 同一个：插件把 sqlite:litenote.db
+   DB 文件与 tauri-plugin-sql 同一个：插件把 sqlite:nexy.db
    解析到 app_config_dir（wrapper.rs path_mapper），这里开
    同路径文件。建表/迁移仍由前端 open() 经插件完成，本命令
    调用前前端已 await open()，故 create_if_missing=false：
@@ -478,7 +542,7 @@ async fn save_batch(app: AppHandle, batch: SaveBatch) -> Result<(), String> {
         .path()
         .app_config_dir()
         .map_err(|e| e.to_string())?
-        .join("litenote.db");
+        .join("nexy.db");
     let opts = SqliteConnectOptions::new()
         .filename(&db_path)
         .create_if_missing(false)
@@ -1084,6 +1148,7 @@ fn ensure_dock_ready(app: &AppHandle, window: &WebviewWindow) {
    ============================================================ */
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    migrate_legacy_data();
     log_line!("[run] start");
 
     /* 这台机器上 setup 回调未被执行（实测 8 轮，含最小配置），

@@ -756,8 +756,8 @@ ok(rustLib.includes('rcWork') && rustLib.includes('GetDpiForMonitor') && rustLib
 ok(/\.panel\{[^}]*width:\s*var\(--panel-w\)/.test(stylesCss)
   && /\.rail\{[^}]*right:0/.test(stylesCss),
   '桌面时序：panel 固定 260 宽、rail 恒贴右缘，resize 时不拉伸不跳位');
-ok(mainJs.indexOf('await window.LiteNote.win.expand()') >= 0
-  && mainJs.indexOf('await window.LiteNote.win.expand()') < mainJs.indexOf("dock.classList.add('open')"),
+ok(mainJs.indexOf('await window.Nexy.win.expand()') >= 0
+  && mainJs.indexOf('await window.Nexy.win.expand()') < mainJs.indexOf("dock.classList.add('open')"),
   '桌面时序：展开先 resize 落定再加 .open 跑弹簧');
 ok(bridgeJs.includes('_geoQueued'),
   '桌面时序：几何 IPC 合并只保留最新目标，拖高不排队追赶');
@@ -819,16 +819,16 @@ ok(rustLib.includes('reapply_from_hwnd') && rustLib.includes('0x007E | 0x02E0')
 
 // 增量保存（批次1）：脏行 diff + 一次 save_batch IPC + Rust 单事务。
 // 主路径只许一次 invoke；逐行 execute 只许留在回退函数里；
-// Rust 必须开 app_config_dir 下同一 litenote.db、单事务提交，
+// Rust 必须开 app_config_dir 下同一 nexy.db、单事务提交，
 // create_if_missing=false 防路径对不上时新建空库丢数据。
 ok((storeJs.match(/T\.core\.invoke\('save_batch'/g) || []).length === 1
   && storeJs.includes('function buildBatch(') && storeJs.includes('seedSavedRows(groups, tasks, frows)')
   && storeJs.includes('async function saveAllLegacy('),
   '增量保存：store.js 应脏行 diff 后一次 invoke save_batch，逐行写只留回退路径');
 ok(rustLib.includes('async fn save_batch(') && rustLib.includes('app_config_dir()')
-  && rustLib.includes('.join("litenote.db")') && rustLib.includes('create_if_missing(false)')
+  && rustLib.includes('.join("nexy.db")') && rustLib.includes('create_if_missing(false)')
   && rustLib.includes('tx.commit()') && rustLib.includes('save_batch,'),
-  '增量保存：Rust save_batch 应开 app_config_dir/litenote.db 单事务并注册命令');
+  '增量保存：Rust save_batch 应开 app_config_dir/nexy.db 单事务并注册命令');
 ok(read('src-tauri/Cargo.toml').includes('sqlx = { version = "0.8"'),
   '增量保存：sqlx 直接依赖应与 plugin-sql 同为 0.8（复用传递依赖）');
 ok(mainJs.includes('markFullReplace()'),

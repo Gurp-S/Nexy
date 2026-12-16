@@ -1,7 +1,7 @@
 /* ============================================================
    Nexy MCP（2026-12-13 用户拍板）：单工具 nexy，action 区分
    list/add/complete/update。同一个 exe 加 --mcp 即 stdio 服务，
-   直连面板同一份 SQLite（app_config_dir/litenote.db），不另装
+   直连面板同一份 SQLite（app_config_dir/nexy.db），不另装
    任何东西。完成写 completed_by='agent'（蓝勾），重复任务完成
    同样生成下一条；无删除，防 Agent 误删。
    写库事务内同步 bump settings.mcp_rev，面板轮询到变化自动
@@ -51,7 +51,7 @@ pub fn tool_json() -> Value {
 pub fn config_text() -> String {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| "litenote.exe".into());
+        .unwrap_or_else(|_| "nexy.exe".into());
     serde_json::to_string_pretty(&json!({
         "mcpServers": { "nexy": { "command": exe, "args": ["--mcp"] } }
     }))
@@ -190,21 +190,14 @@ fn db_path() -> PathBuf {
             return PathBuf::from(p);
         }
     }
-    // 与 tauri-plugin-sql / save_batch 同一文件：app_config_dir/litenote.db
-    // Windows app_config_dir = %APPDATA%\com.litenote.dock
-    #[cfg(windows)]
-    {
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            return PathBuf::from(appdata)
-                .join("com.litenote.dock")
-                .join("litenote.db");
-        }
+    // 与 tauri-plugin-sql / save_batch 同一文件：app_config_dir/nexy.db
+    // Windows app_config_dir = %APPDATA%\com.nexy.dock
+    // MCP 可能比面板先启动：先跑旧名迁移，保证直连的是迁移后的库。
+    crate::migrate_legacy_data();
+    if let Some(base) = crate::config_base_dir() {
+        return base.join("com.nexy.dock").join("nexy.db");
     }
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    PathBuf::from(home)
-        .join(".config")
-        .join("com.litenote.dock")
-        .join("litenote.db")
+    PathBuf::from(".").join("com.nexy.dock").join("nexy.db")
 }
 
 const SCHEMA: &[&str] = &[

@@ -13,7 +13,7 @@ function filePath(f){
 }
 
 async function copyTextFallback(text){
-  if (await window.LiteNote.file.copy(text)) return true;
+  if (await window.Nexy.file.copy(text)) return true;
   try {
     const ta = document.createElement('textarea');
     ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
@@ -58,8 +58,8 @@ function openFileCtx(e, t, f){
       if (f.missing){ toast('文件已丢失，无法打开'); return; }
       const p = filePath(f);
       if (!p){ toast('该附件没有真实路径'); return; }
-      if (!window.LiteNote.IS_TAURI){ toast('网页预览无法打开文件夹，桌面端可用'); return; }
-      const ok = await window.LiteNote.file.reveal(p);
+      if (!window.Nexy.IS_TAURI){ toast('网页预览无法打开文件夹，桌面端可用'); return; }
+      const ok = await window.Nexy.file.reveal(p);
       if (!ok) toast('打开失败');
     }
   });
@@ -90,12 +90,12 @@ detailBody.addEventListener('click', e => {
 /* ---------- 附件有效性：点击时检测一次，结果缓存在 file.checked ---------- */
 /* 选择并关联文件 */
 async function addFiles(t){
-  const picked = await window.LiteNote.file.pick();
+  const picked = await window.Nexy.file.pick();
   if (!picked.length) return;
 
   for (const abs of picked){
     const name = abs.split(/[\\/]/).pop();
-    const r = await window.LiteNote.file.stat(abs);
+    const r = await window.Nexy.file.stat(abs);
     t.files.push({
       name,
       size: r.exists ? humanSize(r.size) : '—',
@@ -111,7 +111,7 @@ async function addFiles(t){
 
 let _applyingSnapshotAt = 0; /* 导入/恢复/同步拉取时保留快照的 updatedAt */
 function persist(){
-  if (window.LiteStore) window.LiteStore.scheduleSave(() => ({ groups, tasks }));
+  if (window.NexyStore) window.NexyStore.scheduleSave(() => ({ groups, tasks }));
   /* 提醒时刻可能刚被增删改：重排单次定时器（hotkey-remind.js 后加载，
      运行时才调用，typeof 守卫防早期调用）。 */
   if (typeof scheduleReminders === 'function') scheduleReminders();
@@ -129,7 +129,7 @@ async function statOnce(t, f){
   if (f.checked) return false;      // 已检测过，不再 stat
   if (!filePath(f)) return false;   // 没有真实路径，无从检测
   f.checked = true;
-  const r = await window.LiteNote.file.stat(filePath(f));
+  const r = await window.Nexy.file.stat(filePath(f));
   f.missing = r.missing;
   f.size = r.exists ? humanSize(r.size) : (f.size || '—');
   return !!f.missing;

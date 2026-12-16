@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "LiteNote",
+  "productName": "Nexy",
   "version": "0.5.8",
-  "identifier": "com.litenote.dock",
+  "identifier": "com.nexy.dock",
   "build": {
     "frontendDist": "../src"
   },
@@ -41,7 +41,7 @@
   "plugins": {
     "sql": {
       "preload": [
-        "sqlite:litenote.db"
+        "sqlite:nexy.db"
       ]
     }
   }

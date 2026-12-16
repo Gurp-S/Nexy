@@ -145,7 +145,7 @@ npm run build      # NSIS 安装包在 src-tauri\target\release\bundle\nsis\
       设置改键即时生效，被占用时明确提示注册失败。
 - [ ] 通知：设一条 1 分钟后提醒，到点弹 Windows 系统通知（首次会要权限）；
       拒绝权限时面板内 toast 兜底；已完成任务不弹、只弹一次。
-- [ ] 数据：重启后任务/设置还在（SQLite litenote.db）；自动备份在 app 数据目录
+- [ ] 数据：重启后任务/设置还在（SQLite nexy.db）；自动备份在 app 数据目录
       backups\ 生成且只留最近 7 份；导出 JSON/Markdown 真写文件；导入/从备份恢复可用。
 - [ ] 同步文件夹：设置里填一个文件夹路径保存同步，生成 nexy-sync.json；
       改一处再同步，冲突时不覆盖并提示。

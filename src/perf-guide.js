@@ -168,7 +168,7 @@ function perfStop(){
     summary,
     deltas: cap.deltas.map(d => perfRound(d, 2)),
     gaps: cap.gaps,
-    tauri: !!(window.LiteNote && window.LiteNote.IS_TAURI),
+    tauri: !!(window.Nexy && window.Nexy.IS_TAURI),
     anim: (typeof settings !== 'undefined' && settings.anim) || 'full',
     taskCount: (typeof tasks !== 'undefined' && Array.isArray(tasks)) ? tasks.length : 0,
     build: (typeof BUILD !== 'undefined') ? BUILD.version + ' ' + BUILD.commit : '',
@@ -235,8 +235,8 @@ async function perfSaveResult(){
     taskCount: perfLast.taskCount, build: perfLast.build,
     summary: perfLast.summary, deltasMs: perfLast.deltas,
   }, null, 2);
-  const f = (window.LiteNote && window.LiteNote.file) || null;
-  if (f && window.LiteNote.IS_TAURI){
+  const f = (window.Nexy && window.Nexy.file) || null;
+  if (f && window.Nexy.IS_TAURI){
     try {
       const picked = await f.pickSave(name, 'JSON', 'json');
       if (!picked){ toast('已取消保存'); return; }

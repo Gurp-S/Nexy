@@ -13,8 +13,8 @@ let activityLog = [];
 let _undoStack = [], _redoStack = [], _lastHistKey = '', _lastHistAt = 0;
 const _cloneData = () => JSON.parse(JSON.stringify({ groups, tasks }));
 function _saveActivity(){
-  if (window.LiteStore && window.LiteStore.saveActivity)
-    window.LiteStore.saveActivity(activityLog).catch(() => {});
+  if (window.NexyStore && window.NexyStore.saveActivity)
+    window.NexyStore.saveActivity(activityLog).catch(() => {});
   renderActivityLog();
 }
 function logActivity(text, actor){
@@ -50,7 +50,7 @@ function _applySnap(snap){
   recentViewed = recentViewed.filter(id => tasks.some(t => t.id === id));
   settings.recentViewed = recentViewed;
   if (detailId && !tasks.some(t => t.id === detailId)) closeDetail();
-  if (window.LiteStore && window.LiteStore.markFullReplace) window.LiteStore.markFullReplace();
+  if (window.NexyStore && window.NexyStore.markFullReplace) window.NexyStore.markFullReplace();
   persist(); render();
   if (detailId) renderDetail();
 }
@@ -90,8 +90,8 @@ function renderActivityLog(){
 }
 async function loadActivityLog(){
   try {
-    if (window.LiteStore && window.LiteStore.loadActivity){
-      const v = await window.LiteStore.loadActivity();
+    if (window.NexyStore && window.NexyStore.loadActivity){
+      const v = await window.NexyStore.loadActivity();
       if (Array.isArray(v)) activityLog = v.filter(e => e && e.text).slice(-200);
     }
   } catch (_) {}

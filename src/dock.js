@@ -35,8 +35,8 @@ async function setOpen(v){
   if (v){
     /* 先把窗口一次扩到 260（面板仍收起态 translateX+opacity0、rail 贴右缘），
        落定后下一帧再加 .open 跑弹簧，transition 目标全程不变。 */
-    if (window.LiteNote && window.LiteNote.IS_TAURI){
-      try { await window.LiteNote.win.expand(); } catch (err) { window.__err.push('expand failed: ' + err); }
+    if (window.Nexy && window.Nexy.IS_TAURI){
+      try { await window.Nexy.win.expand(); } catch (err) { window.__err.push('expand failed: ' + err); }
       if (gen !== dockGen || !openState) return;
       await nextFrame();
       if (gen !== dockGen || !openState) return;
@@ -66,10 +66,10 @@ async function setOpen(v){
     clearTimeout(dockAnimTimer);
     dockAnimTimer = setTimeout(() => dock.classList.remove('animating'), 320);
     dock.classList.remove('open'); /* 面板纯 transform 滑出 250ms，窗口不动 */
-    if (window.LiteNote && window.LiteNote.IS_TAURI){
+    if (window.Nexy && window.Nexy.IS_TAURI){
       await new Promise(r => setTimeout(r, 270));
       if (gen !== dockGen || openState) return; /* 期间又展开，不再缩窗 */
-      try { await window.LiteNote.win.collapse(); } catch (err) { window.__err.push('collapse failed: ' + err); }
+      try { await window.Nexy.win.collapse(); } catch (err) { window.__err.push('collapse failed: ' + err); }
     }
   }
 }
@@ -81,7 +81,7 @@ async function setOpen(v){
 const railEl = document.getElementById('rail');
 (() => {
   let railDrag = null; /* { id, startY, lastY, moved } */
-  const canMove = () => !!(window.LiteNote && window.LiteNote.IS_TAURI && window.LiteNote.invoke);
+  const canMove = () => !!(window.Nexy && window.Nexy.IS_TAURI && window.Nexy.invoke);
   railEl.addEventListener('pointerdown', e => {
     if (e.button !== 0 || openState) return;
     e.preventDefault();
@@ -96,7 +96,7 @@ const railEl = document.getElementById('rail');
     const dy = e.screenY - railDrag.lastY;
     if (!dy) return;
     railDrag.lastY = e.screenY;
-    if (canMove()) window.LiteNote.invoke('move_rail', { dy, commit: false }).catch(() => {});
+    if (canMove()) window.Nexy.invoke('move_rail', { dy, commit: false }).catch(() => {});
   });
   const endRailDrag = e => {
     if (!railDrag || e.pointerId !== railDrag.id) return;
@@ -104,7 +104,7 @@ const railEl = document.getElementById('rail');
     railEl.classList.remove('dragging');
     try { railEl.releasePointerCapture(d.id); } catch (_) {}
     if (d.moved){
-      if (canMove()) window.LiteNote.invoke('move_rail', { dy: 0, commit: true }).catch(() => {});
+      if (canMove()) window.Nexy.invoke('move_rail', { dy: 0, commit: true }).catch(() => {});
       return; /* 拖动结束不触发展开 */
     }
     setOpen(true); /* 没移动 = 单击展开 */
@@ -247,8 +247,8 @@ document.addEventListener('keydown', e => {
       if (h === drag.h) return; /* 高度没变不发 IPC */
       const w = detailId ? PANEL_W + DETAIL_GAP + DETAIL_W : PANEL_W;
       drag.w = w; drag.h = h; drag.panelW = PANEL_W;
-      if (window.LiteNote && window.LiteNote.IS_TAURI){
-        window.LiteNote.win.setState(detailId ? 'detail' : 'expanded', h).catch(() => {});
+      if (window.Nexy && window.Nexy.IS_TAURI){
+        window.Nexy.win.setState(detailId ? 'detail' : 'expanded', h).catch(() => {});
       }
     });
   });

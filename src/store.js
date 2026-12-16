@@ -114,7 +114,7 @@
     if (db) return Promise.resolve(db);
     if (!openPromise){
       openPromise = (async () => {
-        const d = await sqlBridge.load('sqlite:litenote.db');
+        const d = await sqlBridge.load('sqlite:nexy.db');
         await d.execute(SCHEMA);
         await migrateTasks(d);
         db = d;
@@ -713,5 +713,5 @@
     return queueSettings(() => saveSettingsInner(obj));
   }
 
-  window.LiteStore = { open, loadAll, saveAll, scheduleSave, markFullReplace, loadSettings, saveSetting, saveSettingsAll, getMcpRev, isSavePending, loadActivity, saveActivity };
+  window.NexyStore = { open, loadAll, saveAll, scheduleSave, markFullReplace, loadSettings, saveSetting, saveSettingsAll, getMcpRev, isSavePending, loadActivity, saveActivity };
 })();

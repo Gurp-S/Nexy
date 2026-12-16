@@ -61,7 +61,7 @@ fn client_targets() -> Vec<Target> {
 fn nexy_entry() -> Value {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| "litenote.exe".into());
+        .unwrap_or_else(|_| "nexy.exe".into());
     json!({ "command": exe, "args": ["--mcp"] })
 }
 
@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn merge_and_write_rules() {
-        let entry = json!({ "command": "C:\\Nexy\\litenote.exe", "args": ["--mcp"] });
+        let entry = json!({ "command": "C:\\Nexy\\nexy.exe", "args": ["--mcp"] });
         let dir = tmp_dir("merge");
 
         /* 1. 未安装（目录不存在）：missing，不创建任何文件 */

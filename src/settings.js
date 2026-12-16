@@ -114,35 +114,35 @@ function mergeSettings(saved){
 async function loadStoredSettings(){
   let stored = null;
   try {
-    if (window.LiteStore && window.LiteStore.loadSettings) stored = await window.LiteStore.loadSettings();
+    if (window.NexyStore && window.NexyStore.loadSettings) stored = await window.NexyStore.loadSettings();
   } catch (e) { console.warn('loadSettings failed', e); }
   if (stored && typeof stored === 'object'){
     settings = mergeSettings(stored);
     /* 旧材质存值已被 mergeSettings 规范为 glass/solid：回写一次，下次启动即干净 */
     if ((stored.material !== 'glass' && stored.material !== 'solid') || stored._materialMigrated044) saveSettings();
     if (!stored.theme){
-      try { const t = localStorage.getItem('litenote-theme'); if (t === 'day' || t === 'night') settings.theme = t; } catch (_) {}
+      try { const t = (localStorage.getItem('nexy-theme') || localStorage.getItem('litenote-theme')); if (t === 'day' || t === 'night') settings.theme = t; } catch (_) {}
     }
     return;
   }
   try {
-    const raw = localStorage.getItem('litenote-settings-v1');
+    const raw = (localStorage.getItem('nexy-settings-v1') || localStorage.getItem('litenote-settings-v1'));
     if (raw){ settings = mergeSettings(JSON.parse(raw)); saveSettings(); return; }
   } catch (_) {}
-  try { const t = localStorage.getItem('litenote-theme'); if (t === 'day' || t === 'night') settings.theme = t; } catch (_) {}
+  try { const t = (localStorage.getItem('nexy-theme') || localStorage.getItem('litenote-theme')); if (t === 'day' || t === 'night') settings.theme = t; } catch (_) {}
 }
 
 let _savedTimer = 0;
 function saveSettings(quiet){
-  if (window.LiteStore && window.LiteStore.saveSettingsAll){
-    window.LiteStore.saveSettingsAll(settings).catch(() => {
-      try { localStorage.setItem('litenote-settings-v1', JSON.stringify(settings)); } catch (_) {}
+  if (window.NexyStore && window.NexyStore.saveSettingsAll){
+    window.NexyStore.saveSettingsAll(settings).catch(() => {
+      try { localStorage.setItem('nexy-settings-v1', JSON.stringify(settings)); } catch (_) {}
     });
   } else {
-    try { localStorage.setItem('litenote-settings-v1', JSON.stringify(settings)); } catch (_) {}
+    try { localStorage.setItem('nexy-settings-v1', JSON.stringify(settings)); } catch (_) {}
   }
   /* 主题双写：localStorage 存生效值（day/night），与旧键兼容 */
-  try { localStorage.setItem('litenote-theme', effectiveTheme()); } catch (_) {}
+  try { localStorage.setItem('nexy-theme', effectiveTheme()); } catch (_) {}
   const tag = quiet ? null : document.getElementById('savedTag');
   if (tag){ tag.classList.add('show'); clearTimeout(_savedTimer); _savedTimer = setTimeout(() => tag.classList.remove('show'), 1200); }
 }
@@ -162,14 +162,14 @@ async function applyMaterial(){
   document.documentElement.dataset.material = mode;
   if (mode === 'solid'){
     document.body.classList.remove('mat-acrylic', 'mat-baked');
-    if (window.LiteNote && window.LiteNote.IS_TAURI && window.LiteNote.setMaterial)
-      window.LiteNote.setMaterial('solid', false).catch(() => {});
+    if (window.Nexy && window.Nexy.IS_TAURI && window.Nexy.setMaterial)
+      window.Nexy.setMaterial('solid', false).catch(() => {});
     return;
   }
   const seq = ++_materialSeq;
   let eff = 'baked';
-  if (window.LiteNote && window.LiteNote.IS_TAURI && window.LiteNote.setMaterial){
-    try { eff = await window.LiteNote.setMaterial('glass', effectiveTheme() === 'night') || 'baked'; }
+  if (window.Nexy && window.Nexy.IS_TAURI && window.Nexy.setMaterial){
+    try { eff = await window.Nexy.setMaterial('glass', effectiveTheme() === 'night') || 'baked'; }
     catch (_) { eff = 'baked'; }
   }
   if (seq !== _materialSeq || settings.material === 'solid') return;
@@ -178,15 +178,15 @@ async function applyMaterial(){
 }
 function applyThemeMode(){
   document.documentElement.dataset.theme = effectiveTheme();
-  try { localStorage.setItem('litenote-theme', effectiveTheme()); } catch (_) {}
+  try { localStorage.setItem('nexy-theme', effectiveTheme()); } catch (_) {}
 }
 function applyPanelWidth(w){
   /* 详情开着时窗口总宽 = 面板宽 + 240（浮卡 232 + 间隙 8）；关着时总宽即面板宽。
      面板宽固定 260（1类-11）：传入值 w 只保留兼容调用，一律按 260 算。 */
   const pw = 260;
   const total = detailId ? pw + 240 : pw;
-  if (window.LiteNote && window.LiteNote.IS_TAURI){
-    window.LiteNote.win.setState(detailId ? 'detail' : 'expanded', window.innerHeight).catch(() => {});
+  if (window.Nexy && window.Nexy.IS_TAURI){
+    window.Nexy.win.setState(detailId ? 'detail' : 'expanded', window.innerHeight).catch(() => {});
   }
 }
 let bgBlurMigrating = false;
@@ -290,7 +290,7 @@ function syncSettingsUI(){
     if (!settings.globalHotkeyOn){
       ghkState.textContent = '已关闭';
       ghkState.style.color = '';
-    } else if (!(window.LiteNote && window.LiteNote.IS_TAURI)){
+    } else if (!(window.Nexy && window.Nexy.IS_TAURI)){
       ghkState.textContent = '网页预览不可用，桌面端生效';
       ghkState.style.color = '';
     } else if (failed){

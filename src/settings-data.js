@@ -7,7 +7,7 @@
    较新覆盖较旧，覆盖前先留本地备份；两边都改过则不覆盖、提示。
    ============================================================ */
 const DS = () => window.NexyDataSafety;
-const fileBridge = () => (window.LiteNote && window.LiteNote.file) || null;
+const fileBridge = () => (window.Nexy && window.Nexy.file) || null;
 function currentSnapshotText(compact){
   return DS().snapshotText(groups, tasks, settings.dataUpdatedAt || Date.now(), null, compact, settings.tombstones);
 }
@@ -36,7 +36,7 @@ function queueSaveSettings(){
    手动导出 JSON 仍带缩进可读）。deferSave=true 时落盘走防抖合并。 */
 async function writeBackupNow(text, deferSave){
   const f = fileBridge();
-  if (!f || !window.LiteNote.IS_TAURI) return null;
+  if (!f || !window.Nexy.IS_TAURI) return null;
   const name = DS().backupFileName(Date.now());
   await f.writeBackup(name, text || currentSnapshotText(true), 7);
   settings.lastBackupAt = Date.now();
@@ -67,7 +67,7 @@ function syncTransport(){
     const base = (settings.webdavUrl || '').trim().replace(/\/+$/, '');
     if (!base) return null;
     const url = base + '/' + DS().NEXY_SYNC_FILE;
-    const call = (method, body) => window.LiteNote.invoke('webdav_request',
+    const call = (method, body) => window.Nexy.invoke('webdav_request',
       { url, method, user: settings.webdavUser || '', pass: settings.webdavPass || '', body: body == null ? null : body });
     return { label: 'WebDAV', pull: () => call('GET', null), push: text => call('PUT', text) };
   }
@@ -78,12 +78,12 @@ function syncTransport(){
     return {
       label: 'Git',
       pull: async () => {
-        await window.LiteNote.invoke('git_sync', { dir, op: 'pull' });
+        await window.Nexy.invoke('git_sync', { dir, op: 'pull' });
         return f.readText(path);
       },
       push: async text => {
         await f.writeText(path, text);
-        await window.LiteNote.invoke('git_sync', { dir, op: 'push' });
+        await window.Nexy.invoke('git_sync', { dir, op: 'push' });
       },
     };
   }
@@ -97,7 +97,7 @@ function syncConfigured(){
 /* 同步前先把 400ms 防抖里未落盘的本机编辑存掉：buildRows 只在保存时刷新
    updatedAt，不先存就合并会让刚改的任务带着旧时间戳输给远端旧版本 */
 async function flushPendingSave(){
-  const S = window.LiteStore;
+  const S = window.NexyStore;
   if (S && S.isSavePending && S.isSavePending() && S.saveAll){
     try { await S.saveAll(groups, tasks); } catch (_) {}
   }
@@ -118,7 +118,7 @@ function applySnapshot(snap, label, doneMsg){
   syncUid();
   /* 全量覆盖路径（导入/恢复/同步拉取）：下一次保存走 full
      批次清表重插，不依赖增量快照与库是否一致。 */
-  if (window.LiteStore && window.LiteStore.markFullReplace) window.LiteStore.markFullReplace();
+  if (window.NexyStore && window.NexyStore.markFullReplace) window.NexyStore.markFullReplace();
   _applyingSnapshotAt = snap.updatedAt || Date.now();
   persist();
   _applyingSnapshotAt = 0;
@@ -157,13 +157,13 @@ let _syncBusy = false;
 function syncEditingGuard(){
   const ae = document.activeElement;
   return !!detailId
-    || !!(window.LiteStore && window.LiteStore.isSavePending && window.LiteStore.isSavePending())
+    || !!(window.NexyStore && window.NexyStore.isSavePending && window.NexyStore.isSavePending())
     || !!(ae && (ae.tagName === 'TEXTAREA' || ae.isContentEditable
       || (ae.tagName === 'INPUT' && ae.value && ae.value.trim())));
 }
 async function syncNow(manual, quiet, deferSave){
   if (_syncBusy) return;
-  if (!window.LiteNote || !window.LiteNote.IS_TAURI){ if (manual) toast('同步需要在桌面版里使用'); return; }
+  if (!window.Nexy || !window.Nexy.IS_TAURI){ if (manual) toast('同步需要在桌面版里使用'); return; }
   const kind = syncKind();
   _syncBusy = true;
   try {
@@ -171,7 +171,7 @@ async function syncNow(manual, quiet, deferSave){
     if (kind === 'lan'){
       const peers = lanPeers();
       if (!peers.length){ if (manual) toast('还没有配对的设备'); return; }
-      const invoke = window.LiteNote.invoke;
+      const invoke = window.Nexy.invoke;
       await invoke('lan_server_start');
       /* 手动同步前刷新本机缓存快照，对方随时 GET 到的都是最新合并结果 */
       try { await invoke('lan_set_local_snapshot', { text: currentSnapshotText(true) }); } catch (_) {}
@@ -208,12 +208,12 @@ async function syncNow(manual, quiet, deferSave){
    有已配对设备时确保本机 LAN 服务已启动（对方才能拉取/推送） */
 let _lanTimer = 0, _lanServerUp = false, _lanDeferred = [];
 async function lanTick(){
-  if (!window.LiteNote || !window.LiteNote.IS_TAURI || !window.LiteNote.invoke) return;
+  if (!window.Nexy || !window.Nexy.IS_TAURI || !window.Nexy.invoke) return;
   if (syncKind() !== 'lan') return;
   /* 窗口隐藏（最小化/收起）时不做 IPC 轮询，等下一次可见再续；
      _lanDeferred 里的待并入快照留在内存，不会丢。 */
   if (document.hidden) return;
-  const invoke = window.LiteNote.invoke;
+  const invoke = window.Nexy.invoke;
   try {
     if (!_lanServerUp && lanPeers().length){
       try { await invoke('lan_server_start'); _lanServerUp = true; } catch (_) {}
@@ -284,8 +284,8 @@ function scheduleDataSafety(){
     }
     if (configured){
       /* 局域网：先刷新本机快照缓存（对方 GET 拉取用），再逐设备合并 */
-      if (syncKind() === 'lan' && window.LiteNote.invoke){
-        try { await window.LiteNote.invoke('lan_set_local_snapshot', { text: text || currentSnapshotText(true) }); } catch (_) {}
+      if (syncKind() === 'lan' && window.Nexy.invoke){
+        try { await window.Nexy.invoke('lan_set_local_snapshot', { text: text || currentSnapshotText(true) }); } catch (_) {}
       }
       syncNow(false, false, true);
     }
@@ -306,7 +306,7 @@ async function exportFile(kind){
   const name = isJson ? 'nexy-export.json' : 'nexy-export.md';
   const text = isJson ? currentSnapshotText() : DS().buildMarkdown(groups, tasks, Date.now());
   const f = fileBridge();
-  if (f && window.LiteNote.IS_TAURI){
+  if (f && window.Nexy.IS_TAURI){
     try {
       const picked = await f.pickSave(name, isJson ? 'JSON' : 'Markdown', isJson ? 'json' : 'md');
       if (!picked){ toast('已取消导出'); return; }
@@ -325,7 +325,7 @@ async function exportFile(kind){
 /* 导入 JSON / 从最近备份恢复：两步确认（armed），覆盖前先备份当前数据 */
 async function importJSON(){
   const f = fileBridge();
-  if (!f || !window.LiteNote.IS_TAURI){ toast('导入需要在桌面版里使用'); return; }
+  if (!f || !window.Nexy.IS_TAURI){ toast('导入需要在桌面版里使用'); return; }
   const picked = await f.pickOne('JSON', 'json').catch(() => null);
   if (!picked){ toast('已取消导入'); return; }
   const text = await f.readText(picked).catch(() => null);
@@ -336,7 +336,7 @@ async function importJSON(){
 }
 async function restoreLatestBackup(){
   const f = fileBridge();
-  if (!f || !window.LiteNote.IS_TAURI){ toast('恢复需要在桌面版里使用'); return; }
+  if (!f || !window.Nexy.IS_TAURI){ toast('恢复需要在桌面版里使用'); return; }
   const names = await f.listBackups();
   if (!names.length){ toast('还没有备份'); return; }
   const text = await f.readBackup(names[names.length - 1]).catch(() => null);
@@ -418,7 +418,7 @@ settingsView.addEventListener('click', e => {
     }
     else if (a === 'pick-sync-dir'){
       const f = fileBridge();
-      if (!f || !window.LiteNote.IS_TAURI){ toast('选择文件夹需要在桌面版里使用，可直接粘贴路径'); return; }
+      if (!f || !window.Nexy.IS_TAURI){ toast('选择文件夹需要在桌面版里使用，可直接粘贴路径'); return; }
       f.pickDir().then(dir => {
         if (!dir) return;
         const input = document.getElementById('syncDirInput');
@@ -430,7 +430,7 @@ settingsView.addEventListener('click', e => {
     }
     else if (a === 'pick-git-dir'){
       const f = fileBridge();
-      if (!f || !window.LiteNote.IS_TAURI){ toast('选择文件夹需要在桌面版里使用，可直接粘贴路径'); return; }
+      if (!f || !window.Nexy.IS_TAURI){ toast('选择文件夹需要在桌面版里使用，可直接粘贴路径'); return; }
       f.pickDir().then(dir => {
         if (!dir) return;
         const input = document.getElementById('gitDirInput');
@@ -459,8 +459,8 @@ settingsView.addEventListener('click', e => {
     }
     else if (a === 'lan-host'){
       const note = document.getElementById('lanCode');
-      if (!window.LiteNote || !window.LiteNote.IS_TAURI){ toast('局域网同步需要在桌面版里使用'); return; }
-      const invoke = window.LiteNote.invoke;
+      if (!window.Nexy || !window.Nexy.IS_TAURI){ toast('局域网同步需要在桌面版里使用'); return; }
+      const invoke = window.Nexy.invoke;
       (async () => {
         try {
           await invoke('lan_server_start'); _lanServerUp = true;
@@ -473,9 +473,9 @@ settingsView.addEventListener('click', e => {
     }
     else if (a === 'lan-find'){
       const box = document.getElementById('lanFound');
-      if (!window.LiteNote || !window.LiteNote.IS_TAURI){ toast('局域网同步需要在桌面版里使用'); return; }
+      if (!window.Nexy || !window.Nexy.IS_TAURI){ toast('局域网同步需要在桌面版里使用'); return; }
       if (box) box.textContent = '正在查找…';
-      window.LiteNote.invoke('lan_find_hosts', { timeoutMs: 900 }).then(list => {
+      window.Nexy.invoke('lan_find_hosts', { timeoutMs: 900 }).then(list => {
         if (!box) return;
         box.textContent = '';
         if (!list || !list.length){ box.textContent = '没找到设备：确认对方已点“开启配对”、同一 Wi-Fi/网段且防火墙放行'; return; }
@@ -497,8 +497,8 @@ settingsView.addEventListener('click', e => {
       const target = (document.getElementById('lanAddrInput') || {}).value || '';
       const code = ((document.getElementById('lanCodeInput') || {}).value || '').trim();
       if (!target.trim() || !/^\d{6}$/.test(code)){ toast('先填对方地址和 6 位配对码'); return; }
-      if (!window.LiteNote || !window.LiteNote.IS_TAURI){ toast('局域网同步需要在桌面版里使用'); return; }
-      window.LiteNote.invoke('lan_pair', { target: target.trim(), code }).then(peer => {
+      if (!window.Nexy || !window.Nexy.IS_TAURI){ toast('局域网同步需要在桌面版里使用'); return; }
+      window.Nexy.invoke('lan_pair', { target: target.trim(), code }).then(peer => {
         _lanServerUp = true;
         if (!lanPeers().some(x => x.addr === peer.addr && x.port === peer.port)){
           settings.lanPeers = lanPeers().concat([{ name: peer.name, addr: peer.addr, port: peer.port, token: peer.token }]);
@@ -533,8 +533,8 @@ settingsView.addEventListener('click', e => {
       toast(n ? ('已清空 ' + n + ' 条已归档') : '没有已归档任务', n ? '撤销' : null, n ? undoHistory : null);
     } else if (a === 'copy-mcp-config'){
       /* MCP 接入配置：Rust 给当前 exe 路径，复制后粘到 Agent 客户端 */
-      if (!window.LiteNote || !window.LiteNote.IS_TAURI){ toast('MCP 配置需要在桌面版里复制'); return; }
-      window.LiteNote.invoke('mcp_config_text').then(async text => {
+      if (!window.Nexy || !window.Nexy.IS_TAURI){ toast('MCP 配置需要在桌面版里复制'); return; }
+      window.Nexy.invoke('mcp_config_text').then(async text => {
         let ok = false;
         try { await navigator.clipboard.writeText(text); ok = true; } catch (_) {}
         if (!ok){
@@ -549,8 +549,8 @@ settingsView.addEventListener('click', e => {
     } else if (a === 'mcp-install-clients'){
       /* 一键写入已安装客户端（Claude Desktop / Cursor / Windsurf）的 MCP 配置：
          Rust 只合并 mcpServers.nexy，写前备份，非法 JSON 拒写 */
-      if (!window.LiteNote || !window.LiteNote.IS_TAURI){ toast('写入客户端需要在桌面版里使用'); return; }
-      window.LiteNote.invoke('mcp_install_clients').then(list => {
+      if (!window.Nexy || !window.Nexy.IS_TAURI){ toast('写入客户端需要在桌面版里使用'); return; }
+      window.Nexy.invoke('mcp_install_clients').then(list => {
         const st = document.getElementById('mcpInstallState');
         const pick = s => list.filter(x => x.status === s);
         const parts = [];
@@ -563,8 +563,8 @@ settingsView.addEventListener('click', e => {
           : (pick('error').length ? '写入失败：' + pick('error')[0].detail : '没有可写入的客户端'));
       }).catch(e => toast('写入失败：' + (e && e.message ? e.message : e)));
     } else if (a === 'mcp-install-cli'){
-      if (!window.LiteNote || !window.LiteNote.IS_TAURI){ toast('安装命令需要在桌面版里使用'); return; }
-      window.LiteNote.invoke('mcp_install_cli').then(p => {
+      if (!window.Nexy || !window.Nexy.IS_TAURI){ toast('安装命令需要在桌面版里使用'); return; }
+      window.Nexy.invoke('mcp_install_cli').then(p => {
         const st = document.getElementById('mcpCliState');
         if (st) st.textContent = '已安装：' + p;
         toast('已安装 nexy 命令，终端可运行 nexy --mcp');
@@ -749,18 +749,18 @@ let _mcpRevApplied = null;
 let _mcpWatchBusy = false;
 let _mcpDeferSince = 0; /* 首次因编辑被推迟的时刻：超 30s 不再等，防永远不刷新 */
 function startMcpWatch(){
-  if (!window.LiteNote || !window.LiteNote.IS_TAURI) return;
-  if (!window.LiteStore || !window.LiteStore.getMcpRev) return;
+  if (!window.Nexy || !window.Nexy.IS_TAURI) return;
+  if (!window.NexyStore || !window.NexyStore.getMcpRev) return;
   const tick = async () => {
     if (_mcpWatchBusy || document.hidden) return; /* 窗口隐藏不做无效轮询 */
 
     _mcpWatchBusy = true;
     try {
-      const rev = await window.LiteStore.getMcpRev();
+      const rev = await window.NexyStore.getMcpRev();
       if (rev == null) return;
       if (_mcpRevApplied === null){ _mcpRevApplied = rev; return; } /* 首轮只记基准 */
       if (rev === _mcpRevApplied){ _mcpDeferSince = 0; return; }
-      if (window.LiteStore.isSavePending && window.LiteStore.isSavePending()) return;
+      if (window.NexyStore.isSavePending && window.NexyStore.isSavePending()) return;
       /* 只有真有未提交草稿/在编辑备注标题才等：添加栏发完仍保持焦点但输入框已空，
          不能再拿「焦点在 INPUT」当挡箭牌（否则 MCP 写入永远不刷新）。 */
       const ae = document.activeElement;
@@ -773,7 +773,7 @@ function startMcpWatch(){
         if (Date.now() - _mcpDeferSince < 30000) return;
       }
       _mcpDeferSince = 0;
-      const data = await window.LiteStore.loadAll();
+      const data = await window.NexyStore.loadAll();
       if (!data || !data.groups.length) return;
       /* 库里消失的行（外部删除）记墓碑，防其它设备合并时复活 */
       const newT = new Set(data.tasks.map(t => t.id));

@@ -11,8 +11,8 @@ let _registeredGlobalCombo = '';
 let globalHotkeyFail = ''; /* 最近一次注册失败的组合；空串=正常。失败不在启动时弹 toast，只在设置页显示 */
 async function applyGlobalHotkey(notifyUser, prevCombo){
   const combo = settings.hotkeys && settings.hotkeys.global;
-  const hk = window.LiteNote && window.LiteNote.hotkey;
-  if (!window.LiteNote || !window.LiteNote.IS_TAURI || !hk || !hk.available()){
+  const hk = window.Nexy && window.Nexy.hotkey;
+  if (!window.Nexy || !window.Nexy.IS_TAURI || !hk || !hk.available()){
     if (notifyUser) toast('全局快捷键需在桌面版生效，网页预览不可用');
     return false;
   }
@@ -60,8 +60,8 @@ async function applyGlobalHotkey(notifyUser, prevCombo){
 async function wakeForCapture(){
   if (typeof boardOpen !== 'undefined' && boardOpen) await closeBoard();
   /* 收起/隐藏状态也能唤起：先让 Rust 显示窗口，再同步前端状态 */
-  if (window.LiteNote && window.LiteNote.IS_TAURI){
-    try { await window.LiteNote.invoke('show_panel'); } catch (_) {}
+  if (window.Nexy && window.Nexy.IS_TAURI){
+    try { await window.Nexy.invoke('show_panel'); } catch (_) {}
   }
   closeSettings();
   await setOpen(true);
@@ -115,8 +115,8 @@ async function checkReminders(){
         : ('有 ' + fired.length + ' 条提醒：' + fired.slice(0, 3).map(x => x.title).join('、')
            + (fired.length > 3 ? ' 等' : ''));
       let sent = false;
-      if (settings.winNotify && window.LiteNote && window.LiteNote.notify){
-        sent = await window.LiteNote.notify.send(title, body);
+      if (settings.winNotify && window.Nexy && window.Nexy.notify){
+        sent = await window.Nexy.notify.send(title, body);
       }
       /* 面板内合并成一条提示（一次错过多条也不刷屏），带“稍后10分钟”：
          把本批任务推到 10 分钟后重新提醒；到点后再走同一套判断 */

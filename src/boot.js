@@ -5,7 +5,7 @@
   /* 0. 设置与数据并行加载（store.open 备忘防重复 load/迁移）；
      设置先生效再渲染（SQLite 为主，localStorage 兜底） */
   const dataPromise = (async () => {
-    try { return window.LiteStore ? await window.LiteStore.loadAll() : null; }
+    try { return window.NexyStore ? await window.NexyStore.loadAll() : null; }
     catch (e) { console.warn('load failed, using seed', e); return null; }
   })();
   await loadStoredSettings();
@@ -13,7 +13,7 @@
   /* 默认视图与最近查看从设置恢复 */
   currentView = { type: ['smart', 'all', 'today', 'overdue'].includes(settings.view) ? settings.view : 'smart' };
   recentViewed = Array.isArray(settings.recentViewed) ? settings.recentViewed.slice(0, 5) : [];
-  if (window.LiteNote && window.LiteNote.IS_TAURI) applyPanelWidth(settings.panelW);
+  if (window.Nexy && window.Nexy.IS_TAURI) applyPanelWidth(settings.panelW);
 
   /* 1. 数据 */
   let loaded = false;
@@ -69,8 +69,8 @@
   if (typeof syncConfigured === 'function' && syncConfigured()) syncNow(true, true).catch(() => {});
 
   /* 4. 通知 Rust 侧完成托盘/置顶/贴边（因为 setup 在本机不触发） */
-  if (window.LiteNote && window.LiteNote.IS_TAURI){
-    window.LiteNote.invoke('init_dock').catch(err => {
+  if (window.Nexy && window.Nexy.IS_TAURI){
+    window.Nexy.invoke('init_dock').catch(err => {
       /* 不静默：失败要能看到 */
       window.__err.push('init_dock failed: ' + (err && err.message ? err.message : err));
       document.title = 'ERR: init_dock ' + String(err && err.message ? err.message : err).slice(0, 60);
@@ -85,7 +85,7 @@
   if (QP.get('open') === '1'){
     if (STILL){ dock.classList.add('open'); openState = true; }
     else setOpen(true);
-  } else if (window.LiteNote && window.LiteNote.IS_TAURI){
+  } else if (window.Nexy && window.Nexy.IS_TAURI){
     /* 真机启动为收起态，窗口由 Rust 摆到屏幕右边缘 */
   } else {
     /* 网页预览默认展开，方便直接验证前端；?open=0 可看收起态 */

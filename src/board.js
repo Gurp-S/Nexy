@@ -319,8 +319,8 @@ async function openBoard(){
   boardGid = currentView.type === 'group' ? currentView.gid : 'all';
   renderBoard(false);
   dock.classList.add('board-open'); fitWebPreview();
-  if (window.LiteNote && window.LiteNote.IS_TAURI){
-    try { await window.LiteNote.win.setState('board', null); } catch (_) {}
+  if (window.Nexy && window.Nexy.IS_TAURI){
+    try { await window.Nexy.win.setState('board', null); } catch (_) {}
   }
   if (!boardOpen) return;
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -340,8 +340,8 @@ async function closeBoard(){
   boardViewEl.setAttribute('aria-hidden', 'true');
   await new Promise(r => setTimeout(r, 170));
   dock.classList.remove('board-open'); fitWebPreview();
-  if (window.LiteNote && window.LiteNote.IS_TAURI && openState){
-    try { await window.LiteNote.win.setState('expanded', null); } catch (_) {}
+  if (window.Nexy && window.Nexy.IS_TAURI && openState){
+    try { await window.Nexy.win.setState('expanded', null); } catch (_) {}
   }
   render();
 }

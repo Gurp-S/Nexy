@@ -165,5 +165,5 @@
     },
   };
 
-  window.LiteNote = { IS_TAURI, invoke, win, file, hotkey, notify, setMaterial: file.setMaterial };
+  window.Nexy = { IS_TAURI, invoke, win, file, hotkey, notify, setMaterial: file.setMaterial };
 })();

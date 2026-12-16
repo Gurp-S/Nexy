@@ -1,12 +1,12 @@
 [package]
-name = "litenote"
+name = "nexy"
 version = "0.5.8"
 description = "贴边待办"
 edition = "2021"
 rust-version = "1.77"
 
 [lib]
-name = "litenote_lib"
+name = "nexy_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

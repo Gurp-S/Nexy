@@ -119,7 +119,7 @@ function makeEnv(seed) {
   const sandbox = { window: { __TAURI__: fakeTauri }, console: { ...console, warn: () => {} } };
   vm.createContext(sandbox);
   vm.runInContext(storeJs, sandbox, { filename: 'store.js' });
-  return { store: sandbox.window.LiteStore, tables, stats, flags };
+  return { store: sandbox.window.NexyStore, tables, stats, flags };
 }
 
 /* 保存一次并量 IPC：invoke + execute 增量（旧路径每行一次 execute） */
