@@ -210,6 +210,9 @@ let _lanTimer = 0, _lanServerUp = false, _lanDeferred = [];
 async function lanTick(){
   if (!window.LiteNote || !window.LiteNote.IS_TAURI || !window.LiteNote.invoke) return;
   if (syncKind() !== 'lan') return;
+  /* 窗口隐藏（最小化/收起）时不做 IPC 轮询，等下一次可见再续；
+     _lanDeferred 里的待并入快照留在内存，不会丢。 */
+  if (document.hidden) return;
   const invoke = window.LiteNote.invoke;
   try {
     if (!_lanServerUp && lanPeers().length){

@@ -178,7 +178,8 @@ function boardTimelineHTML(){
   }).join('') + '</div>';
 }
 function boardStatsHTML(){
-  if (typeof flushStatsDaily === 'function') flushStatsDaily();
+  /* 只读：statsDaily 的落账在数据变更/清理前（flushStatsDaily），
+     渲染时再全表重算一遍既浪费又会让看板停在复盘时每次重绘都白算。 */
   const st = settings.statsDaily || {};
   const today = localISO(new Date());
   const dayISO = offset => { const n = new Date(); n.setDate(n.getDate() + offset); return localISO(n); };

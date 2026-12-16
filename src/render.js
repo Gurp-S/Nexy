@@ -86,8 +86,14 @@ function patchListHTML(html){
 }
 
 function render(){
+  /* 看板大窗打开时主面板被隐藏（styles-board.css .dock.board-open），
+     胶囊/列表/滚动条全不可见：只刷看板，不再拼一份看不见的主列表。 */
+  if (typeof boardOpen !== 'undefined' && boardOpen){
+    renderBoard();
+    if (detailViewEl && detailViewEl.classList.contains('open')) positionDetail();
+    return;
+  }
   const { active, arch } = scopeTasks();
-  if (typeof boardOpen !== 'undefined' && boardOpen) renderBoard(); /* MCP 外部写后看板同步刷新 */
   let html = '';
   if (active.length){
     /* 分组头只留发丝线+计数，视图名/数量在顶栏胶囊，不重复 */
