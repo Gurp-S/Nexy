@@ -193,7 +193,7 @@ async function main() {
     && scriptOrder.indexOf('perf-guide.js') < scriptOrder.indexOf('boot.js'),
     'perf-guide.js 应在 settings 之后、boot 之前加载');
   ok(dockJs.includes('maybeShowGestureGuide()'), 'dock 展开应钩首次示意');
-  ok(dockJs.includes('return !!detailId;'), '自动收起只被详情打开拦截（用户 2026-12-14 定）');
+  ok(dockJs.includes('if (detailId) return true;') && dockJs.includes('boardOpen'), '自动收起被详情/看板打字拦截（2026-12-16 修订）');
   ok(dockJs.includes('closeGestureGuide()'), 'Esc 应先关手势示意');
   ok(settingsJs.includes('gestureGuideSeen:false')
     && settingsJs.includes('m.gestureGuideSeen = m.gestureGuideSeen === true'),

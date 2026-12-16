@@ -1155,6 +1155,15 @@ pub fn run() {
        所以不依赖 setup：初始位置/尺寸交给 tauri.conf.json，
        托盘通过 on_window_event 首次就绪时创建。 */
     let app = tauri::Builder::default()
+        /* 单实例：第二个进程启动时唤起已有主窗口后退出，防多开重叠。
+           --mcp/--install-cli 在 main.rs 已提前返回，不进这里，不被拦截。 */
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_sql::Builder::default().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())

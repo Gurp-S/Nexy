@@ -225,3 +225,15 @@ html.web-preview .dock.detail-open .panel{ border-radius: var(--r-panel); box-sh
 body.win-resizing .rz-capsule{ opacity:1; transform:translateX(-50%) translateY(0) scale(1); }
 .view-capsule{ transition:transform var(--d-1) var(--ease-out); }
 .view-capsule:active{ transform:scale(.95); }
+
+/* Nexy 风格小提示（替代原生 title 黑框） */
+.nexy-tip{
+  position:fixed; left:0; top:0; z-index:200; pointer-events:none;
+  max-width:260px; padding:4px 8px; border-radius:8px;
+  background:var(--c-surface-solid); color:var(--c-ink-1);
+  border:1px solid var(--c-line-2); box-shadow:var(--c-sh);
+  font-size:11px; line-height:1.4; white-space:normal;
+  opacity:0; transform:translateY(2px);
+  transition:opacity .15s ease, transform .15s ease;
+}
+.nexy-tip.show{ opacity:1; transform:none; }

@@ -129,9 +129,20 @@ document.addEventListener('pointercancel', () => { pointerDown = false; }, true)
 window.addEventListener('blur', () => { pointerDown = false; });
 function cancelAutoCollapse(){ if (autoCollapseTimer){ clearTimeout(autoCollapseTimer); autoCollapseTimer = 0; } }
 function autoCollapseBlocked(){
-  /* 用户 2026-12-14 定：只有详情打开时不自动收起；其余（菜单/浮层/设置/看板/
-   * 打字/发送高亮/按下拖拽）一律不挡收起，鼠标离开即按 500ms 收起。 */
-  return !!detailId;
+  /* 用户 2026-12-14 定：只有详情打开时不自动收起；其余一律不挡。
+     2026-12-16 修订：看板搜索框打字时面板消失——看板开着且正在输入
+     （焦点在看板输入框/3 秒内打过字/搜索框有内容）时挡收起。 */
+  if (detailId) return true;
+  if (typeof boardOpen !== 'undefined' && boardOpen){
+    const ae = document.activeElement;
+    const boardView = document.getElementById('boardView');
+    if (ae && boardView && boardView.contains(ae) &&
+        (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return true;
+    if (Date.now() - lastTypingAt < 3000) return true;
+    const add = document.getElementById('boardAdd');
+    if (add && add.value.trim()) return true;
+  }
+  return false;
 }
 /* 打字计时：任何输入框/备注的输入都刷新 lastTypingAt */
 document.addEventListener('input', e => {
@@ -154,9 +165,11 @@ function scheduleAutoCollapse(delay){
 function armAutoCollapse(){
   if (mouseOutside) return;
   mouseOutside = true;
-  /* 鼠标离开时让输入框失焦：焦点本身不再挡收起 */
+  /* 鼠标离开时让输入框失焦：焦点本身不再挡收起。
+     看板开着时不抢焦点，否则搜索框打字中途被 blur。 */
   const ae = document.activeElement;
-  if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) ae.blur();
+  if (!(typeof boardOpen !== 'undefined' && boardOpen) &&
+      ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) ae.blur();
   if (openState) scheduleAutoCollapse(500);
 }
 function disarmAutoCollapse(){ mouseOutside = false; pointerDown = false; cancelAutoCollapse(); }
@@ -268,3 +281,56 @@ document.addEventListener('keydown', e => {
    ============================================================ */
 /* 头部主题按钮已删：主题切换只在设置页（外观 → 主题，跟随系统/日间/夜间） */
 
+
+/* ============================================================
+   Nexy 风格小提示：原生 title 是系统黑框，与界面不搭。
+   统一把 title 转 data-tip（MutationObserver 覆盖动态渲染），
+   悬停 400ms 后显示浅色小提示，fixed 定位防被容器裁剪。
+   ============================================================ */
+(() => {
+  const tip = document.createElement('div');
+  tip.className = 'nexy-tip';
+  tip.setAttribute('role', 'tooltip');
+  document.body.appendChild(tip);
+  let timer = 0, current = null;
+  const convert = root => {
+    const els = root.querySelectorAll ? root.querySelectorAll('[title]') : [];
+    els.forEach(el => {
+      const t = el.getAttribute('title');
+      if (!t) return;
+      el.dataset.tip = t;
+      el.removeAttribute('title');
+      if (!el.getAttribute('aria-label') && el.tagName === 'BUTTON')
+        el.setAttribute('aria-label', t);
+    });
+  };
+  convert(document);
+  new MutationObserver(muts => {
+    for (const m of muts){
+      if (m.type === 'attributes' && m.target.getAttribute('title')) convert(m.target.parentNode || document);
+      m.addedNodes && m.addedNodes.forEach(n => { if (n.nodeType === 1) convert(n.parentNode || n); });
+    }
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['title'] });
+  const hide = () => { clearTimeout(timer); current = null; tip.classList.remove('show'); };
+  document.addEventListener('mouseover', e => {
+    const el = e.target.closest && e.target.closest('[data-tip]');
+    if (!el || el === current) return;
+    hide(); current = el;
+    timer = setTimeout(() => {
+      if (current !== el) return;
+      tip.textContent = el.dataset.tip;
+      tip.classList.add('show');
+      const r = el.getBoundingClientRect();
+      const tw = tip.offsetWidth, th = tip.offsetHeight;
+      let x = Math.max(8, Math.min(r.left + r.width / 2 - tw / 2, window.innerWidth - tw - 8));
+      let y = r.bottom + 6;
+      if (y + th > window.innerHeight - 8) y = r.top - th - 6;
+      tip.style.left = x + 'px'; tip.style.top = Math.max(8, y) + 'px';
+    }, 400);
+  });
+  document.addEventListener('mouseout', e => {
+    if (current && !current.contains(e.relatedTarget)) hide();
+  });
+  document.addEventListener('pointerdown', hide, true);
+  document.addEventListener('scroll', hide, true);
+})();
