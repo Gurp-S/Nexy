@@ -48,7 +48,7 @@ function warn(msg) { warnings.push(msg); }
 function read(rel) {
   const p = join(ROOT, rel);
   if (!existsSync(p)) { errors.push(`缺文件：${rel}`); return ''; }
-  return readFileSync(p, 'utf8');
+  return readFileSync(p, 'utf8').replace(/\r\n/g, '\n'); // Windows CRLF 检出不许让护栏正则失效
 }
 const html = read('src/index.html');
 // 样式 seam（批次4 拆分）：styles.css 巨石按区块拆 11 文件，index.html
