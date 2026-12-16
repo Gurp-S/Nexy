@@ -3,6 +3,12 @@ name: Release
 # 打 v* 标签触发：构建 Windows NSIS 安装包并创建 GitHub Release（草稿，人工确认后发布）。
 # 主程序不走 npm；npm 只发布 nexy-mcp / 引导 CLI（另行发布，需 NPM_TOKEN）。
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag'
+        required: true
+        default: 'v0.5.8'
   push:
     tags: ['v*']
 
@@ -27,7 +33,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
+          tagName: ${{ inputs.tag || github.ref_name }}
           releaseName: 'Nexy ${{ github.ref_name }}'
-          releaseDraft: true
+          releaseBody: '桌面贴边待办软件，暂时在实验中，可以体验。'
+          releaseDraft: false
           prerelease: false
