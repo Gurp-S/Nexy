@@ -19,4 +19,5 @@ jobs:
           workspaces: src-tauri
       - run: npm install --no-audit --no-fund
       - run: npm run check
-      - run: cargo check --manifest-path src-tauri/Cargo.toml
+      - run: cargo check --manifest-path src-tauri/Cargo.toml --locked
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
