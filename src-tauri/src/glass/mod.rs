@@ -152,7 +152,7 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                     paused = false;
                     backoff = Duration::from_millis(500);
                 }
-                Ok(Cmd::Geometry { win, dpr }) => geo = Some((win, dpr)),
+                Ok(Cmd::Geometry { win, dpr, offset }) => geo = Some((win, dpr, offset)),
                 Ok(Cmd::SetCfg(c)) => cfg = c,
                 Ok(Cmd::Stop) | Err(_) => return,
                 Ok(_) => {}
@@ -161,7 +161,7 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
         // 没有几何就干等命令
         while geo.is_none() {
             match rx.recv() {
-                Ok(Cmd::Geometry { win, dpr }) => geo = Some((win, dpr)),
+                Ok(Cmd::Geometry { win, dpr, offset }) => geo = Some((win, dpr, offset)),
                 Ok(Cmd::SetCfg(c)) => cfg = c,
                 Ok(Cmd::Pause) => {
                     paused = true;
@@ -184,7 +184,7 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                         break;
                     }
                     match rx.recv_timeout(deadline - now) {
-                        Ok(Cmd::Geometry { win, dpr }) => geo = Some((win, dpr)),
+                        Ok(Cmd::Geometry { win, dpr, offset }) => geo = Some((win, dpr, offset)),
                         Ok(Cmd::SetCfg(c)) => cfg = c,
                         Ok(Cmd::Pause) => {
                             paused = true;
