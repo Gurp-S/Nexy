@@ -1349,8 +1349,10 @@ fn toggle_visible(window: WebviewWindow) -> Result<bool, String> {
    ============================================================ */
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "显示 / 隐藏", true, None::<&str>)?;
+    /* 液体玻璃整窗排除捕获时界面远程不可见，托盘是唯一恢复入口 */
+    let glass_off = MenuItem::with_id(app, "glass-off", "关闭液体玻璃（恢复可见）", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &glass_off, &quit])?;
 
     TrayIconBuilder::new()
         .tooltip("贴边待办")
@@ -1367,6 +1369,17 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                         let _ = w.set_focus();
                     }
                 }
+            }
+            "glass-off" => {
+                MATERIAL_LIQUID.store(false, Ordering::SeqCst);
+                if let Some(w) = app.get_webview_window("main") {
+                    let geom = WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst));
+                    refresh_material(&w, geom);
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+                use tauri::Emitter as _;
+                let _ = app.emit("glass-force-off", ());
             }
             "quit" => app.exit(0),
             _ => {}

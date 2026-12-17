@@ -473,10 +473,13 @@ settingsView.addEventListener('click', e => {
   if (segBtn){
     const g = segBtn.closest('[data-seg]');
     const key = g.dataset.seg;
+    const prevMat = settings.material;
     settings[key] = key === 'archiveDays' ? +segBtn.dataset.val : segBtn.dataset.val;
     saveSettings();
     applySettings();
     syncSettingsUI();
+    if (key === 'material' && settings.material === 'liquid' && prevMat !== 'liquid')
+      guardLiquidSwitch(prevMat);
     if (key === 'view'){
       /* 默认视图改的是“打开面板时的视图”：同时切当前视图 */
       currentView = { type: settings.view };

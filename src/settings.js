@@ -180,7 +180,37 @@ async function applyMaterial(){
 }
 /* 液体玻璃引擎降级/恢复广播：refract 失败时前端必须切回 baked，
    否则面板只剩薄色罩、看起来整块消失；恢复时切回 liquid。 */
+/* 切液体玻璃防锁死：整窗排除捕获后远程/截图看不见界面、点不到确认，
+   12 秒未确认自动回退切换前材质并落盘（远程必然自救，物理屏点保留）。 */
+let _liquidConfirmTimer = 0;
+function guardLiquidSwitch(prev){
+  clearTimeout(_liquidConfirmTimer);
+  if (settings.material !== 'liquid' || settings.glassShot === 'on') return;
+  const revert = () => {
+    if (settings.material !== 'liquid') return;
+    settings.material = prev === 'solid' ? 'solid' : 'glass';
+    saveSettings(); applySettings(); syncSettingsUI();
+    if (typeof toast === 'function') toast('未确认，已切回原材质');
+  };
+  _liquidConfirmTimer = setTimeout(revert, 12000);
+  if (typeof openConfirmPop === 'function'){
+    openConfirmPop({
+      title: '能看见界面吗？远程/截图下整个窗口不可见，12 秒后自动切回',
+      confirmText: '能看见，保留',
+      container: document.getElementById('settingsView') || document.body,
+      onConfirm: () => clearTimeout(_liquidConfirmTimer),
+    });
+  }
+}
 if (window.Nexy && window.Nexy.listen){
+  /* 托盘「关闭液体玻璃」：同步前端设置落盘 */
+  window.Nexy.listen('glass-force-off', () => {
+    clearTimeout(_liquidConfirmTimer);
+    if (settings.material === 'liquid'){
+      settings.material = 'glass';
+      saveSettings(); applySettings(); syncSettingsUI();
+    }
+  }).catch(() => {});
   window.Nexy.listen('glass-mode', e => {
     if (settings.material !== 'liquid' || settings.glassShot === 'on') return;
     const refract = e && e.payload === 'refract';

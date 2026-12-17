@@ -146,6 +146,8 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
     let mut geo: Option<(Rect, f64, (i32, i32), Option<i32>)> = None;
     let mut backoff = Duration::from_millis(500);
     let mut paused = false;
+    // 引擎未建栈时收到的 Slide 暂存，建栈后补放，防玻璃停在 opacity 0
+    let mut pending_slide: Option<(i32, i32, f32, f32, u64, u64)> = None;
 
     'outer: loop {
         // 截图模式：挂起到 Resume，期间只消化几何/参数更新
@@ -157,6 +159,8 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                 }
                 Ok(Cmd::Geometry { win, dpr, offset, detail_y }) => geo = Some((win, dpr, offset, detail_y)),
                 Ok(Cmd::SetCfg(c)) => cfg = c,
+                Ok(Cmd::Slide { from_dx, to_dx, from_op, to_op, ms, delay_ms }) =>
+                    pending_slide = Some((from_dx, to_dx, from_op, to_op, ms, delay_ms)),
                 Ok(Cmd::Stop) | Err(_) => return,
                 Ok(_) => {}
             }
@@ -170,6 +174,8 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                     paused = true;
                     continue 'outer;
                 }
+                Ok(Cmd::Slide { from_dx, to_dx, from_op, to_op, ms, delay_ms }) =>
+                    pending_slide = Some((from_dx, to_dx, from_op, to_op, ms, delay_ms)),
                 Ok(Cmd::Stop) | Err(_) => return,
                 Ok(_) => {}
             }
@@ -193,6 +199,8 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                             paused = true;
                             continue 'outer;
                         }
+                        Ok(Cmd::Slide { from_dx, to_dx, from_op, to_op, ms, delay_ms }) =>
+                            pending_slide = Some((from_dx, to_dx, from_op, to_op, ms, delay_ms)),
                         Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => return,
                         Ok(_) => {}
                         Err(RecvTimeoutError::Timeout) => break,
@@ -205,7 +213,9 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                 set_mode(&app, "refract");
                 backoff = Duration::from_millis(500);
                 let mut force = true;
-                let mut anim: Option<(Instant, u64, i32, i32, f32, f32)> = None;
+                let mut anim: Option<(Instant, u64, i32, i32, f32, f32)> = pending_slide.take()
+                    .map(|(fdx, tdx, fop, top, ms, delay)|
+                        (Instant::now() + Duration::from_millis(delay), ms, fdx, tdx, fop, top));
                 loop {
                     // 先清空命令队列
                     loop {
