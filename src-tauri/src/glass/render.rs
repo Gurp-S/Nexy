@@ -226,8 +226,8 @@ impl Renderer {
     /// 玻璃面在窗口内的偏移（Nexy 面板占窗口右侧 260/500，看板为 0）。
     pub fn set_offset(&mut self, x: i32, y: i32) -> Result<(), String> {
         unsafe {
-            self.visual.SetOffsetX(x as f32).map_err(e("SetOffsetX"))?;
-            self.visual.SetOffsetY(y as f32).map_err(e("SetOffsetY"))?;
+            self.visual.SetOffsetX2(x as f32).map_err(e("SetOffsetX2"))?;
+            self.visual.SetOffsetY2(y as f32).map_err(e("SetOffsetY2"))?;
             self.dcomp.Commit().map_err(e("Commit offset"))?;
             Ok(())
         }
