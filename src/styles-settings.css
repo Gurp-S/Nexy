@@ -53,28 +53,30 @@
 }
 .set-body{
   flex:1; min-height:0; overflow-y:auto;
-  padding: 0 var(--pad) 12px;
+  padding: 2px var(--pad) 16px;
 }
-.set-group{ margin-bottom:12px; }
+.set-group{ margin-bottom:16px; }
 .set-group > h2{
   font-size: var(--fs-micro); line-height: var(--lh-micro);
   font-weight:600; letter-spacing:.1em; text-transform:uppercase;
-  color: var(--c-ink-3); padding:6px 2px 4px;
+  color: var(--c-ink-3); padding:0 2px 6px;
 }
-.set-card{ background: var(--c-fill); border-radius: var(--r-card); overflow:hidden; }
+.set-card{ background: var(--c-fill); border-radius: var(--r-card); overflow:hidden; box-shadow: inset 0 0 0 1px var(--c-line); }
 .set-row{
   display:flex; align-items:center; gap:8px;
-  min-height:40px; padding:6px 8px;
+  min-height:44px; padding:8px 10px;
 }
 .set-row + .set-row{ box-shadow: inset 0 .5px 0 var(--c-line); }
-.set-label{ flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
+.set-label{ flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
 .set-t{ font-size: var(--fs-body); line-height: var(--lh-body); font-weight:500; color: var(--c-ink-1); }
 .set-d{ font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--c-ink-3); }
 /* 0.4.4：260px 窄面板下分段控件（3–4 个按钮）太宽，会把说明文字挤成
    只有几十 px 的细条（默认视图行已在真机上截断）；带分段控件的行改上
    下分行：标题 + 说明占满整行，控件另起一行左对齐。 */
-.set-row--stack{ flex-direction:column; align-items:stretch; gap:6px; }
-.set-row--stack .seg2{ align-self:flex-start; }
+.set-row--stack{ flex-direction:column; align-items:stretch; gap:8px; }
+/* 分段控件整行等宽：按钮不再左挤一团，各行右缘对齐 */
+.set-row--stack .seg2{ align-self:stretch; }
+.set-row--stack .seg2 button{ flex:1; }
 /* 多设备同步分型面板（文件夹 / WebDAV / Git）：显式 display 后需补 hidden 规则 */
 .set-row--stack > [data-sync-pane]{ display:grid; gap:6px; }
 .set-row--stack > [data-sync-pane][hidden]{ display:none; }
@@ -95,23 +97,24 @@
   border-radius:8px; padding:2px; gap:2px; flex:0 0 auto;
 }
 .seg2 button{
-  height:22px; padding:0 8px; border-radius:6px;
-  font-size: var(--fs-micro); line-height:22px; font-weight:500;
+  height:26px; padding:0 8px; border-radius:6px;
+  font-size: var(--fs-micro); line-height:26px; font-weight:500;
   color: var(--c-ink-2); white-space:nowrap;
 }
 .seg2 button.on{ background: var(--c-surface); color: var(--c-ink-1); box-shadow:var(--sh-seg); }
 .slider{ width:110px; flex:0 0 110px; accent-color: var(--c-accent); cursor:pointer; }
 .hk{
-  min-width:76px; height:24px; padding:0 8px; border-radius:7px;
+  min-width:76px; height:26px; padding:0 8px; border-radius:8px;
   background: var(--c-fill-2); font-family: var(--fnum); font-size:11px;
   color: var(--c-ink-1);
   transition: transform var(--d-1) var(--ease-out);
 }
 .hk:active{ transform: scale(.94); }
 .hk.capturing{ background: var(--c-accent); color: var(--c-accent-ink); }
+/* 设置页按钮统一中性面：全黑强调钮一排是主要噪音源，强调只留给开关/选中段 */
 .mini-btn{
-  height:24px; padding:0 10px; border-radius:7px; flex:0 0 auto;
-  background: var(--c-accent); color: var(--c-accent-ink);
+  height:26px; padding:0 10px; border-radius:8px; flex:0 0 auto;
+  background: var(--c-fill-2); color: var(--c-ink-1);
   font-size: var(--fs-label); font-weight:600;
   transition: transform var(--d-1) var(--ease-out);
 }
@@ -130,11 +133,11 @@
   background-size:cover; background-position:center; box-shadow:inset 0 0 0 1px var(--c-bd); }
 .bg-thumb[hidden]{ display:none; }
 .sync-input{
-  width:100%; height:28px; padding:0 8px; border-radius:7px;
+  width:100%; height:30px; padding:0 8px; border-radius:8px;
   background: var(--c-fill-2); color: var(--c-ink-1);
   font-size: var(--fs-label); outline:none;
 }
-.set-btns{ display:flex; gap:8px; flex:0 0 auto; }
+.set-btns{ display:flex; gap:6px; flex:0 0 auto; flex-wrap:wrap; }
 /* 批次2 帧率实测：按钮可换行（260 窄面板 4 个按钮一行放不下）；
    结果框只读等宽小字，可全选手动复制；hidden 时不占位。 */
 .perf-btns{ flex-wrap:wrap; }

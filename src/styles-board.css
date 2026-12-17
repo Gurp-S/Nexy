@@ -288,6 +288,12 @@
 }
 .board-ghost{
   position:fixed; z-index:90; margin:0; pointer-events:none;
+  /* 拖起的卡片必须实底：玻璃下 --c-surface-solid 是半透面，ghost 继承会
+     透出下面待办的文字看不清；用不透明玻璃面（实心模式回退实心面），
+     已完成卡的 .72 透明度也一并去掉，拖拽中只靠阴影/描边表悬浮。 */
+  background: var(--c-glass-face, var(--c-surface-solid));
+  opacity:1;
+  border-color: var(--c-line);
   box-shadow: var(--sh-lift); will-change: transform, opacity;
 }
 body.board-dragging{ cursor:grabbing; }
