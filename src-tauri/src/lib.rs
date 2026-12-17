@@ -741,6 +741,7 @@ fn apply_board_state(window: &WebviewWindow) {
     }
     apply_hit_region(window, BOARD_W, scale, pw, ph);
     assert_no_caption(window);
+    refresh_material(window, WindowGeom::Board);
     CURRENT_GEOM.store(WindowGeom::Board.code(), Ordering::SeqCst);
     POSITIONED.store(true, Ordering::SeqCst);
 }
@@ -768,13 +769,19 @@ fn apply_window_state(window: &WebviewWindow, geom: WindowGeom, height: Option<u
     let h = wanted_h.clamp(MIN_H, max_h);
     let pw = (w as f64 * scale).round() as i32;
     let ph = (h as f64 * scale).round() as i32;
-    let x = wr - pw; // 工作区右缘贴边
+    let free_x = FREE_X.load(Ordering::SeqCst);
+    let x = if free_x > 0 && geom != WindowGeom::Collapsed {
+        ((free_x - 1) as i32).clamp(wl - pw + 60, wr - 60)
+    } else { wr - pw }; // 默认工作区右缘贴边，自由拖过后保留位置
     let lo = wt;
     let hi = (wb - ph).max(wt);
     /* 首次定位、或从看板回贴边：按保存的纵向比例落位（默认 0.5 居中）；
        其余保持当前 y（标题栏拖窗、窄条上下拖动都直接移动了窗口）。 */
     let from_board = WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst)) == WindowGeom::Board;
-    let y = if POSITIONED.load(Ordering::SeqCst) && !from_board {
+    let free_y = FREE_Y.load(Ordering::SeqCst);
+    let y = if free_y > 0 && geom != WindowGeom::Collapsed && !from_board {
+        ((free_y - 1) as i32).clamp(lo, hi)
+    } else if POSITIONED.load(Ordering::SeqCst) && !from_board {
         window.outer_position().map(|p| p.y).unwrap_or(lo + (hi - lo) / 2).clamp(lo, hi)
     } else {
         (lo as f64 + (hi - lo) as f64 * rail_ratio(window)).round() as i32
@@ -798,6 +805,7 @@ fn apply_window_state(window: &WebviewWindow, geom: WindowGeom, height: Option<u
     let _ = wl;
     apply_hit_region(window, geom.hit_width(), scale, pw, ph);
     assert_no_caption(window);
+    refresh_material(window, geom);
     CURRENT_GEOM.store(geom.code(), Ordering::SeqCst);
     POSITIONED.store(true, Ordering::SeqCst);
 }
@@ -973,6 +981,23 @@ fn move_rail(window: WebviewWindow, dy: f64, commit: bool) -> Result<(), String>
     Ok(())
 }
 
+/// 全屏任意拖动：面板/看板空白区拖动整窗到屏幕任意位置（dx/dy CSS px）。
+/// 位置保留在 FREE_X/FREE_Y，后续状态切换不弹回右缘；收起态仍贴边。
+#[tauri::command]
+fn move_window_free(window: WebviewWindow, dx: f64, dy: f64) -> Result<(), String> {
+    let (wl, wt, wr, wb, scale) = work_area(&window);
+    let size = window.inner_size().map_err(|e| e.to_string())?;
+    let pos = window.outer_position().map_err(|e| e.to_string())?;
+    let nx = (pos.x + (dx * scale).round() as i32).clamp(wl - size.width as i32 + 60, wr - 60);
+    let ny = (pos.y + (dy * scale).round() as i32).clamp(wt, (wb - 40).max(wt));
+    FREE_X.store((nx + 1).max(1) as u64, Ordering::SeqCst);
+    FREE_Y.store((ny + 1).max(1) as u64, Ordering::SeqCst);
+    window.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(nx, ny)))
+        .map_err(|e| e.to_string())?;
+    POSITIONED.store(true, Ordering::SeqCst);
+    Ok(())
+}
+
 /// 切换窗口的显示/隐藏（托盘菜单用，前端也可调用）
 #[tauri::command]
 fn toggle_visible(window: WebviewWindow) -> Result<bool, String> {
@@ -1114,6 +1139,10 @@ fn install_nc_kill(window: &WebviewWindow) {
 
 static DOCK_READY: AtomicBool = AtomicBool::new(false);
 static POSITIONED: AtomicBool = AtomicBool::new(false); /* 首次定位后保留用户拖过的纵向位置 */
+static MATERIAL_GLASS: AtomicBool = AtomicBool::new(true);
+static MATERIAL_DARK: AtomicBool = AtomicBool::new(false);
+static FREE_X: AtomicU64 = AtomicU64::new(0); /* 自由拖动位置（物理坐标+1编码，0=未拖过贴右缘） */
+static FREE_Y: AtomicU64 = AtomicU64::new(0);
 
 /// 单一初始化路径：置顶 + 去标题栏（WS_POPUP）+ 贴边 + 建托盘。
 /// app.run 循环“首次拿到窗口”时和前端 init_dock 都走这里，
@@ -1168,6 +1197,8 @@ pub fn run() {
         .plugin(tauri_plugin_sql::Builder::default().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             stat_file,
             write_text_file,
@@ -1190,6 +1221,7 @@ pub fn run() {
             open_parent_folder,
             set_window_state,
             move_rail,
+            move_window_free,
             set_material,
             toggle_visible,
             show_panel,
@@ -1290,8 +1322,39 @@ fn windows_build_number() -> u32 {
 /// SWCA 亚克力叠在 transparent WebView2 上会把整窗画成死灰（2026-12-15 实机卡死），
 /// 因此 Win10 一律回落 baked（预烘焙玻璃）。远程桌面会话（SM_REMOTESESSION）同理。
 /// apply_acrylic 报错同样回落 baked。
+/// Win11 灰块修复：整窗亚克力与 SetWindowRgn 裁剪不合时，DWM 会把
+/// 面板外/看板边距区域画成大灰块。故亚克力只在展开/详情态生效
+/// （面板占满命中区），收起窄条与看板大窗一律清除、回落预烘焙玻璃。
+fn refresh_material(window: &WebviewWindow, geom: WindowGeom) {
+    #[cfg(target_os = "windows")]
+    {
+        if !MATERIAL_GLASS.load(Ordering::SeqCst) { return; }
+        match geom {
+            WindowGeom::Expanded | WindowGeom::Detail => {
+                use windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
+                let remote = unsafe { GetSystemMetrics(0x1000) } != 0;
+                if !remote && windows_build_number() >= 22000 {
+                    let tint: (u8, u8, u8, u8) = if MATERIAL_DARK.load(Ordering::SeqCst) {
+                        (22, 22, 26, 168)
+                    } else { (246, 247, 250, 158) };
+                    let _ = window_vibrancy::apply_acrylic(window, Some(tint));
+                    return;
+                }
+                let _ = window_vibrancy::clear_acrylic(window);
+            }
+            WindowGeom::Collapsed | WindowGeom::Board => {
+                let _ = window_vibrancy::clear_acrylic(window);
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    { let _ = (window, geom); }
+}
+
 #[tauri::command]
 fn set_material(window: WebviewWindow, mode: String, dark: bool) -> String {
+    MATERIAL_GLASS.store(mode != "solid", Ordering::SeqCst);
+    MATERIAL_DARK.store(dark, Ordering::SeqCst);
     if mode == "solid" {
         #[cfg(target_os = "windows")]
         {

@@ -334,3 +334,52 @@ document.addEventListener('keydown', e => {
   document.addEventListener('pointerdown', hide, true);
   document.addEventListener('scroll', hide, true);
 })();
+
+/* 全屏任意拖动：面板/看板空白区按住拖动整窗（阈值 6px 区分点击）。
+   交互元素（按钮/输入/任务行/卡片/滑杆等）不触发，保留原手势。 */
+(() => {
+  let fd = null;
+  const interactive = t => t.closest('button,input,textarea,select,a,.task,.board-card,.sub-row,.seg2,.slider,.sw,.hk,.mini-btn,.icon-btn,.composer,.detail-side,.pop,.view-menu,.cand-pop,.gmenu');
+  document.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !openState) return;
+    if (!e.target.closest('.panel,.board-view')) return;
+    if (interactive(e.target)) return;
+    fd = { id: e.pointerId, sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY, moved: false };
+  }, true);
+  document.addEventListener('pointermove', e => {
+    if (!fd || e.pointerId !== fd.id) return;
+    if (!fd.moved && Math.hypot(e.screenX - fd.sx, e.screenY - fd.sy) < 6) return;
+    fd.moved = true;
+    const dx = e.screenX - fd.lx, dy = e.screenY - fd.ly;
+    fd.lx = e.screenX; fd.ly = e.screenY;
+    if ((dx || dy) && window.Nexy && window.Nexy.IS_TAURI)
+      window.Nexy.invoke('move_window_free', { dx, dy }).catch(() => {});
+  }, true);
+  const endFd = e => {
+    if (!fd || e.pointerId !== fd.id) return;
+    const moved = fd.moved; fd = null;
+    if (moved){ e.preventDefault(); e.stopPropagation(); }
+  };
+  document.addEventListener('pointerup', endFd, true);
+  document.addEventListener('pointercancel', endFd, true);
+})();
+
+/* 检查更新：Tauri updater 查 GitHub Release latest.json，有新版下载安装并重启 */
+document.addEventListener('click', async e => {
+  const btn = e.target.closest('[data-act="check-update"]');
+  if (!btn) return;
+  const state = document.getElementById('updateState');
+  if (!(window.Nexy && window.Nexy.IS_TAURI)){ if (state) state.textContent = '网页预览不支持更新'; return; }
+  btn.disabled = true;
+  if (state) state.textContent = '正在检查…';
+  try {
+    const upd = await window.Nexy.invoke('plugin:updater|check');
+    if (!upd){ if (state) state.textContent = '已是最新版本'; return; }
+    if (state) state.textContent = '发现新版本 ' + upd.version + '，正在下载…';
+    await window.Nexy.invoke('plugin:updater|download_and_install', { rid: upd.rid });
+    if (state) state.textContent = '安装完成，正在重启…';
+    await window.Nexy.invoke('plugin:process|restart');
+  } catch (err) {
+    if (state) state.textContent = '检查失败：' + String(err).slice(0, 60);
+  } finally { btn.disabled = false; }
+});
