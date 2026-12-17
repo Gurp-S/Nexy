@@ -273,11 +273,12 @@ ok(!existsSync(join(ROOT, 'src/liquid-glass.js')),
   '材质：旧 src/liquid-glass.js 不许长回来（现方案为 Rust 亚克力 + 预烘焙 CSS）');
 ok(/data-seg="material"/.test(html) && /data-val="glass"/.test(html) && /data-val="solid"/.test(html),
   '材质：设置页应有材质切换 UI（glass / solid）');
-ok(/m\.material = \(saved && saved\.material === 'solid'\) \? 'solid' : 'glass'/.test(mainJs)
-   && /dataset\.material = mode/.test(mainJs) && /function applyMaterial\(\)/.test(mainJs)
-   && /setMaterial\('glass'/.test(mainJs),
-  '材质：mergeSettings 旧值回落 glass/solid，applyMaterial 按生效材质挂 dataset/body 类');
-ok(/fn set_material\(window: WebviewWindow, mode: String, dark: bool\)/.test(libRs)
+ok(/\['solid','liquid'\]\.includes\(saved\.material\)/.test(mainJs)
+   && /dataset\.material = mode === 'solid' \? 'solid' : 'glass'/.test(mainJs)
+   && /function applyMaterial\(\)/.test(mainJs) && /setMaterial\(mode,/.test(mainJs)
+   && /material:'glass', glassShot:'off'/.test(mainJs),
+  '材质：mergeSettings 旧值回落 glass（liquid 试验默认关），applyMaterial 按生效材质挂类');
+ok(/fn set_material\(window: WebviewWindow, mode: String, dark: bool, shot: Option<bool>\)/.test(libRs)
    && libRs.includes("apply_acrylic") && libRs.includes('SM_REMOTESESSION') && libRs.includes('set_material,'),
   '材质：Rust 应有 set_material 命令（原生亚克力 + 远程会话回落 baked）并注册');
 ok(existsSync(join(ROOT, 'src/styles-material.css')) && styleHrefs.includes('styles-material.css'),

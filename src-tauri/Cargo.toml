@@ -37,6 +37,9 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphic
 # 材质 A：原生亚克力（写入 DWM 系统 backdrop / SWCA），默认玻璃材质下尝试，
 # 失败或远程会话时前端自动回落 C（预烘焙毛玻璃）。
 window-vibrancy = "0.8"
+# 液体玻璃试验（glass 模块，移植 glassgauge MIT）：DXGI/D2D/DComp 原生管线
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectComposition", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Memory", "Win32_UI_WindowsAndMessaging"] }
+windows-numerics = "0.3"
 
 [profile.release]
 opt-level = "s"

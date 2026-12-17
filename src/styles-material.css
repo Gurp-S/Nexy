@@ -90,3 +90,8 @@ html[data-material="glass"] .ctx,
 html[data-material="glass"] .gg-card{
   background: color-mix(in srgb, var(--c-surface-solid) 88%, var(--c-bg));
 }
+
+/* 液体玻璃试验：原生折射层在 WebView 下，面板只留薄色罩保可读 */
+body.mat-liquid .panel{ background: var(--c-glass-veil); }
+body.mat-liquid .panel-bg{ opacity:0; }
+body.mat-liquid .detail-side, body.mat-liquid .board-view{ background: var(--c-glass-veil); }

@@ -122,8 +122,8 @@
       } catch { return false; }
     },
     /** 材质（A 原生亚克力）：返回实际生效 'acrylic' | 'baked' | 'solid' */
-    async setMaterial(mode, dark) {
-      try { return await invoke('set_material', { mode, dark: !!dark }); }
+    async setMaterial(mode, dark, shot) {
+      try { return await invoke('set_material', { mode, dark: !!dark, shot: !!shot }); }
       catch { return mode === 'solid' ? 'solid' : 'baked'; }
     },
   };

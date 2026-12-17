@@ -549,10 +549,11 @@ await runBoot('损坏旧数据', { 'nexy-web-data-v1': '{"groups":[' });
   const merge = fresh.sandbox.mergeSettings;
   ok(typeof merge === 'function'
      && merge({ material: 'solid' }).material === 'solid'
-     && ['glass', 'liquid', 'bogus', '', 123, null, {}, []]
+     && merge({ material: 'liquid' }).material === 'liquid'
+     && ['glass', 'bogus', '', 123, null, {}, []]
           .every(v => merge({ material: v }).material === 'glass')
      && merge(null).material === 'glass' && merge({}).material === 'glass',
-     '材质兼容：显式 solid 保留，其余旧/非法值一律回落默认 glass');
+     '材质兼容：显式 solid/liquid 保留，其余非法值回落默认 glass');
   const legacy = await runBoot('旧材质存值', {
     'nexy-web-data-v1': JSON.stringify({
       groups: oldData.groups, tasks: oldData.tasks,
@@ -563,9 +564,9 @@ await runBoot('损坏旧数据', { 'nexy-web-data-v1': '{"groups":[' });
   ok(legacy.sandbox.document.documentElement.dataset.material === 'glass',
      '材质兼容：旧 liquid 存值 boot 后 dataset.material=glass');
   const savedLegacy = JSON.parse(legacy.store.get('nexy-web-data-v1') || '{}');
-  ok(savedLegacy.settings && savedLegacy.settings.material === 'glass'
+  ok(savedLegacy.settings && savedLegacy.settings.material === 'liquid'
      && !('_materialMigrated044' in savedLegacy.settings),
-     '材质兼容：旧 liquid 存值已回写为 glass 且旧迁移标记已清');
+     '材质兼容：liquid 存值保留为试验档且旧迁移标记已清');
 }
 
 /* 数据层审计修复接线：加载失败守卫 / 同步轮询 / 暂缓排程 / 撤销对账 / 活动日志 */

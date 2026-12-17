@@ -2437,6 +2437,8 @@ dependencies = [
  "tauri-plugin-updater",
  "tokio",
  "window-vibrancy",
+ "windows",
+ "windows-numerics",
  "windows-sys 0.59.0",
 ]
 

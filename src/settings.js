@@ -19,7 +19,7 @@ function renderBuildMark(){
 }
 
 const SET_DEFAULTS = {
-  theme:'day', grid:false, panelW:260, anim:'full', material:'glass',
+  theme:'day', grid:false, panelW:260, anim:'full', material:'glass', glassShot:'off',
   view:'smart', prioShow:true, subtasks:true, manualSort:true, archiveDays:30,
   recentViewed:[],
   /* 0.4.1 智能评分配置：默认值见 SMART_SCORE_DEFAULTS；threshold / maxShown
@@ -61,7 +61,8 @@ function mergeSettings(saved){
   /* 材质（2026-12-14 用户定 A+C，默认 A）：glass=原生亚克力优先、失败回落
      预烘焙毛玻璃；solid=实心黑白。旧存值（liquid/bogus/空）一律回默认 glass；
      旧一次性迁移标记清掉。 */
-  m.material = (saved && saved.material === 'solid') ? 'solid' : 'glass';
+  m.material = (saved && ['solid','liquid'].includes(saved.material)) ? saved.material : 'glass';
+  m.glassShot = (saved && saved.glassShot === 'on') ? 'on' : 'off';
   delete m._materialMigrated044;
   if (!Array.isArray(m.recentViewed)) m.recentViewed = [];
   m.recentViewed = m.recentViewed.filter(id => typeof id === 'string').slice(0, 5);
@@ -119,7 +120,7 @@ async function loadStoredSettings(){
   if (stored && typeof stored === 'object'){
     settings = mergeSettings(stored);
     /* 旧材质存值已被 mergeSettings 规范为 glass/solid：回写一次，下次启动即干净 */
-    if ((stored.material !== 'glass' && stored.material !== 'solid') || stored._materialMigrated044) saveSettings();
+    if ((stored.material !== 'glass' && stored.material !== 'solid' && stored.material !== 'liquid') || stored._materialMigrated044) saveSettings();
     if (!stored.theme){
       try { const t = (localStorage.getItem('nexy-theme') || localStorage.getItem('litenote-theme')); if (t === 'day' || t === 'night') settings.theme = t; } catch (_) {}
     }
@@ -158,23 +159,24 @@ function effectiveTheme(){
    网页预览无 Tauri：glass 直接走 baked。序号防主题快切时旧回执覆盖新结果。 */
 let _materialSeq = 0;
 async function applyMaterial(){
-  const mode = settings.material === 'solid' ? 'solid' : 'glass';
-  document.documentElement.dataset.material = mode;
+  const mode = ['solid','liquid'].includes(settings.material) ? settings.material : 'glass';
+  document.documentElement.dataset.material = mode === 'solid' ? 'solid' : 'glass';
   if (mode === 'solid'){
-    document.body.classList.remove('mat-acrylic', 'mat-baked');
+    document.body.classList.remove('mat-acrylic', 'mat-baked', 'mat-liquid');
     if (window.Nexy && window.Nexy.IS_TAURI && window.Nexy.setMaterial)
-      window.Nexy.setMaterial('solid', false).catch(() => {});
+      window.Nexy.setMaterial('solid', false, false).catch(() => {});
     return;
   }
   const seq = ++_materialSeq;
   let eff = 'baked';
   if (window.Nexy && window.Nexy.IS_TAURI && window.Nexy.setMaterial){
-    try { eff = await window.Nexy.setMaterial('glass', effectiveTheme() === 'night') || 'baked'; }
+    try { eff = await window.Nexy.setMaterial(mode, effectiveTheme() === 'night', settings.glassShot === 'on') || 'baked'; }
     catch (_) { eff = 'baked'; }
   }
   if (seq !== _materialSeq || settings.material === 'solid') return;
+  document.body.classList.toggle('mat-liquid', eff === 'liquid');
   document.body.classList.toggle('mat-acrylic', eff === 'acrylic');
-  document.body.classList.toggle('mat-baked', eff !== 'acrylic');
+  document.body.classList.toggle('mat-baked', eff !== 'acrylic' && eff !== 'liquid');
 }
 function applyThemeMode(){
   document.documentElement.dataset.theme = effectiveTheme();

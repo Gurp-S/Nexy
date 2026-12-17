@@ -1,4 +1,6 @@
 pub mod mcp;
+#[cfg(target_os = "windows")]
+pub mod glass;
 pub mod mcp_install;
 pub mod lan;
 
@@ -1293,6 +1295,8 @@ fn move_window_free(window: WebviewWindow, dx: f64, dy: f64) -> Result<(), Strin
     window.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(nx, ny)))
         .map_err(|e| e.to_string())?;
     POSITIONED.store(true, Ordering::SeqCst);
+    /* 液体玻璃跟随拖窗几何（默认关时 refresh_liquid 直接返回） */
+    let _ = refresh_liquid(&window, WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst)));
     Ok(())
 }
 
@@ -1439,6 +1443,9 @@ static DOCK_READY: AtomicBool = AtomicBool::new(false);
 static POSITIONED: AtomicBool = AtomicBool::new(false); /* 首次定位后保留用户拖过的纵向位置 */
 static MATERIAL_GLASS: AtomicBool = AtomicBool::new(true);
 static MATERIAL_DARK: AtomicBool = AtomicBool::new(false);
+/* 液体玻璃试验（默认关）：liquid 档 + 截图模式开关，关时零影响定稿材质 */
+static MATERIAL_LIQUID: AtomicBool = AtomicBool::new(false);
+static GLASS_SHOT: AtomicBool = AtomicBool::new(false);
 static FREE_X: AtomicI64 = AtomicI64::new(0); /* 面板自由拖动位置（物理坐标，可为负；FREE_SET=false=未拖过贴右缘） */
 static FREE_Y: AtomicI64 = AtomicI64::new(0);
 static FREE_SET: AtomicBool = AtomicBool::new(false);
@@ -1637,7 +1644,52 @@ fn windows_build_number() -> u32 {
 /// 只存模式/深浅再调这里，几何切换（apply_window_state/board）也
 /// 只调这里——两处各写一份 apply/clear 曾导致收起/看板态残留亚克力
 /// 灰块、或 set_material 在收起态谎报 acrylic。
+
+/// 液体玻璃试验刷新：展开/详情/看板启用折射，收起/截图模式暂停并
+/// 解除捕获剔除、回落 baked。引擎懒启动，默认关时从不创建。
+#[cfg(target_os = "windows")]
+fn refresh_liquid(window: &WebviewWindow, geom: WindowGeom) -> Option<&'static str> {
+    use tauri::Manager as _;
+    let hwnd = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    let app = window.app_handle();
+    let send = |cmd: glass::Cmd| {
+        if let Some(h) = app.try_state::<glass::EngineHandle>() {
+            let _ = h.0.lock().unwrap().send(cmd);
+        }
+    };
+    if !MATERIAL_LIQUID.load(Ordering::SeqCst) || GLASS_SHOT.load(Ordering::SeqCst)
+        || geom == WindowGeom::Collapsed {
+        send(glass::Cmd::Pause);
+        glass::set_capture_visibility(hwnd, true);
+        return None;
+    }
+    let _ = window_vibrancy::clear_acrylic(window);
+    if app.try_state::<glass::EngineHandle>().is_none() {
+        app.manage(glass::GlassMode(std::sync::Mutex::new("wallpaper".into())));
+        let cfg = glass::GlassCfg { blur: 18.0, displacement: 24.0, band: 16.0,
+            radius: 24.0, margin: 24.0, saturate: 1.12 };
+        app.manage(glass::start(app.clone(), hwnd, cfg));
+    }
+    glass::exclude_from_capture(hwnd);
+    send(glass::Cmd::Resume);
+    let (Ok(pos), Ok(size), Ok(scale)) = (window.outer_position(), window.outer_size(), window.scale_factor()) else {
+        return Some("baked");
+    };
+    // 面板占窗口右侧 260/500；详情/看板整窗。玻璃矩形=屏幕坐标，offset=窗内偏移
+    let (gw, offset_x) = match geom {
+        WindowGeom::Expanded => ((PANEL_W as f64 * scale).round() as i32,
+            ((DETAIL_TOTAL_W - PANEL_W) as f64 * scale).round() as i32),
+        _ => (size.width as i32, 0),
+    };
+    let rect = glass::geometry::Rect::new(pos.x + offset_x, pos.y, pos.x + offset_x + gw, pos.y + size.height as i32);
+    send(glass::Cmd::Geometry { win: rect, dpr: scale, offset: (offset_x, 0) });
+    Some("liquid")
+}
+#[cfg(not(target_os = "windows"))]
+fn refresh_liquid(_window: &WebviewWindow, _geom: WindowGeom) -> Option<&'static str> { None }
+
 fn refresh_material(window: &WebviewWindow, geom: WindowGeom) -> &'static str {
+    if let Some(eff) = refresh_liquid(window, geom) { return eff; }
     if !MATERIAL_GLASS.load(Ordering::SeqCst) {
         #[cfg(target_os = "windows")]
         {
@@ -1681,8 +1733,10 @@ fn refresh_material(window: &WebviewWindow, geom: WindowGeom) -> &'static str {
 /// 实际生效材质（收起/看板态 glass 返回 baked，展开时几何切换
 /// 会再 refresh 到 acrylic）。
 #[tauri::command]
-fn set_material(window: WebviewWindow, mode: String, dark: bool) -> String {
+fn set_material(window: WebviewWindow, mode: String, dark: bool, shot: Option<bool>) -> String {
     MATERIAL_GLASS.store(mode != "solid", Ordering::SeqCst);
+    MATERIAL_LIQUID.store(mode == "liquid", Ordering::SeqCst);
+    GLASS_SHOT.store(shot.unwrap_or(false), Ordering::SeqCst);
     MATERIAL_DARK.store(dark, Ordering::SeqCst);
     let geom = WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst));
     refresh_material(&window, geom).to_string()
