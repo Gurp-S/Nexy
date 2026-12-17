@@ -38,7 +38,13 @@
     setState: setWindowState,
     expand: () => setWindowState('expanded', null),
     collapse: () => setWindowState('collapsed', null),
-    glassSlide: open => invoke('glass_slide', { open: !!open }).catch(() => {}),
+    /* 规范6：玻璃遮蔽层复用面板同一动画 token（--d-5/--d-collapse，
+       anim-reduced 自动减半），不新增一套时长。 */
+    glassSlide: open => {
+      const cs = getComputedStyle(document.body);
+      const ms = parseFloat(cs.getPropertyValue(open ? '--d-5' : '--d-collapse')) || (open ? 450 : 250);
+      return invoke('glass_slide', { open: !!open, ms: Math.round(ms) }).catch(() => {});
+    },
   };
 
   /* ---------- 文件系统 ---------- */

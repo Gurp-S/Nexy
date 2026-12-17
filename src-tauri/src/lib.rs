@@ -1231,7 +1231,7 @@ fn set_window_state(window: WebviewWindow, state: String, height: Option<u32>) -
 /// 玻璃遮蔽层与面板展开/收起绑定同一动画（前端 setOpen 同步调用）。
 /// 展开 450ms jelly（玻璃从右滑入）、收起 250ms ease-in（滑出淡出）。
 #[tauri::command]
-fn glass_slide(window: WebviewWindow, open: bool) {
+fn glass_slide(window: WebviewWindow, open: bool, ms: Option<u64>) {
     #[cfg(target_os = "windows")]
     {
         use tauri::Manager as _;
@@ -1240,15 +1240,15 @@ fn glass_slide(window: WebviewWindow, open: bool) {
         let dx = (PANEL_W as f64 * scale).round() as i32;
         if let Some(h) = window.app_handle().try_state::<glass::EngineHandle>() {
             let cmd = if open {
-                glass::Cmd::Slide { from_dx: dx, to_dx: 0, from_op: 0.0, to_op: 1.0, ms: 450, delay_ms: 32 }
+                glass::Cmd::Slide { from_dx: dx, to_dx: 0, from_op: 0.0, to_op: 1.0, ms: ms.unwrap_or(450).clamp(1, 2000), delay_ms: 32 }
             } else {
-                glass::Cmd::Slide { from_dx: 0, to_dx: dx, from_op: 1.0, to_op: 0.0, ms: 250, delay_ms: 0 }
+                glass::Cmd::Slide { from_dx: 0, to_dx: dx, from_op: 1.0, to_op: 0.0, ms: ms.unwrap_or(250).clamp(1, 2000), delay_ms: 0 }
             };
             let _ = h.0.lock().unwrap().send(cmd);
         }
     }
     #[cfg(not(target_os = "windows"))]
-    { let _ = (window, open); }
+    { let _ = (window, open, ms); }
 }
 
 /// 窄条拖动（收起态）：dy 为本次指针移动量（CSS px，正向下）。
