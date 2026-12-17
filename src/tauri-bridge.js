@@ -38,6 +38,7 @@
     setState: setWindowState,
     expand: () => setWindowState('expanded', null),
     collapse: () => setWindowState('collapsed', null),
+    glassSlide: open => invoke('glass_slide', { open: !!open }).catch(() => {}),
   };
 
   /* ---------- 文件系统 ---------- */
@@ -165,5 +166,8 @@
     },
   };
 
-  window.Nexy = { IS_TAURI, invoke, win, file, hotkey, notify, setMaterial: file.setMaterial };
+  const listen = (name, handler) =>
+    (IS_TAURI && T.event && typeof T.event.listen === 'function')
+      ? T.event.listen(name, handler) : Promise.reject(new Error('no event'));
+  window.Nexy = { IS_TAURI, invoke, win, file, hotkey, notify, listen, setMaterial: file.setMaterial };
 })();

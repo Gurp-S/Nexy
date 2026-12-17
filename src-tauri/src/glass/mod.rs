@@ -84,6 +84,8 @@ pub enum Cmd {
     Pause,
     /// 退出截图模式：重建抓取渲染（调用方须先恢复捕获剔除）
     Resume,
+    /// 与面板 CSS 展开/收起绑定同一动画：dx 物理 px、opacity、时长、延迟
+    Slide { from_dx: i32, to_dx: i32, from_op: f32, to_op: f32, ms: u64, delay_ms: u64 },
     Stop,
 }
 
@@ -202,6 +204,7 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                 set_mode(&app, "refract");
                 backoff = Duration::from_millis(500);
                 let mut force = true;
+                let mut anim: Option<(Instant, u64, i32, i32, f32, f32)> = None;
                 loop {
                     // 先清空命令队列
                     loop {
@@ -249,13 +252,36 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                                 paused = true;
                                 continue 'outer;
                             }
+                            Ok(Cmd::Slide { from_dx, to_dx, from_op, to_op, ms, delay_ms }) => {
+                                anim = Some((Instant::now() + Duration::from_millis(delay_ms), ms, from_dx, to_dx, from_op, to_op));
+                            }
                             Ok(Cmd::Resume) => {} // 已在运行
                             Ok(Cmd::Stop) => return,
                             Err(TryRecvError::Empty) => break,
                             Err(TryRecvError::Disconnected) => return,
                         }
                     }
-                    let polled = stack.ch.poll(100, force);
+                    // 玻璃层与面板同一动画：逐帧插值 offset+opacity
+                    if let Some((start, ms, from_dx, to_dx, from_op, to_op)) = anim {
+                        let now = Instant::now();
+                        if now >= start {
+                            let t = ((now - start).as_secs_f32() * 1000.0 / ms.max(1) as f32).clamp(0.0, 1.0);
+                            // 展开 easeOutBack 近似 jelly；收起 easeInCubic
+                            let e = if to_dx < from_dx {
+                                let c = 1.2f32; 1.0 + (c + 1.0) * (t - 1.0).powi(3) + c * (t - 1.0).powi(2)
+                            } else { t * t * t };
+                            let dx = from_dx as f32 + (to_dx - from_dx) as f32 * e;
+                            let op = from_op + (to_op - from_op) * t;
+                            let _ = stack.rend.set_offset(stack.offset.0 + dx.round() as i32, stack.offset.1);
+                            let _ = stack.rend.set_opacity(op);
+                            if t >= 1.0 {
+                                let _ = stack.rend.set_offset(stack.offset.0 + to_dx, stack.offset.1);
+                                let _ = stack.rend.set_opacity(to_op);
+                                anim = None;
+                            }
+                        }
+                    }
+                    let polled = stack.ch.poll(if anim.is_some() { 8 } else { 100 }, force);
                     let render_now = match &polled {
                         capture::Poll::Updated => true,
                         capture::Poll::NoChange => force, // 拖动后底下没变：用常驻纹理重渲染

@@ -43,6 +43,7 @@ async function setOpen(v){
        落定后下一帧再加 .open 跑弹簧，transition 目标全程不变。 */
     if (window.Nexy && window.Nexy.IS_TAURI){
       try { await window.Nexy.win.expand(); } catch (err) { window.__err.push('expand failed: ' + err); }
+      if (window.Nexy.win.glassSlide) window.Nexy.win.glassSlide(true);
       if (gen !== dockGen || !openState) return;
       await nextFrame();
       if (gen !== dockGen || !openState) return;
@@ -74,6 +75,7 @@ async function setOpen(v){
     clearTimeout(dockAnimTimer);
     dockAnimTimer = setTimeout(() => dock.classList.remove('animating'), 320);
     dock.classList.remove('open'); /* 面板纯 transform 滑出 250ms，窗口不动 */
+    if (window.Nexy && window.Nexy.win && window.Nexy.win.glassSlide) window.Nexy.win.glassSlide(false);
     if (window.Nexy && window.Nexy.IS_TAURI){
       await new Promise(r => setTimeout(r, 270));
       if (gen !== dockGen || openState) return; /* 期间又展开，不再缩窗 */
@@ -146,17 +148,18 @@ function autoCollapseBlocked(){
   if (detailId) return true;
   if (pointerDown) return true; /* 按住拖拽/拖窗中不收（卡住清零见上方兜底） */
   if (updateBusy) return true;
-  if (typeof boardOpen !== 'undefined' && boardOpen){
-    /* 看板焦点/搜索框残留文本不永久挡收起（焦点还在、字没删也照收），
-       只挡近 3 秒打过字 + IME 组字中，防打字打一半面板消失。 */
-    if (imeComposing) return true;
-    if (Date.now() - lastTypingAt < 3000) return true;
-  }
+  /* 任何输入框近 3 秒打过字/IME 组字都挡收起（不只看板）：
+     鼠标在窗外时动键盘打字，旧逻辑只挡看板，主面板会消失。 */
+  if (imeComposing) return true;
+  if (Date.now() - lastTypingAt < 3000) return true;
   return false;
 }
 /* 打字计时：任何输入框/备注的输入都刷新 lastTypingAt */
 document.addEventListener('input', e => {
-  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) lastTypingAt = Date.now();
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) lastTypingAt = Date.now();
+}, true);
+document.addEventListener('keydown', e => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) lastTypingAt = Date.now();
 }, true);
 document.addEventListener('compositionstart', () => { imeComposing = true; lastTypingAt = Date.now(); }, true);
 document.addEventListener('compositionend', () => { imeComposing = false; lastTypingAt = Date.now(); }, true);

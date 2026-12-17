@@ -204,14 +204,16 @@ impl Renderer {
             let rounded = self
                 .factory
                 .CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT {
+                    // 内缩 0.5 物理 px：面板是 squircle、玻璃是圆弧，
+                    // 不内缩时四角玻璃会探出面板轮廓（真机四角不齐）。
                     rect: D2D_RECT_F {
-                        left: 0.0,
-                        top: 0.0,
-                        right: win_w as f32,
-                        bottom: win_h as f32,
+                        left: 0.5,
+                        top: 0.5,
+                        right: win_w as f32 - 0.5,
+                        bottom: win_h as f32 - 0.5,
                     },
-                    radiusX: params.radius,
-                    radiusY: params.radius,
+                    radiusX: (params.radius - 0.5).max(0.0),
+                    radiusY: (params.radius - 0.5).max(0.0),
                 })
                 .map_err(e("rounded geometry"))?;
             self.mask = Some(rounded.cast().map_err(e("geometry cast"))?);
@@ -224,6 +226,14 @@ impl Renderer {
     }
 
     /// 玻璃面在窗口内的偏移（Nexy 面板占窗口右侧 260/500，看板为 0）。
+    pub fn set_opacity(&mut self, opacity: f32) -> Result<(), String> {
+        unsafe {
+            self.visual.SetOpacity2(opacity.clamp(0.0, 1.0)).map_err(e("SetOpacity2"))?;
+            self.dcomp.Commit().map_err(e("Commit opacity"))?;
+            Ok(())
+        }
+    }
+
     pub fn set_offset(&mut self, x: i32, y: i32) -> Result<(), String> {
         unsafe {
             self.visual.SetOffsetX2(x as f32).map_err(e("SetOffsetX2"))?;

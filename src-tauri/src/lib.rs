@@ -1228,6 +1228,29 @@ fn set_window_state(window: WebviewWindow, state: String, height: Option<u32>) -
     Ok(())
 }
 
+/// 玻璃遮蔽层与面板展开/收起绑定同一动画（前端 setOpen 同步调用）。
+/// 展开 450ms jelly（玻璃从右滑入）、收起 250ms ease-in（滑出淡出）。
+#[tauri::command]
+fn glass_slide(window: WebviewWindow, open: bool) {
+    #[cfg(target_os = "windows")]
+    {
+        use tauri::Manager as _;
+        if !MATERIAL_LIQUID.load(Ordering::SeqCst) || GLASS_SHOT.load(Ordering::SeqCst) { return; }
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let dx = (PANEL_W as f64 * scale).round() as i32;
+        if let Some(h) = window.app_handle().try_state::<glass::EngineHandle>() {
+            let cmd = if open {
+                glass::Cmd::Slide { from_dx: dx, to_dx: 0, from_op: 0.0, to_op: 1.0, ms: 450, delay_ms: 32 }
+            } else {
+                glass::Cmd::Slide { from_dx: 0, to_dx: dx, from_op: 1.0, to_op: 0.0, ms: 250, delay_ms: 0 }
+            };
+            let _ = h.0.lock().unwrap().send(cmd);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    { let _ = (window, open); }
+}
+
 /// 窄条拖动（收起态）：dy 为本次指针移动量（CSS px，正向下）。
 /// 只改纵向位置（尺寸不变、右缘仍贴屏），夹在当前显示器工作区内；
 /// commit=true 时把当前位置换算成比例落盘。不改命中区、不触发重绘 resize。
@@ -1446,6 +1469,7 @@ static MATERIAL_DARK: AtomicBool = AtomicBool::new(false);
 /* 液体玻璃试验（默认关）：liquid 档 + 截图模式开关，关时零影响定稿材质 */
 static MATERIAL_LIQUID: AtomicBool = AtomicBool::new(false);
 static GLASS_SHOT: AtomicBool = AtomicBool::new(false);
+static GLASS_RADIUS: AtomicU64 = AtomicU64::new(24);
 static FREE_X: AtomicI64 = AtomicI64::new(0); /* 面板自由拖动位置（物理坐标，可为负；FREE_SET=false=未拖过贴右缘） */
 static FREE_Y: AtomicI64 = AtomicI64::new(0);
 static FREE_SET: AtomicBool = AtomicBool::new(false);
@@ -1534,6 +1558,7 @@ pub fn run() {
             reveal_in_folder,
             open_parent_folder,
             set_window_state,
+            glass_slide,
             move_rail,
             move_window_free,
             set_material,
@@ -1672,6 +1697,12 @@ fn refresh_liquid(window: &WebviewWindow, geom: WindowGeom) -> Option<&'static s
     }
     glass::exclude_from_capture(hwnd);
     send(glass::Cmd::Resume);
+    // 圆角随几何：详情卡 20、面板/看板 24（旧版恒 24，详情四角对不齐）
+    let radius = if geom == WindowGeom::Detail { 20u64 } else { 24u64 };
+    if GLASS_RADIUS.swap(radius, Ordering::SeqCst) != radius {
+        send(glass::Cmd::SetCfg(glass::GlassCfg { blur: 18.0, displacement: 24.0, band: 16.0,
+            radius: radius as f32, margin: 24.0, saturate: 1.12 }));
+    }
     let (Ok(pos), Ok(size), Ok(scale)) = (window.outer_position(), window.outer_size(), window.scale_factor()) else {
         return Some("baked");
     };

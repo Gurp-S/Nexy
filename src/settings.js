@@ -178,6 +178,16 @@ async function applyMaterial(){
   document.body.classList.toggle('mat-acrylic', eff === 'acrylic');
   document.body.classList.toggle('mat-baked', eff !== 'acrylic' && eff !== 'liquid');
 }
+/* 液体玻璃引擎降级/恢复广播：refract 失败时前端必须切回 baked，
+   否则面板只剩薄色罩、看起来整块消失；恢复时切回 liquid。 */
+if (window.Nexy && window.Nexy.listen){
+  window.Nexy.listen('glass-mode', e => {
+    if (settings.material !== 'liquid' || settings.glassShot === 'on') return;
+    const refract = e && e.payload === 'refract';
+    document.body.classList.toggle('mat-liquid', refract);
+    document.body.classList.toggle('mat-baked', !refract);
+  }).catch(() => {});
+}
 function applyThemeMode(){
   document.documentElement.dataset.theme = effectiveTheme();
   try { localStorage.setItem('nexy-theme', effectiveTheme()); } catch (_) {}

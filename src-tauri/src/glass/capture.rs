@@ -85,6 +85,7 @@ pub struct Channel {
     /// 纹理重建代数：渲染侧据此重建 D2D 位图包装
     generation: u64,
     has_content: bool,
+    zero_frames: u32,
 }
 
 impl Channel {
@@ -131,6 +132,7 @@ impl Channel {
                 region_tex: None,
                 generation: 0,
                 has_content: false,
+                zero_frames: 0,
             })
         }
     }
@@ -204,9 +206,11 @@ impl Channel {
             }
             self.has_content = false;
         }
-        if moved {
-            // 位置变了：纹理内容对不上位，下一帧强制重拷
-            self.has_content = false;
+        if moved && !size_changed {
+            // 位置变了但尺寸没变：保留旧帧继续显示（下一帧强制重拷覆盖），
+            // 否则拖窗/几何切换瞬间玻璃整块消失。zero_frames 清零让
+            // 静态桌面也能接受指针帧资源完成重拷。
+            self.zero_frames = 0;
         }
         Ok(())
     }
@@ -227,8 +231,14 @@ impl Channel {
                             return Ok(Poll::NoChange);
                         };
                         if info.AccumulatedFrames == 0 && !self.has_content {
-                            // 驱动首帧全零：跳过，等累积帧
-                            return Ok(Poll::NoChange);
+                            // 首帧可能是全零，也可能只是指针帧但资源里已有完整桌面。
+                            // 静态桌面不会再来累积帧：连跳两帧后接受当前资源，
+                            // 否则一开始没有波浪、动一下才出现。真全零也会被
+                            // 下一累积帧覆盖，不会永久黑。
+                            self.zero_frames += 1;
+                            if self.zero_frames < 3 && info.LastPresentTime == 0 {
+                                return Ok(Poll::NoChange);
+                            }
                         }
                         if self.has_content && !force && !self.frame_touches_region(&info) {
                             return Ok(Poll::NoChange);
@@ -237,6 +247,7 @@ impl Channel {
                             r.cast().map_err(|e| format!("cast frame: {e}"))?;
                         self.copy_region_from(&tex)?;
                         self.has_content = true;
+                        self.zero_frames = 0;
                         Ok(Poll::Updated)
                     })();
                     let _ = self.dup.ReleaseFrame();
