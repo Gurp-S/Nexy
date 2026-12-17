@@ -3,32 +3,42 @@
 //! 数学与 disp.js 完全一致；单测逐条镜像 ui/tests/disp.test.js —— 两边同改。
 //! R 通道编码 dx、G 通道编码 dy，128 为中性；只有玻璃边缘向内 band 像素有位移。
 
-/// 画布 W×H，玻璃矩形内缩 m，圆角 r，边带 band。返回 BGRA 字节。
+/// 单矩形位移图（兼容旧调用/单测）。
 pub fn disp_field(cw: u32, ch: u32, m: u32, r: f64, band: f64) -> Vec<u8> {
+    disp_field_shapes(cw, ch, m, &[(0.0, 0.0, (cw - 2 * m) as f64, (ch - 2 * m) as f64, r)], band)
+}
+
+/// 多形状位移图：shapes=(x,y,w,h,r) 玻璃局部坐标。详情态双卡
+/// （详情 232×340 r20 + 面板 260 r24，8px 间隙不折射）。
+pub fn disp_field_shapes(cw: u32, ch: u32, m: u32, shapes: &[(f64,f64,f64,f64,f64)], band: f64) -> Vec<u8> {
     let (cw_i, ch_i, m_i) = (cw as i32, ch as i32, m as i32);
-    let w = (cw_i - 2 * m_i) as f64;
-    let h = (ch_i - 2 * m_i) as f64;
-    let hw = w / 2.0;
-    let hh = h / 2.0;
-    let rr = r.min(hw).min(hh);
     let mut data = vec![0u8; (cw * ch * 4) as usize];
     for y in 0..ch_i {
         for x in 0..cw_i {
             let i = ((y * cw_i + x) * 4) as usize;
-            data[i] = 128; // B
-            data[i + 1] = 128; // G
-            data[i + 2] = 128; // R
-            data[i + 3] = 255; // A
-            let px = (x - m_i) as f64;
-            let py = (y - m_i) as f64;
+            data[i] = 128; data[i + 1] = 128; data[i + 2] = 128; data[i + 3] = 255;
+            // 取离任一形状边缘最近（d 最大且 <=0）的形状算折射
+            let gx = (x - m_i) as f64;
+            let gy = (y - m_i) as f64;
+            let mut best: Option<(f64,f64,f64,f64,f64,f64)> = None;
+            for &(sx, sy, w, h, r) in shapes {
+                let hw = w / 2.0; let hh = h / 2.0;
+                let rr = r.min(hw).min(hh);
+                let px = gx - sx; let py = gy - sy;
+                let qx = (px - hw).abs() - (hw - rr);
+                let qy = (py - hh).abs() - (hh - rr);
+                let d = qx.max(0.0).hypot(qy.max(0.0)) - rr;
+                if d <= 0.0 && best.map_or(true, |b| d > b.0) {
+                    best = Some((d, px, py, hw, hh, rr));
+                }
+            }
+            let Some((d, px, py, hw, hh, rr)) = best else { continue };
+            let qx = (px - hw).abs() - (hw - rr);
+            let qy = (py - hh).abs() - (hh - rr);
             let qx = (px - hw).abs() - (hw - rr);
             let qy = (py - hh).abs() - (hh - rr);
             let mx = qx.max(0.0);
             let my = qy.max(0.0);
-            let d = mx.hypot(my) - rr; // 边界处 0，玻璃内为负
-            if d > 0.0 {
-                continue; // 玻璃外：中性
-            }
             let t = (1.0 + d / band).clamp(0.0, 1.0);
             if t == 0.0 {
                 continue; // 深处：中性

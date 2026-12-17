@@ -132,6 +132,7 @@ function positionDetail(instant){
     markDetailAnimating(280);
   }
   detailView.style.setProperty('--detail-y', top + 'px');
+  if (window.Nexy && window.Nexy.invoke) window.Nexy.invoke('glass_detail_y', { y: top }).catch(() => {});
   detailView.style.setProperty('--detail-origin-y', (rowTop + rowH / 2 - top) + 'px');
   if (instant){ void detailView.offsetWidth; detailView.classList.remove('no-anim'); }
 }

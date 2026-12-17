@@ -75,7 +75,7 @@ fn params_for(cfg: GlassCfg, dpr: f64) -> render::GlassParams {
 
 pub enum Cmd {
     /// 窗口几何变化（桌面物理坐标 + 该窗口的 DPI 缩放）
-    Geometry { win: Rect, dpr: f64, offset: (i32, i32) },
+    Geometry { win: Rect, dpr: f64, offset: (i32, i32), detail_y: Option<i32> },
     /// 强制重渲染（托盘刷新）
     Refresh,
     /// 玻璃参数热更（面板滑杆）：同尺寸重建效果链，立即重渲染
@@ -135,6 +135,7 @@ struct Stack {
     dpr: f64,
     win: Rect,
     offset: (i32, i32),
+    detail_y: Option<i32>,
 }
 
 fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
@@ -142,7 +143,7 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
-    let mut geo: Option<(Rect, f64, (i32, i32))> = None;
+    let mut geo: Option<(Rect, f64, (i32, i32), Option<i32>)> = None;
     let mut backoff = Duration::from_millis(500);
     let mut paused = false;
 
@@ -154,7 +155,7 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                     paused = false;
                     backoff = Duration::from_millis(500);
                 }
-                Ok(Cmd::Geometry { win, dpr, offset }) => geo = Some((win, dpr, offset)),
+                Ok(Cmd::Geometry { win, dpr, offset, detail_y }) => geo = Some((win, dpr, offset, detail_y)),
                 Ok(Cmd::SetCfg(c)) => cfg = c,
                 Ok(Cmd::Stop) | Err(_) => return,
                 Ok(_) => {}
@@ -163,7 +164,7 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
         // 没有几何就干等命令
         while geo.is_none() {
             match rx.recv() {
-                Ok(Cmd::Geometry { win, dpr, offset }) => geo = Some((win, dpr, offset)),
+                Ok(Cmd::Geometry { win, dpr, offset, detail_y }) => geo = Some((win, dpr, offset, detail_y)),
                 Ok(Cmd::SetCfg(c)) => cfg = c,
                 Ok(Cmd::Pause) => {
                     paused = true;
@@ -173,8 +174,8 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                 Ok(_) => {}
             }
         }
-        let (win, dpr, offset) = geo.unwrap();
-        match build(hwnd, cfg, win, dpr, offset) {
+        let (win, dpr, offset, detail_y) = geo.unwrap();
+        match build(hwnd, cfg, win, dpr, offset, detail_y) {
             Err(err) => {
                 eprintln!("engine: build failed, degraded: {err}");
                 set_mode(&app, "wallpaper");
@@ -186,7 +187,7 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                         break;
                     }
                     match rx.recv_timeout(deadline - now) {
-                        Ok(Cmd::Geometry { win, dpr, offset }) => geo = Some((win, dpr, offset)),
+                        Ok(Cmd::Geometry { win, dpr, offset, detail_y }) => geo = Some((win, dpr, offset, detail_y)),
                         Ok(Cmd::SetCfg(c)) => cfg = c,
                         Ok(Cmd::Pause) => {
                             paused = true;
@@ -209,9 +210,9 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                     // 先清空命令队列
                     loop {
                         match rx.try_recv() {
-                            Ok(Cmd::Geometry { win, dpr, offset }) => {
-                                geo = Some((win, dpr, offset));
-                                match apply_geometry(&mut stack, cfg, win, dpr, offset) {
+                            Ok(Cmd::Geometry { win, dpr, offset, detail_y }) => {
+                                geo = Some((win, dpr, offset, detail_y));
+                                match apply_geometry(&mut stack, cfg, win, dpr, offset, detail_y) {
                                     Ok(changed) => force |= changed,
                                     Err(GeoOutcome::OutputChanged) => {
                                         // 换屏：整栈重建（先 drop，DComp 目标每窗唯一）
@@ -235,7 +236,7 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                                 if let Err(e) = stack.rend.set_geometry(
                                     stack.win.width() as u32,
                                     stack.win.height() as u32,
-                                    p,
+                                    p, stack.detail_y,
                                 ) {
                                     eprintln!("engine: set cfg failed: {e}");
                                     set_mode(&app, "wallpaper");
@@ -311,7 +312,7 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
     }
 }
 
-fn build(hwnd: isize, cfg: GlassCfg, win: Rect, dpr: f64, offset: (i32, i32)) -> Result<Stack, String> {
+fn build(hwnd: isize, cfg: GlassCfg, win: Rect, dpr: f64, offset: (i32, i32), detail_y: Option<i32>) -> Result<Stack, String> {
     let outputs = capture::list_outputs()?;
     let rects: Vec<_> = outputs.iter().map(|o| o.rect).collect();
     let cx = win.left + win.width() / 2;
@@ -328,9 +329,9 @@ fn build(hwnd: isize, cfg: GlassCfg, win: Rect, dpr: f64, offset: (i32, i32)) ->
     );
     ch.set_geometry(win_local, p.margin)?;
     let mut rend = render::Renderer::new(ch.device(), hwnd)?;
-    rend.set_geometry(win.width() as u32, win.height() as u32, p)?;
+    rend.set_geometry(win.width() as u32, win.height() as u32, p, detail_y)?;
     rend.set_offset(offset.0, offset.1)?;
-    Ok(Stack { ch, rend, dpr, win, offset })
+    Ok(Stack { ch, rend, dpr, win, offset, detail_y })
 }
 
 enum GeoOutcome {
@@ -345,19 +346,20 @@ fn apply_geometry(
     win: Rect,
     dpr: f64,
     offset: (i32, i32),
+    detail_y: Option<i32>,
 ) -> Result<bool, GeoOutcome> {
     let cx = win.left + win.width() / 2;
     let cy = win.top + win.height() / 2;
     if !stack.ch.output_rect.contains(cx, cy) {
         return Err(GeoOutcome::OutputChanged);
     }
-    if win == stack.win && dpr == stack.dpr && offset == stack.offset {
+    if win == stack.win && dpr == stack.dpr && offset == stack.offset && detail_y == stack.detail_y {
         return Ok(false);
     }
     let p = params_for(cfg, dpr);
     let size_changed = win.width() != stack.win.width()
         || win.height() != stack.win.height()
-        || dpr != stack.dpr;
+        || dpr != stack.dpr || detail_y != stack.detail_y;
     let o = stack.ch.output_rect;
     let win_local = Rect::new(
         win.left - o.left,
@@ -372,7 +374,7 @@ fn apply_geometry(
     if size_changed {
         stack
             .rend
-            .set_geometry(win.width() as u32, win.height() as u32, p)
+            .set_geometry(win.width() as u32, win.height() as u32, p, detail_y)
             .map_err(GeoOutcome::Fatal)?;
     }
     if offset != stack.offset {
@@ -381,6 +383,7 @@ fn apply_geometry(
     stack.win = win;
     stack.dpr = dpr;
     stack.offset = offset;
+    stack.detail_y = detail_y;
     Ok(true)
 }
 

@@ -1251,6 +1251,13 @@ fn glass_slide(window: WebviewWindow, open: bool, ms: Option<u64>) {
     { let _ = (window, open, ms); }
 }
 
+#[tauri::command]
+fn glass_detail_y(window: WebviewWindow, y: f64) {
+    if y.is_finite() { DETAIL_Y.store(y.round() as i64, Ordering::SeqCst); }
+    let geom = WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst));
+    if geom == WindowGeom::Detail { let _ = refresh_liquid(&window, geom); }
+}
+
 /// 窄条拖动（收起态）：dy 为本次指针移动量（CSS px，正向下）。
 /// 只改纵向位置（尺寸不变、右缘仍贴屏），夹在当前显示器工作区内；
 /// commit=true 时把当前位置换算成比例落盘。不改命中区、不触发重绘 resize。
@@ -1470,6 +1477,7 @@ static MATERIAL_DARK: AtomicBool = AtomicBool::new(false);
 static MATERIAL_LIQUID: AtomicBool = AtomicBool::new(false);
 static GLASS_SHOT: AtomicBool = AtomicBool::new(false);
 static GLASS_RADIUS: AtomicU64 = AtomicU64::new(24);
+static DETAIL_Y: AtomicI64 = AtomicI64::new(8); /* 详情卡 top（CSS px，前端 positionDetail 同步） */
 static FREE_X: AtomicI64 = AtomicI64::new(0); /* 面板自由拖动位置（物理坐标，可为负；FREE_SET=false=未拖过贴右缘） */
 static FREE_Y: AtomicI64 = AtomicI64::new(0);
 static FREE_SET: AtomicBool = AtomicBool::new(false);
@@ -1559,6 +1567,7 @@ pub fn run() {
             open_parent_folder,
             set_window_state,
             glass_slide,
+            glass_detail_y,
             move_rail,
             move_window_free,
             set_material,
@@ -1713,7 +1722,10 @@ fn refresh_liquid(window: &WebviewWindow, geom: WindowGeom) -> Option<&'static s
         _ => (size.width as i32, 0),
     };
     let rect = glass::geometry::Rect::new(pos.x + offset_x, pos.y, pos.x + offset_x + gw, pos.y + size.height as i32);
-    send(glass::Cmd::Geometry { win: rect, dpr: scale, offset: (offset_x, 0) });
+    let detail_y = if geom == WindowGeom::Detail {
+        Some((DETAIL_Y.load(Ordering::SeqCst) as f64 * scale).round() as i32)
+    } else { None };
+    send(glass::Cmd::Geometry { win: rect, dpr: scale, offset: (offset_x, 0), detail_y });
     Some("liquid")
 }
 #[cfg(not(target_os = "windows"))]

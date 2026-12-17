@@ -31,7 +31,7 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Graphics::DirectComposition::{
     DCompositionCreateDevice2, IDCompositionDesktopDevice, IDCompositionSurface,
-    IDCompositionTarget, IDCompositionVisual2,
+    IDCompositionTarget, IDCompositionVisual2, IDCompositionVisual3,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM};
 use windows::Win32::Graphics::Dxgi::IDXGISurface;
@@ -139,7 +139,7 @@ impl Renderer {
     }
 
     /// 窗口物理尺寸或玻璃参数变化：重建表面、位移图、圆角、特效参数。
-    pub fn set_geometry(&mut self, win_w: u32, win_h: u32, params: GlassParams) -> Result<(), String> {
+    pub fn set_geometry(&mut self, win_w: u32, win_h: u32, params: GlassParams, detail_y: Option<i32>) -> Result<(), String> {
         unsafe {
             self.win_w = win_w;
             self.win_h = win_h;
@@ -163,7 +163,15 @@ impl Renderer {
             self.surface = Some(surface);
 
             // 位移图：窗口±margin，玻璃矩形在 (m,m)
-            let field = dispmap::disp_field(cw, ch, m, params.radius as f64, params.band as f64);
+            let dpr = params.margin as f64 / 24.0;
+            let shapes: Vec<(f64,f64,f64,f64,f64)> = match detail_y {
+                Some(dy) => vec![
+                    (0.0, dy as f64, 232.0 * dpr, 340.0 * dpr, 20.0 * dpr),
+                    (240.0 * dpr, 0.0, 260.0 * dpr, win_h as f64, 24.0 * dpr),
+                ],
+                None => vec![(0.0, 0.0, win_w as f64, win_h as f64, params.radius as f64)],
+            };
+            let field = dispmap::disp_field_shapes(cw, ch, m, &shapes, params.band as f64);
             let props = D2D1_BITMAP_PROPERTIES1 {
                 pixelFormat: D2D1_PIXEL_FORMAT {
                     format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -200,23 +208,24 @@ impl Renderer {
             let disp_out = self.disp.GetOutput().map_err(e("disp out"))?;
             self.sat.SetInput(0, &disp_out, true);
 
-            // 圆角掩模（窗口局部坐标，绘制时用 maskTransform 平移）
-            let rounded = self
-                .factory
-                .CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT {
-                    // 内缩 0.5 物理 px：面板是 squircle、玻璃是圆弧，
-                    // 不内缩时四角玻璃会探出面板轮廓（真机四角不齐）。
-                    rect: D2D_RECT_F {
-                        left: 0.5,
-                        top: 0.5,
-                        right: win_w as f32 - 0.5,
-                        bottom: win_h as f32 - 0.5,
-                    },
-                    radiusX: (params.radius - 0.5).max(0.0),
-                    radiusY: (params.radius - 0.5).max(0.0),
-                })
-                .map_err(e("rounded geometry"))?;
-            self.mask = Some(rounded.cast().map_err(e("geometry cast"))?);
+            // 圆角掩模：单形状或详情双卡组合（间隙不画玻璃）
+            let mut geoms: Vec<Option<ID2D1Geometry>> = Vec::new();
+            for &(sx, sy, sw, sh, sr) in &shapes {
+                let rounded = self.factory.CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT {
+                    rect: D2D_RECT_F { left: sx as f32 + 0.5, top: sy as f32 + 0.5,
+                        right: (sx + sw) as f32 - 0.5, bottom: (sy + sh) as f32 - 0.5 },
+                    radiusX: (sr as f32 - 0.5).max(0.0), radiusY: (sr as f32 - 0.5).max(0.0),
+                }).map_err(e("rounded geometry"))?;
+                geoms.push(Some(rounded.cast().map_err(e("geometry cast"))?));
+            }
+            self.mask = Some(if geoms.len() == 1 {
+                geoms.into_iter().next().unwrap().unwrap()
+            } else {
+                self.factory.CreateGeometryGroup(
+                    windows::Win32::Graphics::Direct2D::Common::D2D1_FILL_MODE_WINDING,
+                    &geoms,
+                ).map_err(e("geometry group"))?.cast().map_err(e("group cast"))?
+            });
             // margin/24 ≈ dpr：棱边可见半宽 ≈ 1.1 个 CSS 像素
             self.rim_width = 2.2 * (params.margin as f32 / 24.0);
             // 源位图对应的纹理没变，但特效输入图可能因重建被清 → 让 render 重新绑
@@ -228,7 +237,7 @@ impl Renderer {
     /// 玻璃面在窗口内的偏移（Nexy 面板占窗口右侧 260/500，看板为 0）。
     pub fn set_opacity(&mut self, opacity: f32) -> Result<(), String> {
         unsafe {
-            self.visual.SetOpacity2(opacity.clamp(0.0, 1.0)).map_err(e("SetOpacity2"))?;
+            self.visual.cast::<IDCompositionVisual3>().map_err(e("Visual3"))?.SetOpacity2(opacity.clamp(0.0, 1.0)).map_err(e("SetOpacity2"))?;
             self.dcomp.Commit().map_err(e("Commit opacity"))?;
             Ok(())
         }
