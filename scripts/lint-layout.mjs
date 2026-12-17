@@ -250,6 +250,12 @@ ok((html.match(/data-board-attr=/g) || []).length === 3
    && html.includes('class="cand-pop board-cand"') && html.includes('class="split-btn board-split"')
    && !html.includes('id="boardSearch"'),
   '看板：搜索+添加合一框，右侧只状态/到期/优先级 3 chip，候选/拆分钮复用主界面类');
+ok(css.includes('.board-composer.focused input') && css.includes('padding-right: 308px')
+   && !css.includes('input:placeholder-shown{ padding-right:0'),
+  '看板：搜索栏聚焦/有字时输入区预留 chip 位，placeholder 不与属性 chip 重叠');
+ok(mainJs.includes("if (d.colKey !== 'done' && !t.done) renderBoard(false);")
+   && css.includes('inset 0 0 20px -8px var(--c-board-ongoing-glow)'),
+  '看板：拖卡待办↔进行落位后重渲染不闪回；整列泛光外晕+内晕保留（略弱于原版）');
 ok(mainJs.includes('boardCandList = candMatches(boardAddEl.value)')
    && mainJs.includes('candMeta(t)') && mainJs.includes("menu.className = 'gmenu'"),
   '看板：候选匹配/元信息/选组菜单复用主界面 candMatches/candMeta/.gmenu，不另写一套');

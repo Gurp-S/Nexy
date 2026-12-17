@@ -63,11 +63,14 @@
   flex:1; min-width:0; height:100%;
   border:0; outline:0; background:transparent; color:var(--c-ink-1);
   font-family: var(--f); font-size: var(--fs-body); line-height: var(--lh-body);
-  /* 右侧恒预留 3 chip + 拆分钮位（同主界面预留 68 防盖字）：
-     chip 约 230 + 拆分钮 63 + 间隙；空输入占位时收回全显 */
-  padding: 0 308px 0 0;
+  /* 右侧预留 3 chip+拆分钮位：chip 聚焦/有字才浮现，预留同步
+     生效；旧版空输入收回预留，聚焦时 placeholder 与 chip 重叠
+     （2026-12-17 截图）。未聚焦无 chip 才全宽，聚焦后截断避让 */
+  padding: 0;
+  text-overflow: ellipsis;
 }
-.board-composer input:placeholder-shown{ padding-right:0; }
+.board-composer.focused input,
+.board-composer.active input{ padding-right: 308px; }
 .board-composer input::placeholder{ color: var(--c-ink-3); }
 /* 属性 chip：只状态/到期/优先级 3 枚，聚焦或有字才浮现
    （同拆分钮 opacity/transform 编排），手动改过变黑底明示 */
@@ -164,7 +167,8 @@
   padding:10px 14px 14px 10px;
 }
 /* 小面积颜色点缀、高区分（2026-12-13 用户定：左侧竖线效果不好，
-   扩展为与列外层同宽同高的矩形色框并加光晕泛光）：列头彩色
+   扩展为与列外层同宽同高的矩形色框并加光晕泛光；泛光曾被
+   可读性整理削弱，用户要求加回、比原版略弱一档）：列头彩色
    胶囊（名+计数）+ 整列色框光晕 + 列顶极浅色晕向下淡出；
    待办暖灰/进行雾蓝/完成苔绿，框内不铺大面积色 */
 .board-col{
@@ -183,9 +187,9 @@
 .board-col.pending{ background: linear-gradient(180deg, var(--c-board-pending-wash), transparent 46%); }
 .board-col.ongoing{ background: linear-gradient(180deg, var(--c-board-ongoing-wash), transparent 46%); }
 .board-col.done{ background: linear-gradient(180deg, var(--c-board-done-wash), transparent 46%); }
-.board-col.pending::before{ border-color: var(--c-board-pending); box-shadow: 0 0 16px -4px var(--c-board-pending-glow); }
-.board-col.ongoing::before{ border-color: var(--c-ongoing); box-shadow: 0 0 16px -4px var(--c-board-ongoing-glow); }
-.board-col.done::before{ border-color: var(--c-done); box-shadow: 0 0 16px -4px var(--c-board-done-glow); }
+.board-col.pending::before{ border-color: var(--c-board-pending); box-shadow: 0 0 22px -3px var(--c-board-pending-glow), inset 0 0 20px -8px var(--c-board-pending-glow); }
+.board-col.ongoing::before{ border-color: var(--c-ongoing); box-shadow: 0 0 22px -3px var(--c-board-ongoing-glow), inset 0 0 20px -8px var(--c-board-ongoing-glow); }
+.board-col.done::before{ border-color: var(--c-done); box-shadow: 0 0 22px -3px var(--c-board-done-glow), inset 0 0 20px -8px var(--c-board-done-glow); }
 .board-col.pending.drop-hint{ box-shadow: inset 0 0 0 1.5px var(--c-board-pending), 0 0 24px -2px var(--c-board-pending-glow); border-color: var(--c-board-pending); }
 .board-col.ongoing.drop-hint{ box-shadow: inset 0 0 0 1.5px var(--c-ongoing), 0 0 24px -2px var(--c-board-ongoing-glow); border-color: var(--c-ongoing); }
 .board-col.done.drop-hint{ box-shadow: inset 0 0 0 1.5px var(--c-done), 0 0 24px -2px var(--c-board-done-glow); border-color: var(--c-done); }

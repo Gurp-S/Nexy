@@ -49,11 +49,13 @@ function boardSortCmp(colKey){
     if (b.due) return 1;
     return 0;
   };
+  /* 平局不加 createdAt 决胜：Array.sort 稳定，保留 tasks 数组序，
+     即拖卡手动排序的结果；加决胜会让同到期/同优先级拖完闪回原位 */
   if (boardSort === 'priority')
-    return (a, b) => (prioRank(a) - prioRank(b)) || dueCmp(a, b) || ((a.createdAt||0) - (b.createdAt||0));
+    return (a, b) => (prioRank(a) - prioRank(b)) || dueCmp(a, b);
   if (colKey === 'done')
     return (a, b) => ((b.completedAt||0) - (a.completedAt||0)) || dueCmp(a, b);
-  return (a, b) => dueCmp(a, b) || (prioRank(a) - prioRank(b)) || ((a.createdAt||0) - (b.createdAt||0));
+  return (a, b) => dueCmp(a, b) || (prioRank(a) - prioRank(b));
 }
 
 function boardCardHTML(t, i){
@@ -897,6 +899,12 @@ function endBoardDrag(commit){
       window._histSuppress = (window._histSuppress || 0) + 1;
       setState(t, d.colKey === 'done' ? 'done' : d.colKey);
       window._histSuppress--;
+      /* 待办↔进行 setState 只原地更新主列表圆点、不 render，
+         看板 DOM 还停在原列：ghost 落位后源卡在原列恢复显示，
+         看起来像在目的地停一秒又闪回去。落位后必须重渲染看板
+         （完成/恢复路径 render() 已含 renderBoard，重复一次无害
+         但为省整板重建只补未覆盖的待办↔进行）。 */
+      if (d.colKey !== 'done' && !t.done) renderBoard(false);
     } else {
       persist(); render();
     }
