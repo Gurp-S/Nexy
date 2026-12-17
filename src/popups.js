@@ -95,11 +95,16 @@ function spawnNextRepeat(t){
     const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + shiftDays);
     return localISO(d);
   };
-  let remindAt = 0;
-  if (Number(t.remindAt) > 0){
-    const lead = cap.remindBaseAt(t.due) - Number(t.remindAt);
-    remindAt = cap.remindBaseAt(nextDue) - lead;
-  }
+  /* 提前量 ≥ 周期时 clamp 到未来（nextRemindAt），不生成即弹/即过期 */
+  const remindAt = cap.nextRemindAt ? cap.nextRemindAt(t, nextDue) : 0;
+  /* monthly 锚日编码：已有锚日保留；plain monthly 按锚定日编码
+     （due 锚定取原 due 日，完成日锚定取今天），1/31->2/28->3/31 不丢锚 */
+  const rp = cap.repeatParts ? cap.repeatParts(t.repeat) : null;
+  const anchorDay = rp && rp.anchor ? rp.anchor
+    : (rp && rp.done ? new Date().getDate()
+      : (t.due ? Number(String(t.due).slice(8, 10)) : new Date().getDate()));
+  const nextRepeat = cap.encodeMonthlyRepeat
+    ? cap.encodeMonthlyRepeat(t.repeat, anchorDay) : t.repeat;
   const next = {
     id: nid(), title: t.title, note: t.note || '', status: 'pending', done: false,
     gid: t.gid, createdAt: Date.now(), due: nextDue,
@@ -110,7 +115,7 @@ function spawnNextRepeat(t){
       priority: s.priority, completedAt: 0, completedBy: 'human',
     })),
     sequential: !!t.sequential, views: 0, noveltyBonus: 0,
-    remindAt, remindedAt: 0, repeat: t.repeat,
+    remindAt, remindedAt: 0, repeat: nextRepeat,
     startAt: shiftISO(t.startAt), snoozeUntil: '', tags: Array.isArray(t.tags) ? t.tags.slice() : [],
     files: (t.files || []).map(f => ({ ...f })),
   };
@@ -259,6 +264,9 @@ function setDue(id, iso){
       }
     }
     t.due = iso;
+    /* monthly 锚日跟随新 due：改到 29/30/31 编码锚日，改回小日期归 plain */
+    if (iso && t.repeat && window.NexyCapture && window.NexyCapture.encodeMonthlyRepeat)
+      t.repeat = window.NexyCapture.encodeMonthlyRepeat(t.repeat, Number(iso.slice(8, 10)));
   }
   persist(); renderDetail(); render();
   closeCalPop();

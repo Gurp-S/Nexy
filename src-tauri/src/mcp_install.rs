@@ -58,6 +58,34 @@ fn client_targets() -> Vec<Target> {
     out
 }
 
+/// 原子写：临时名带进程号+随机，多进程同时接入同一客户端配置
+/// 时各写各的 tmp，rename 互不踩踏（固定 .nexy-tmp 会互相覆盖）。
+fn atomic_write(path: &PathBuf, contents: &str) -> Result<(), String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let mix = nanos
+        ^ ((std::process::id() as u64) << 32)
+        ^ COUNTER.fetch_add(1, Ordering::SeqCst).wrapping_mul(0x9E3779B97F4A7C15);
+    let tmp = PathBuf::from(format!(
+        "{}.nexy-tmp-{}-{:x}",
+        path.display(),
+        std::process::id(),
+        mix
+    ));
+    std::fs::write(&tmp, contents).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
+
 fn nexy_entry() -> Value {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
@@ -105,12 +133,7 @@ fn write_one(target: &Target, entry: &Value) -> ClientResult {
             return mk("error", format!("备份失败，未改动：{e}"));
         }
     }
-    let tmp = PathBuf::from(format!("{}.nexy-tmp", target.path.display()));
-    if let Err(e) = std::fs::write(&tmp, &merged) {
-        return mk("error", format!("写入失败：{e}"));
-    }
-    if let Err(e) = std::fs::rename(&tmp, &target.path) {
-        let _ = std::fs::remove_file(&tmp);
+    if let Err(e) = atomic_write(&target.path, &merged) {
         return mk("error", format!("写入失败：{e}"));
     }
     mk("written", String::new())
@@ -133,7 +156,7 @@ pub fn install_cli() -> Result<String, String> {
         let exe_text = exe.to_string_lossy().into_owned();
         let shim = dir.join("nexy.cmd");
         let body = format!("@echo off\r\n\"{}\" %*\r\n", exe_text);
-        std::fs::write(&shim, body).map_err(|e| format!("写入失败：{e}"))?;
+        atomic_write(&shim, &body).map_err(|e| format!("写入失败：{e}"))?;
         Ok(shim.to_string_lossy().into_owned())
     }
     #[cfg(not(target_os = "windows"))]
@@ -150,7 +173,6 @@ pub fn mcp_install_cli() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     fn tmp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("nexy-mcp-install-{}-{}", tag, std::process::id()));

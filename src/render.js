@@ -44,7 +44,7 @@ function _listKey(el, seen){
   const n = seen.get(base) || 0; seen.set(base, n + 1);
   return base + '#' + n;
 }
-const _ROW_TRANSIENT = ['animating', 'flip-sib', 'flash', 'lift', 'drag-shift'];
+const _ROW_TRANSIENT = ['animating', 'flip-sib', 'flash', 'lift', 'drag-shift', 'del-open', 'swiping'];
 /* 行节点比较：不 cloneNode/不序列化 outerHTML，直接比根元素 class（剔除瞬态类）
    与 innerHTML；fresh 来自刚解析的模板，天然干净。 */
 function _cleanRowClass(el){
@@ -85,10 +85,20 @@ function patchListHTML(html){
   requestAnimationFrame(() => requestAnimationFrame(() => listEl.classList.remove('list-no-trans')));
 }
 
+let _boardRenderTimer = 0;
 function render(){
   /* 看板大窗打开时主面板被隐藏（styles-board.css .dock.board-open），
      胶囊/列表/滚动条全不可见：只刷看板，不再拼一份看不见的主列表。 */
   if (typeof boardOpen !== 'undefined' && boardOpen){
+    /* 拖卡中或分组名输入聚焦时整板重建会摘掉被拖卡/输入框（丢 capture、
+       输入中断）：推迟 400ms 补刷，届时仍忙则 render 内再推迟。 */
+    const ae = document.activeElement;
+    if ((typeof boardDrag !== 'undefined' && boardDrag) ||
+        (ae && ae.classList && ae.classList.contains('gchip-input'))){
+      clearTimeout(_boardRenderTimer);
+      _boardRenderTimer = setTimeout(() => { _boardRenderTimer = 0; render(); }, 400);
+      return;
+    }
     renderBoard();
     if (detailViewEl && detailViewEl.classList.contains('open')) positionDetail();
     return;

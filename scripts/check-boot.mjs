@@ -568,6 +568,48 @@ await runBoot('损坏旧数据', { 'nexy-web-data-v1': '{"groups":[' });
      '材质兼容：旧 liquid 存值已回写为 glass 且旧迁移标记已清');
 }
 
+/* 数据层审计修复接线：加载失败守卫 / 同步轮询 / 暂缓排程 / 撤销对账 / 活动日志 */
+{
+  const bootSrc = readFileSync(join(root, 'src/boot.js'), 'utf8');
+  const storeSrc = readFileSync(join(root, 'src/store.js'), 'utf8');
+  const sdSrc = readFileSync(join(root, 'src/settings-data.js'), 'utf8');
+  const histSrc = readFileSync(join(root, 'src/history.js'), 'utf8');
+  const remindSrc = readFileSync(join(root, 'src/hotkey-remind.js'), 'utf8');
+  const appStateSrc = readFileSync(join(root, 'src/app-state.js'), 'utf8');
+  ok(bootSrc.includes('if (!loadError){') && bootSrc.includes('scheduleDataSafety();')
+     && bootSrc.includes("toast('数据加载失败"),
+     'boot 加载失败：不 persist/备份/同步且 toast 报错');
+  ok(bootSrc.includes('桌面空库') && appStateSrc.includes('种子仅网页预览'),
+     '桌面空库只建默认组、种子仅网页预览');
+  ok(storeSrc.includes('loadFailed && !forceFullSave') && storeSrc.includes('isLoadFailed'),
+     'store：普通 save 拦截、markFullReplace 放行');
+  ok(sdSrc.includes('function startSyncWatch()') && sdSrc.includes('_scheduleSyncWatch(45000)')
+     && sdSrc.includes('delay = 5000') && sdSrc.includes('delay = 10000')
+     && sdSrc.includes('clearTimeout(_syncWatchTimer)'),
+     '同步轮询：45s 周期、busy 5s/defer 10s 重试、单 timer');
+  ok(sdSrc.includes("state: 'loadFailed'") && sdSrc.includes('dataLoadFailed()) return'),
+     '加载失败暂停同步/备份/LAN');
+  ok(remindSrc.includes('effectiveRemindAt(t)') && remindSrc.includes('暂缓结束日 9:00'),
+     'scheduleReminders 排到暂缓结束时刻');
+  ok(histSrc.includes('reconcileFullReplaceData(snap.groups, snap.tasks)')
+     && sdSrc.includes("{ reconcile: true }"),
+     '撤销/导入走 reconcileFullReplace 对账');
+  ok(histSrc.includes('_activityChain') && histSrc.includes('_activityClearedAt')
+     && histSrc.includes('loadActivityState') && storeSrc.includes('写前重读'),
+     '活动日志：串行链、清空水位、启动合并、写前重读');
+  ok(typeof fresh.sandbox.startSyncWatch === 'function'
+     && typeof fresh.sandbox.reconcileFullReplaceData === 'function'
+     && typeof fresh.sandbox.clearPresentTombstones === 'function',
+     '同步轮询/reconcile/清墓碑函数可达');
+  /* 功能：loadFailed 时 syncNow 直接暂停返回，不碰传输 */
+  const sb = fresh.sandbox;
+  const origIsLoadFailed = sb.NexyStore.isLoadFailed;
+  sb.NexyStore.isLoadFailed = () => true;
+  const paused = await sb.syncNow(false, true);
+  ok(paused && paused.state === 'loadFailed', 'syncNow 加载失败暂停返回 loadFailed');
+  sb.NexyStore.isLoadFailed = origIsLoadFailed;
+}
+
 if (errors.length){
   console.error(`check:boot 失败：${checks} 项检查，${errors.length} 错误`);
   errors.forEach(e => console.error('  ✗ ' + e));

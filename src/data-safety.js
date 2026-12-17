@@ -12,6 +12,65 @@
 const NEXY_SYNC_FILE = 'nexy-sync.json';
 const NEXY_SNAPSHOT_VERSION = 1;
 
+/* 数值兜底：负数/非有限一律归 0（时间戳、计数都不该是负的） */
+function _nonNeg(v){
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+/* 真实日历日期校验：格式对但 2 月 30 日之类也算坏日期 */
+function _validISODate(v){
+  if (typeof v !== 'string') return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return '';
+  const y = +m[1], mo = +m[2], d = +m[3];
+  const dt = new Date(y, mo - 1, d);
+  return (dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d) ? v : '';
+}
+/* repeat 校验（与 capture-parse.js normalizeRepeat 同口径，本文件零依赖故复制一份）：
+   daily | weekly[:1-7 子集] | monthly[:29/30/31 锚日]，可带 done: 前缀；
+   monthly 锚日 <29 不编码（归 plain monthly），>31 或其它非法串归空。 */
+function _normRepeat(v){
+  let s = typeof v === 'string' ? v.trim() : '';
+  let done = false;
+  if (s.startsWith('done:')){ done = true; s = s.slice(5); }
+  const m = /^(daily|weekly|monthly)(?::([0-9,]+))?$/.exec(s);
+  if (!m) return '';
+  const base = m[1];
+  let suffix = '';
+  if (m[2] != null){
+    if (base === 'weekly'){
+      const days = [...new Set(m[2].split(',').map(Number))].sort((a, b) => a - b);
+      if (!days.length || days.some(d => !(d >= 1 && d <= 7))) return '';
+      suffix = ':' + days.join(',');
+    } else if (base === 'monthly'){
+      const anchor = Number(m[2]);
+      if (!Number.isInteger(anchor) || anchor < 1 || anchor > 31) return '';
+      if (anchor >= 29) suffix = ':' + anchor; /* ≥29 才编码锚日 */
+    } else return '';
+  }
+  return (done ? 'done:' : '') + base + suffix;
+}
+/* 稳定串：键排序递归序列化，内容相同则串相同（判等/tie-break 用） */
+function _stableStringify(v){
+  if (v == null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return '[' + v.map(_stableStringify).join(',') + ']';
+  return '{' + Object.keys(v).sort()
+    .map(k => JSON.stringify(k) + ':' + _stableStringify(v[k])).join(',') + '}';
+}
+/* id 去重：留 updatedAt 大者；ts 相等留规范串字典序大者（与合并 tie-break 同向，
+   输入顺序不同结果也一致）。保留首次出现的位置。 */
+function _dedupById(list){
+  const map = new Map();
+  for (const rec of list){
+    const cur = map.get(rec.id);
+    if (!cur){ map.set(rec.id, rec); continue; }
+    const a = _nonNeg(rec.updatedAt), b = _nonNeg(cur.updatedAt);
+    if (a > b || (a === b && _stableStringify(rec) > _stableStringify(cur)))
+      map.set(rec.id, rec);
+  }
+  return [...map.values()];
+}
+
 /* 删除墓碑归一化：{ groups:{id:ts}, tasks:{id:ts} }，非数值丢弃；
    键按字典序输出，保证相同内容 JSON 串一致（合并判等依赖） */
 function _normTombstones(t){
@@ -65,61 +124,71 @@ function snapshotText(groups, tasks, updatedAt, nowMs, compact, tombstones){
 function normalizeSnapshot(raw){
   if (!raw || typeof raw !== 'object') return null;
   if (!Array.isArray(raw.groups) || !Array.isArray(raw.tasks)) return null;
-  let updatedAt = Number(raw.updatedAt) || 0;
+  let updatedAt = _nonNeg(raw.updatedAt);
   if (!updatedAt && raw.exportedAt){
     const t = Date.parse(raw.exportedAt);
-    if (Number.isFinite(t)) updatedAt = t;
+    if (Number.isFinite(t) && t > 0) updatedAt = t;
   }
-  const groups = raw.groups
-    .filter(g => g && g.id && typeof g.name === 'string')
-    .map(g => ({ id: String(g.id), name: g.name, fixed: !!g.fixed, updatedAt: Number(g.updatedAt) || 0 }));
+  /* 空组名回退「未命名分组」（组本身保留，任务不丢）；无 id 的组丢弃；同 id 去重 */
+  const groups = _dedupById(raw.groups
+    .filter(g => g && g.id != null && String(g.id) !== '')
+    .map(g => ({
+      id: String(g.id),
+      name: (typeof g.name === 'string' && g.name.trim()) ? g.name : '未命名分组',
+      fixed: !!g.fixed, updatedAt: _nonNeg(g.updatedAt),
+    })));
   /* 分组不再强制补回收件箱（用户可删除）：仅在分组为空时兜底建一个默认组 */
-  if (!groups.length) groups.push({ id: 'g0', name: '收件箱', fixed: false });
+  if (!groups.length) groups.push({ id: 'g0', name: '收件箱', fixed: false, updatedAt: 0 });
   const gids = new Set(groups.map(g => g.id));
   const fallbackGid = groups[0].id;
-  const tasks = raw.tasks
-    .filter(t => t && t.id && typeof t.title === 'string')
+  /* 空标题任务丢弃（纯空白也算空）；同 id 去重留 ts 大者 */
+  const tasks = _dedupById(raw.tasks
+    .filter(t => t && t.id != null && String(t.id) !== ''
+      && typeof t.title === 'string' && t.title.trim())
     .map(t => ({
       id: String(t.id),
-      gid: gids.has(t.gid) ? t.gid : fallbackGid,
+      gid: gids.has(String(t.gid)) ? String(t.gid) : fallbackGid,
       title: t.title,
       note: typeof t.note === 'string' ? t.note : '',
       status: ['pending', 'ongoing', 'done'].includes(t.status) ? t.status : 'pending',
       done: !!t.done,
-      createdAt: Number(t.createdAt) || 0,
-      due: typeof t.due === 'string' ? t.due : '',
+      createdAt: _nonNeg(t.createdAt),
+      due: _validISODate(t.due),
       priority: [0, 1, 2, 3].includes(+t.priority) ? +t.priority : 2,
-      completedAt: Number(t.completedAt) || 0,
+      completedAt: _nonNeg(t.completedAt),
       completedBy: t.completedBy === 'agent' ? 'agent' : 'human',
-      source: typeof t.source === 'string' ? t.source : 'user',
+      source: typeof t.source === 'string' && t.source ? t.source : 'user',
       preview: typeof t.preview === 'string' ? t.preview : '',
       agentSession: typeof t.agentSession === 'string' ? t.agentSession : '',
-      subtasks: Array.isArray(t.subtasks) ? t.subtasks
-        .filter(s => s && s.id && typeof s.title === 'string')
+      subtasks: Array.isArray(t.subtasks) ? _dedupById(t.subtasks
+        .filter(s => s && s.id != null && String(s.id) !== ''
+          && typeof s.title === 'string' && s.title.trim())
         .map(s => ({
           id: String(s.id), title: s.title, done: !!s.done,
-          due: typeof s.due === 'string' ? s.due : '',
+          due: _validISODate(s.due),
           priority: [1, 2, 3].includes(+s.priority) ? +s.priority : 2,
-          completedAt: Number(s.completedAt) || 0,
+          completedAt: _nonNeg(s.completedAt),
           completedBy: s.completedBy === 'agent' ? 'agent' : 'human',
-        })) : [],
+          updatedAt: _nonNeg(s.completedAt), /* 仅供去重比较，下行删掉不外泄 */
+        }))).map(s => { delete s.updatedAt; return s; }) : [],
       sequential: !!t.sequential,
-      views: Number(t.views) || 0,
-      noveltyBonus: Number(t.noveltyBonus) || 0,
-      remindAt: Number(t.remindAt) || 0,
-      remindedAt: Number(t.remindedAt) || 0,
-      repeat: typeof t.repeat === 'string' ? t.repeat : '',
-      updatedAt: Number(t.updatedAt) || 0,
-      startAt: /^\d{4}-\d{2}-\d{2}$/.test(t.startAt || '') ? t.startAt : '',
+      views: _nonNeg(t.views),
+      noveltyBonus: _nonNeg(t.noveltyBonus),
+      remindAt: _nonNeg(t.remindAt),
+      remindedAt: _nonNeg(t.remindedAt),
+      repeat: _normRepeat(t.repeat),
+      updatedAt: _nonNeg(t.updatedAt),
+      startAt: _validISODate(t.startAt),
       tags: (typeof window !== 'undefined' && window.__nexyNormTags) ? window.__nexyNormTags(t.tags) : [],
-      snoozeUntil: /^\d{4}-\d{2}-\d{2}$/.test(t.snoozeUntil || '') ? t.snoozeUntil : '',
+      snoozeUntil: _validISODate(t.snoozeUntil),
       files: Array.isArray(t.files) ? t.files
-        .filter(f => f && typeof f.name === 'string')
+        .filter(f => f && typeof f.name === 'string' && f.name)
         .map(f => ({
-          name: f.name, size: f.size || '', path: f.path || '',
+          name: f.name, size: typeof f.size === 'string' ? f.size : (f.size || ''),
+          path: typeof f.path === 'string' ? f.path : '',
           checked: !!f.checked, missing: !!f.missing,
         })) : [],
-    }));
+    })));
   const tombstones = _normTombstones(raw.tombstones);
   return { updatedAt, groups, tasks, tombstones };
 }
@@ -148,6 +217,38 @@ function decideSync(localAt, remoteAt, lastSeenAt){
   return 'none';
 }
 
+/* 记录规范串表：先 normalizeSnapshot 统一字段口径，再逐条稳定序列化。
+   附件 checked 是本机 stat 状态，不进规范串（不制造同步差异）；
+   excludeLocal=true 时再剔 views/remindedAt（不算内容变更，见 store.js
+   updatedAt 比较口径），reconcile diff 用；合并 tie-break/判等不剔，
+   靠规范串字典序收敛（remindedAt 大者胜出防重复弹）。 */
+function _canonMaps(snap, excludeLocal){
+  const n = normalizeSnapshot({
+    updatedAt: 0, groups: (snap && snap.groups) || [], tasks: (snap && snap.tasks) || [],
+    tombstones: snap && snap.tombstones,
+  }) || { groups: [], tasks: [], tombstones: { groups: {}, tasks: {} } };
+  const build = list => {
+    const map = new Map();
+    for (const rec of list){
+      const c = Object.assign({}, rec);
+      if (Array.isArray(c.files))
+        c.files = c.files.map(f => ({ name: f.name, size: f.size, path: f.path, missing: !!f.missing }));
+      if (excludeLocal){ delete c.views; delete c.remindedAt; }
+      map.set(c.id, _stableStringify(c));
+    }
+    return map;
+  };
+  return { norm: n, groups: build(n.groups), tasks: build(n.tasks) };
+}
+/* 整份快照规范串（判等用）：忽略记录顺序（按 id 排序）与顶层 updatedAt，
+   只比记录内容 + 墓碑。顺序是本机偏好、顶层时间戳只是水位，都不算变更。 */
+function _snapshotCanon(snap){
+  const { norm, groups, tasks } = _canonMaps(snap, false);
+  const byId = map => [...map.keys()].sort().map(id => id + '=' + map.get(id)).join('\n');
+  return byId(groups) + '\n--\n' + byId(tasks)
+    + '\n--\n' + _stableStringify(_normTombstones(norm.tombstones));
+}
+
 /* 记录级合并（多设备同步核心，纯函数）：
    - 同 id 取 updatedAt 较大者（相等保留本机 local）；
    - 删除墓碑时间戳 >= 记录 updatedAt 时删除该记录；记录之后又被改则胜出（复活）；
@@ -164,17 +265,26 @@ function mergeSnapshots(localArg, remoteArg, nowMs){
     const ts = tombs[kind][rec.id];
     return !(ts && ts >= (Number(rec.updatedAt) || 0));
   };
+  /* equal-ts 内容不同：规范串字典序大者胜出。两边各自合并都选同一份，
+     不依赖谁是 local，合并结果收敛（旧版相等保留本机，两边永远不一致）。 */
+  const canonL = _canonMaps(L, false), canonR = _canonMaps(R, false);
+  const canonOf = (side, kind, rec) =>
+    (side === 'L' ? canonL : canonR)[kind].get(String(rec.id))
+    || _stableStringify(rec);
   /* 记录浅拷贝：后续回退 gid 只改合并结果，不污染调用方 local/remote 对象
      （判等与落盘都依赖入参保持不变） */
   const mergeList = (a, b, kind) => {
     const map = new Map();
     for (const x of (a || [])){
-      if (x && x.id && alive(x, kind)) map.set(x.id, Object.assign({}, x));
+      if (x && x.id && alive(x, kind)) map.set(String(x.id), Object.assign({}, x));
     }
     for (const x of (b || [])){
       if (!x || !x.id || !alive(x, kind)) continue;
-      const cur = map.get(x.id);
-      if (!cur || (Number(x.updatedAt) || 0) > (Number(cur.updatedAt) || 0)) map.set(x.id, Object.assign({}, x));
+      const cur = map.get(String(x.id));
+      if (!cur){ map.set(String(x.id), Object.assign({}, x)); continue; }
+      const tx = _nonNeg(x.updatedAt), tc = _nonNeg(cur.updatedAt);
+      if (tx > tc || (tx === tc && canonOf('R', kind, x) > canonOf('L', kind, cur)))
+        map.set(String(x.id), Object.assign({}, x));
     }
     return [...map.values()];
   };
@@ -189,18 +299,13 @@ function mergeSnapshots(localArg, remoteArg, nowMs){
   for (const x of tasks) if ((Number(x.updatedAt) || 0) > maxRec) maxRec = Number(x.updatedAt);
   const updatedAt = Math.max(Number(L.updatedAt) || 0, Number(R.updatedAt) || 0, maxRec);
   const merged = { updatedAt, groups, tasks, tombstones: tombs };
-  /* 判等走 normalizeSnapshot 归一化口径：内存对象与磁盘/远端解析对象的
-     字段顺序、缺省字段可能不同，直接 JSON.stringify 会把“内容相同”误判为
-     有变更（导致每次都全量覆盖落盘） */
-  const canon = s => JSON.stringify(normalizeSnapshot({
-    updatedAt: s.updatedAt, groups: s.groups || [], tasks: s.tasks || [],
-    tombstones: s.tombstones,
-  }));
-  const mergedCanon = canon(merged);
+  /* 判等走规范串：忽略记录顺序与顶层 updatedAt（_snapshotCanon），
+     只剩顺序/水位差异时两边都判无变更，不再每轮同步空转全量覆盖 */
+  const mergedCanon = _snapshotCanon(merged);
   return {
     updatedAt, groups, tasks, tombstones: tombs,
-    localChanged: mergedCanon !== canon(L),
-    remoteChanged: mergedCanon !== canon(R),
+    localChanged: mergedCanon !== _snapshotCanon(L),
+    remoteChanged: mergedCanon !== _snapshotCanon(R),
   };
 }
 function mergeTombstonesRaw(a, b){
@@ -213,12 +318,86 @@ function mergeTombstonesRaw(a, b){
   return out;
 }
 
-/* 备份文件名：时间戳可字典序排序，Rust 侧按名字保留最近 N 份 */
+/* 全量替换对账（撤销/重做/导入/恢复，纯函数）：
+   旧版整表覆盖不碰 updatedAt/墓碑，同步一合并就被远端旧版本打回、
+   被删记录复活。对账规则：
+   - 在场记录：清掉它的墓碑；内容与旧版不同（或旧版没有、或带墓碑复活）
+     时 bump updatedAt = max(now, 旧+1, 墓碑+1, 自身)，保证赢过远端旧版与墓碑；
+     内容相同且无墓碑则保留原 ts，不制造无意义新版本。
+   - 消失记录（旧版有、新版没有）：记墓碑 max(now, 旧+1, 已有墓碑)，
+     远端合并时删掉而不是复活回来。
+   diff 口径与 store.js 一致：忽略顺序/views/remindedAt/附件 checked。
+   返回新 groups/tasks（浅拷贝，不污染入参）与对账后墓碑。 */
+function reconcileFullReplace(oldData, newData, tombstones, nowMs){
+  const now = nowMs == null ? Date.now() : nowMs;
+  const oldD = oldData || { groups: [], tasks: [] };
+  const newD = newData || { groups: [], tasks: [] };
+  const tombs = _normTombstones(tombstones);
+  const canonOld = _canonMaps(oldD, true), canonNew = _canonMaps(newD, true);
+  const out = {};
+  for (const kind of ['groups', 'tasks']){
+    const oldMap = new Map();
+    for (const r of (oldD[kind] || [])) if (r && r.id) oldMap.set(String(r.id), r);
+    const newIds = new Set();
+    out[kind] = (newD[kind] || []).filter(r => r && r.id).map(r => {
+      const rec = Object.assign({}, r);
+      const id = String(rec.id);
+      newIds.add(id);
+      const old = oldMap.get(id);
+      const tombTs = tombs[kind][id] || 0;
+      const diff = !old || canonOld[kind].get(id) !== canonNew[kind].get(id);
+      if (diff || tombTs){
+        rec.updatedAt = Math.max(now,
+          old ? _nonNeg(old.updatedAt) + 1 : 0,
+          tombTs ? tombTs + 1 : 0,
+          _nonNeg(rec.updatedAt));
+      }
+      if (tombTs) delete tombs[kind][id]; /* 在场清墓碑 */
+      return rec;
+    });
+    for (const [id, old] of oldMap){
+      if (newIds.has(id)) continue;
+      tombs[kind][id] = Math.max(now, _nonNeg(old.updatedAt) + 1, tombs[kind][id] || 0);
+    }
+  }
+  return { groups: out.groups, tasks: out.tasks, tombstones: pruneTombstones(tombs, now, 60) };
+}
+
+/* 活动日志集合并（面板与 MCP 共写同一键，纯函数）：
+   条目 id 优先作键；旧条目无 id 用 at|actor|text。同键留 at 大者
+   （连改合并更新同一条），at 相等留 text 字典序大者保证收敛。
+   clearedAt>0 时 at<=clearedAt 的条目一律丢弃（清空防复活：
+   清空前并发写入的旧条目合并回来也不再出现）。按 at 升序，cap 200。 */
+function mergeActivityLogs(a, b, clearedAt){
+  const cut = _nonNeg(clearedAt);
+  const map = new Map();
+  const put = e => {
+    if (!e || typeof e.text !== 'string' || !e.text) return;
+    const at = _nonNeg(e.at);
+    if (cut && at <= cut) return;
+    const entry = { at, actor: e.actor === 'agent' ? 'agent' : 'human', text: e.text };
+    if (e.id) entry.id = String(e.id);
+    const key = entry.id ? 'id:' + entry.id
+      : 'legacy:' + at + '|' + entry.actor + '|' + entry.text;
+    const cur = map.get(key);
+    if (!cur || at > cur.at || (at === cur.at && entry.text > cur.text)) map.set(key, entry);
+  };
+  (Array.isArray(a) ? a : []).forEach(put);
+  (Array.isArray(b) ? b : []).forEach(put);
+  return [...map.values()]
+    .sort((x, y) => (x.at - y.at) || (x.text < y.text ? -1 : x.text > y.text ? 1 : 0))
+    .slice(-200);
+}
+
+/* 备份文件名：时间戳可字典序排序，Rust 侧按名字保留最近 N 份。
+   带毫秒（HHMMSSmmm 无分隔）：同一秒多次备份不互相覆盖，
+   与旧无毫秒名同秒比较时旧名 '.' < 数字，字典序仍不乱。 */
 function backupFileName(nowMs){
   const d = new Date(nowMs == null ? Date.now() : nowMs);
   const p = n => String(n).padStart(2, '0');
   return 'nexy-backup-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate())
-    + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '.json';
+    + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds())
+    + String(d.getMilliseconds()).padStart(3, '0') + '.json';
 }
 
 /* Markdown 导出：人能看，按分组列任务，含截止/优先级/子任务/备注 */
@@ -278,7 +457,7 @@ const NexyDataSafety = {
   NEXY_SYNC_FILE, NEXY_SNAPSHOT_VERSION,
   buildSnapshot, snapshotText, normalizeSnapshot, parseSnapshot,
   decideSync, backupFileName, buildMarkdown,
-  pruneTombstones, mergeSnapshots,
+  pruneTombstones, mergeSnapshots, reconcileFullReplace, mergeActivityLogs,
 };
 if (typeof window !== 'undefined') window.NexyDataSafety = NexyDataSafety;
 if (typeof module !== 'undefined' && module.exports) module.exports = NexyDataSafety;

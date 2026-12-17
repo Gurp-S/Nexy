@@ -779,10 +779,14 @@ boardColsEl.addEventListener('pointerdown', e => {
     startX: e.clientX, startY: e.clientY,
     active: false, ghost: null, ph: null, colKey: null, pointerId: e.pointerId,
   };
+  /* capture 到卡片：拖出窗口外 move/up 仍回卡片（冒泡到 window 处理器），
+     不丢 pointerup 让 ghost 残留；click 目标仍是卡片，不影响点开详情。 */
+  try { card.setPointerCapture(e.pointerId); } catch (_) {}
 });
 window.addEventListener('pointermove', e => {
   const d = boardDrag;
   if (!d || e.pointerId !== d.pointerId) return;
+  if (!(e.buttons & 1)){ endBoardDrag(false); return; } /* 松手漏了：取消拖拽收尾 */
   if (!d.active){
     if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 4) return;
     d.active = true;
@@ -863,6 +867,7 @@ function endBoardDrag(commit){
   const d = boardDrag;
   if (!d) return;
   boardDrag = null;
+  try { d.card.releasePointerCapture(d.pointerId); } catch (_) {}
   if (!d.active) return;
   if (d.raf) cancelAnimationFrame(d.raf);
   boardSuppressClick = true;
@@ -919,6 +924,7 @@ window.addEventListener('pointerup', e => {
 window.addEventListener('pointercancel', e => {
   if (boardDrag && e.pointerId === boardDrag.pointerId) endBoardDrag(false);
 });
+window.addEventListener('blur', () => { if (boardDrag) endBoardDrag(false); });
 
 /* 设置入口：自认 data-act，与 perf-guide 同模式，不动 settings-data */
 document.addEventListener('click', e => {

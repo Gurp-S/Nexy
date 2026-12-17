@@ -5,11 +5,12 @@ pub mod lan;
 /* ============================================================
    旧名迁移（LiteNote → Nexy）：identifier com.litenote.dock →
    com.nexy.dock、库文件 litenote.db → nexy.db。应用数据目录
-   随 identifier 变，老用户数据在旧目录。新库不存在且旧库存在
-   时复制迁移（db + wal/shm + backups/ + rail-pos.txt），旧
-   目录原样保留不删，可回滚；新库已存在则什么都不做，绝不
-   覆盖新数据。面板启动（run）与 MCP 直连（db_path）都先跑，
-   保证谁先启动谁迁移、两边看同一份库。
+   随 identifier 变，老用户数据在旧目录。旧库存在且无 migrated.ok
+   标记时复制迁移（db + wal/shm + backups/ + rail-pos.txt），
+   标记最后写、任一步失败整体回滚可重试；旧目录原样保留不删。
+   新库已存在但无标记时不覆盖、只补缺失。跨进程 .migrate.lock
+   防面板与 MCP 同时首启双写。面板启动（run）与 MCP 直连
+   （db_path）都先跑，保证谁先启动谁迁移、两边看同一份库。
    ============================================================ */
 pub(crate) fn config_base_dir() -> Option<std::path::PathBuf> {
     #[cfg(windows)]
@@ -22,54 +23,180 @@ pub(crate) fn config_base_dir() -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(home).join(".config"))
 }
 
-pub(crate) fn migrate_legacy_data() {
-    let Some(base) = config_base_dir() else { return };
-    let old_dir = base.join("com.litenote.dock");
-    let new_dir = base.join("com.nexy.dock");
+/// 迁移完成标记：全部复制成功后最后写入。无标记 = 没迁完（或新库
+/// 是应用自己建的），下次启动继续补；有标记则永不再碰新库。
+const MIGRATED_MARKER: &str = "migrated.ok";
+
+/// 跨进程迁移锁：面板与 MCP 可能同时首启，create_new 原子抢锁，
+/// 抢不到的等对方迁完（上限 30s，超时放弃本次、下次启动再试）；
+/// 锁文件 mtime 超过 60s 视为持有者已死（崩溃/被杀），清掉重抢。
+struct MigrateLock {
+    path: std::path::PathBuf,
+}
+impl Drop for MigrateLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn acquire_migrate_lock(new_dir: &Path) -> Option<MigrateLock> {
+    use std::io::Write;
+    std::fs::create_dir_all(new_dir).ok()?;
+    let lock_path = new_dir.join(".migrate.lock");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&lock_path) {
+            Ok(mut f) => {
+                let _ = writeln!(f, "{}", std::process::id());
+                return Some(MigrateLock { path: lock_path });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let stale = std::fs::metadata(&lock_path)
+                    .and_then(|m| m.modified())
+                    .map(|t| t.elapsed().map(|d| d > std::time::Duration::from_secs(60)).unwrap_or(false))
+                    .unwrap_or(false);
+                if stale {
+                    let _ = std::fs::remove_file(&lock_path);
+                    continue;
+                }
+                if std::time::Instant::now() >= deadline {
+                    return None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+/// 复制一个文件并登记到 created（回滚时删除）。overwrite=false 时
+/// 目标已存在就跳过（只补缺失、绝不覆盖）；任一步失败都向上报，
+/// 不吞错误——吞掉 WAL 复制失败会留一份缺日志的库被当成迁完。
+fn migrate_copy(
+    src: &Path,
+    dst: &Path,
+    overwrite: bool,
+    created: &mut Vec<std::path::PathBuf>,
+) -> Result<(), String> {
+    if !src.exists() {
+        return Ok(());
+    }
+    if dst.exists() && !overwrite {
+        return Ok(());
+    }
+    std::fs::copy(src, dst).map_err(|e| format!("迁移复制 {} 失败：{e}", src.display()))?;
+    created.push(dst.to_path_buf());
+    Ok(())
+}
+
+fn migrate_inner(old_dir: &Path, new_dir: &Path) -> Result<(), String> {
     let old_db = old_dir.join("litenote.db");
     let new_db = new_dir.join("nexy.db");
-    if new_db.exists() || !old_db.exists() {
-        return;
-    }
-    if fs::create_dir_all(&new_dir).is_err() {
-        return;
-    }
-    // 先复制 wal/shm 再复制主库：即使中途失败，新库缺失时下次
-    // 启动会重试，不会留半份库被当成已迁移。
-    for suffix in ["-wal", "-shm"] {
-        let src = old_dir.join(format!("litenote.db{suffix}"));
-        if src.exists() {
-            let _ = fs::copy(&src, new_dir.join(format!("nexy.db{suffix}")));
-        }
-    }
-    if fs::copy(&old_db, &new_db).is_err() {
-        let _ = fs::remove_file(&new_db);
-        return;
-    }
-    let rail = old_dir.join("rail-pos.txt");
-    if rail.exists() && !new_dir.join("rail-pos.txt").exists() {
-        let _ = fs::copy(&rail, new_dir.join("rail-pos.txt"));
-    }
-    let old_backups = old_dir.join("backups");
-    if old_backups.is_dir() {
-        let new_backups = new_dir.join("backups");
-        if fs::create_dir_all(&new_backups).is_ok() {
-            if let Ok(entries) = fs::read_dir(&old_backups) {
-                for e in entries.flatten() {
-                    let dst = new_backups.join(e.file_name());
-                    if !dst.exists() {
-                        let _ = fs::copy(e.path(), dst);
-                    }
-                }
+    // 新库已存在但无标记：可能是应用已先建库在用，绝不覆盖，
+    // 只补缺失的 rail/backups；wal/shm 是旧库的一部分，配到
+    // 另一份库上会被 SQLite 当日志回放，故新库已存在时不补
+    // （迁移自己复制出的库必先有 wal/shm 后有主库，不会缺）。
+    // 新库不存在才整份复制，wal/shm 目标残留是上次失败的
+    // 半成品，可覆盖。
+    let new_existed = new_db.exists();
+    let mut created: Vec<std::path::PathBuf> = Vec::new();
+    let result = (|| -> Result<(), String> {
+        std::fs::create_dir_all(new_dir).map_err(|e| e.to_string())?;
+        if !new_existed {
+            // 先 wal/shm 后主库：主库落位即视为数据齐全。
+            for suffix in ["-wal", "-shm"] {
+                migrate_copy(
+                    &old_dir.join(format!("litenote.db{suffix}")),
+                    &new_dir.join(format!("nexy.db{suffix}")),
+                    true,
+                    &mut created,
+                )?;
             }
         }
+        if !new_existed {
+            // 主库先复制到临时名再 rename 落位：中途被杀只留临时
+            // 文件，下次重试仍是“新库不存在”整份重迁，不会把
+            // 半份库误判成已存在的用户数据只补缺失。
+            let tmp = new_dir.join(format!(
+                "nexy.db.migrate-tmp-{}-{:x}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos() as u64)
+                    .unwrap_or(0)
+            ));
+            let copied = std::fs::copy(&old_db, &tmp)
+                .map_err(|e| format!("迁移复制 {} 失败：{e}", old_db.display()))
+                .and_then(|_| {
+                    std::fs::rename(&tmp, &new_db).map_err(|e| format!("迁移落位失败：{e}"))
+                });
+            if copied.is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
+            copied?;
+            created.push(new_db.clone());
+        }
+        migrate_copy(
+            &old_dir.join("rail-pos.txt"),
+            &new_dir.join("rail-pos.txt"),
+            false,
+            &mut created,
+        )?;
+        let old_backups = old_dir.join("backups");
+        if old_backups.is_dir() {
+            let new_backups = new_dir.join("backups");
+            std::fs::create_dir_all(&new_backups).map_err(|e| e.to_string())?;
+            let entries = std::fs::read_dir(&old_backups).map_err(|e| e.to_string())?;
+            for entry in entries {
+                let entry = entry.map_err(|e| e.to_string())?;
+                migrate_copy(&entry.path(), &new_backups.join(entry.file_name()), false, &mut created)?;
+            }
+        }
+        // 标记最后写（临时名 + rename，防写一半被杀留残标记）：
+        // 写标记失败也算迁移失败，整体回滚后下次重试。
+        let marker = new_dir.join(MIGRATED_MARKER);
+        let marker_tmp = new_dir.join(format!(".migrated.ok.tmp-{}", std::process::id()));
+        std::fs::write(&marker_tmp, "ok
+").map_err(|e| format!("迁移标记写入失败：{e}"))?;
+        if let Err(e) = std::fs::rename(&marker_tmp, &marker) {
+            let _ = std::fs::remove_file(&marker_tmp);
+            return Err(format!("迁移标记落位失败：{e}"));
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        // 整体回滚：删掉本次创建/覆盖的文件，旧目录原样保留，
+        // 无标记状态下次启动可完整重试。
+        for f in created.iter().rev() {
+            let _ = std::fs::remove_file(f);
+        }
     }
+    result
+}
+
+fn migrate_legacy_data_in(base: &Path) {
+    let old_dir = base.join("com.litenote.dock");
+    let new_dir = base.join("com.nexy.dock");
+    if new_dir.join(MIGRATED_MARKER).exists() || !old_dir.join("litenote.db").exists() {
+        return;
+    }
+    let Some(_lock) = acquire_migrate_lock(&new_dir) else { return };
+    // 抢锁期间对方可能已迁完：锁内复检。
+    if new_dir.join(MIGRATED_MARKER).exists() || !old_dir.join("litenote.db").exists() {
+        return;
+    }
+    let _ = migrate_inner(&old_dir, &new_dir);
+}
+
+pub(crate) fn migrate_legacy_data() {
+    let Some(base) = config_base_dir() else { return };
+    migrate_legacy_data_in(&base);
 }
 
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -146,6 +273,12 @@ static CURRENT_GEOM: AtomicU64 = AtomicU64::new(0);
 static LOGICAL_H: AtomicU64 = AtomicU64::new(PANEL_H as u64); /* 显示变化重贴边时保留逻辑高 */
 static RAIL_RATIO_BITS: AtomicU64 = AtomicU64::new(0);        /* 窄条纵向位置比例 0..1（f64 bits） */
 static RAIL_RATIO_LOADED: AtomicBool = AtomicBool::new(false);
+
+/// i32 钳制：工作区极小/多屏坐标异常时上限可能小于下限，
+/// 裸 clamp 会 panic（release panic=abort 直接崩），这里退化为下限。
+fn clamp_i32(v: i32, lo: i32, hi: i32) -> i32 {
+    if hi < lo { lo } else { v.clamp(lo, hi) }
+}
 
 /* ============================================================
    文件系统命令
@@ -237,14 +370,37 @@ fn open_parent_folder(path: String) -> Result<(), String> {
    网盘同步到一半被读到也不会读到半截 JSON。
    ============================================================ */
 
+/// 原子写临时文件名：目标名 + 进程号 + 随机后缀。多进程（面板/
+/// MCP/同步）同时写同一文件时各写各的 tmp，rename 互不踩踏；
+/// 固定 .tmp 名会让两个进程写同一临时文件、rename 到半截内容。
+fn atomic_tmp_path(path: &Path) -> std::path::PathBuf {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let mix = nanos
+        ^ ((std::process::id() as u64) << 32)
+        ^ COUNTER.fetch_add(1, Ordering::SeqCst).wrapping_mul(0x9E3779B97F4A7C15);
+    std::path::PathBuf::from(format!(
+        "{}.tmp-{}-{:x}",
+        path.display(),
+        std::process::id(),
+        mix
+    ))
+}
+
 fn write_text_atomic(path: &Path, contents: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
     }
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, contents).map_err(|e| e.to_string())?;
+    let tmp = atomic_tmp_path(path);
+    fs::write(&tmp, contents).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        e.to_string()
+    })?;
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         e.to_string()
@@ -272,8 +428,32 @@ fn read_text_file(path: String) -> Result<Option<String>, String> {
    只提供最小 pull/push 通道，快照合并逻辑全在 JS（data-safety.js）。
    ============================================================ */
 
-/// WebDAV 单文件读写：GET 取 nexy-sync.json（404 → None），PUT 覆盖写。
-/// 只接受 http/https；Basic 认证；15s 超时。错误带 HTTP 状态码/原因。
+/// PUT 目标的逐级父目录 URL（不含文件本身）：WebDAV 服务器不会
+/// 自动建父目录，目录不存在时 PUT 直接 409。逐级 MKCOL 后再 PUT，
+/// 用户填的同步目录（如 /dav/nexy/）不存在也能首次写入。
+fn webdav_parent_urls(url: &str) -> Vec<String> {
+    let no_query = url.split('?').next().unwrap_or(url);
+    let Some(scheme_end) = no_query.find("://") else { return Vec::new() };
+    let after_authority = &no_query[scheme_end + 3..];
+    let Some(path_start) = after_authority.find('/') else { return Vec::new() };
+    let origin = &no_query[..scheme_end + 3 + path_start];
+    let segments: Vec<&str> = after_authority[path_start..]
+        .split('/')
+        .filter(|seg| !seg.is_empty())
+        .collect();
+    // 最后一段是文件名，父目录逐级累积
+    let mut out = Vec::new();
+    let mut cur = origin.to_string();
+    for seg in segments.iter().take(segments.len().saturating_sub(1)) {
+        cur = format!("{cur}/{seg}");
+        out.push(cur.clone());
+    }
+    out
+}
+
+/// WebDAV 单文件读写：GET 取 nexy-sync.json（404 → None），PUT 覆盖写
+/// （写前逐级 MKCOL 建父目录）。只接受 http/https；Basic 认证；
+/// 15s 超时。错误带 HTTP 状态码/原因。
 #[tauri::command]
 async fn webdav_request(
     url: String,
@@ -289,6 +469,32 @@ async fn webdav_request(
         .timeout(std::time::Duration::from_secs(15))
         .build()
         .map_err(|e| e.to_string())?;
+    if method == "PUT" {
+        for dir_url in webdav_parent_urls(&url) {
+            let mut mk = client.request(
+                reqwest::Method::from_bytes(b"MKCOL").expect("MKCOL method"),
+                &dir_url,
+            );
+            if !user.is_empty() || !pass.is_empty() {
+                mk = mk.basic_auth(&user, Some(&pass));
+            }
+            let resp = mk.send().await.map_err(|e| format!("WebDAV 建目录失败：{e}"))?;
+            // 201 新建、405 已存在都算就绪；只有 401（认证失败）
+            // 直接报；403/409 等不拦 PUT——个别服务器对已存在的
+            // 上级集合回 403，但 PUT 进已有子目录照样成功，真建
+            // 不了目录时 PUT 自己会报错，不误伤原本能用的同步。
+            match resp.status().as_u16() {
+                401 => {
+                    return Err(format!(
+                        "WebDAV 建目录失败：HTTP {}（{}）",
+                        resp.status().as_u16(),
+                        dir_url
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
     let mut req = match method.as_str() {
         "GET" => client.get(&url),
         "PUT" => client.put(&url).body(body.unwrap_or_default()),
@@ -314,10 +520,12 @@ async fn webdav_request(
     Ok(None)
 }
 
-/// Git 同步传输：dir 是本地仓库目录（已配置远端与上游分支）。
-/// 只调系统 git，只动 nexy-sync.json；失败信息透传 git stderr。
-/// pull：fetch 后硬重置到上游（工作目录只是同步缓冲，真数据在 SQLite，
-/// 内容合并由前端完成）；push：add + commit + push，供前端写文件后调用。
+/// Git 同步传输：dir 是本地仓库目录（已配置远端；上游分支首推时
+/// 自动建立）。只调系统 git，只动 nexy-sync.json；失败信息透传
+/// git stderr。pull：fetch 后硬重置到上游（工作目录只是同步缓冲，
+/// 真数据在 SQLite，内容合并由前端完成），无上游则跳过重置；
+/// push：add + commit（-c 注入 Nexy 身份）+ push，无上游走首推
+/// push -u。供前端写文件后调用。
 #[tauri::command]
 fn git_sync(dir: String, op: String) -> Result<(), String> {
     let run = |args: &[&str]| -> Result<std::process::Output, String> {
@@ -341,15 +549,31 @@ fn git_sync(dir: String, op: String) -> Result<(), String> {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         Err(format!("{what}失败：{}", if err.is_empty() { "git 返回非零退出码".to_string() } else { err }))
     };
+    // 当前分支有没有上游：首推前/远端空仓时没有，pull 不能硬重置
+    // 到 @{u}、push 不能裸 push，都要走首推路径。
+    let has_upstream = |run: &dyn Fn(&[&str]) -> Result<std::process::Output, String>| -> bool {
+        run(&["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    };
     match op.as_str() {
         "pull" => {
             check(run(&["fetch", "--quiet"])?, "git fetch ")?;
-            check(run(&["reset", "--hard", "--quiet", "@{u}"])?, "git 重置到上游")?;
+            if has_upstream(&run) {
+                check(run(&["reset", "--hard", "--quiet", "@{u}"])?, "git 重置到上游")?;
+            }
+            // 无上游：远端还没推过/空仓，本地文件即最新，不重置不报错
             Ok(())
         }
         "push" => {
             check(run(&["add", "--", "nexy-sync.json"])?, "git add ")?;
-            let commit = run(&["commit", "-m", "nexy sync", "--quiet", "--", "nexy-sync.json"])?;
+            // -c 注入身份：没配 user.name/email 的机器 commit 会直接
+            // 失败，同步仓库的提交身份固定为 Nexy 也不污染用户配置。
+            let commit = run(&[
+                "-c", "user.name=Nexy",
+                "-c", "user.email=nexy@localhost",
+                "commit", "-m", "nexy sync", "--quiet", "--", "nexy-sync.json",
+            ])?;
             if !commit.status.success() {
                 let out = format!(
                     "{}{}",
@@ -360,7 +584,32 @@ fn git_sync(dir: String, op: String) -> Result<(), String> {
                     return Err(format!("git commit 失败：{}", out.trim()));
                 }
             }
-            check(run(&["push", "--quiet"])?, "git push ")?;
+            if has_upstream(&run) {
+                check(run(&["push", "--quiet"])?, "git push ")?;
+            } else {
+                // 首推：当前分支 + 第一个远端，-u 建立上游，后续走裸 push
+                let branch_out = run(&["rev-parse", "--abbrev-ref", "HEAD"])?;
+                let branch = String::from_utf8_lossy(&branch_out.stdout).trim().to_string();
+                check(branch_out, "git 读取当前分支")?;
+                if branch.is_empty() || branch == "HEAD" {
+                    return Err("git 处于分离 HEAD 状态，无法首推同步".into());
+                }
+                let remotes_out = run(&["remote"])?;
+                let remote = String::from_utf8_lossy(&remotes_out.stdout)
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                check(remotes_out, "git 读取远端")?;
+                if remote.is_empty() {
+                    return Err("git 仓库未配置远端（remote），请先 git remote add 后再同步".into());
+                }
+                check(
+                    run(&["push", "--quiet", "-u", &remote, &branch])?,
+                    "git 首推",
+                )?;
+            }
             Ok(())
         }
         _ => Err("不支持的 git 同步操作".into()),
@@ -721,9 +970,11 @@ fn current_logical_height() -> u32 {
     (LOGICAL_H.load(Ordering::SeqCst) as u32).clamp(MIN_H, MAX_H)
 }
 
-/// 看板大窗：居中于工作区，目标 1120×720，工作区不够（高缩放）
-/// 时留 16px 边距钳制；region 全窗。不动 LOGICAL_H，关闭回贴边
-/// 几何时面板高度原样恢复。前端只发 "board" 状态不发尺寸。
+/// 看板大窗：目标 1120×720，工作区不够（高缩放）时留 16px 边距
+/// 钳制；region 全窗。不动 LOGICAL_H，关闭回贴边几何时面板高度
+/// 原样恢复。前端只发 "board" 状态不发尺寸。位置单独记在
+/// BOARD_X/Y：拖过看板就回拖过的位置（不弹回中心），没拖过才
+/// 居中；与面板自由位置互不污染。
 fn apply_board_state(window: &WebviewWindow) {
     let (wl, wt, wr, wb, scale) = work_area(window);
     let work_w = ((wr - wl) as f64 / scale).floor() as i32;
@@ -732,8 +983,14 @@ fn apply_board_state(window: &WebviewWindow) {
     let h = (BOARD_H as i32).min((work_h - 32).max(420));
     let pw = (w as f64 * scale).round() as i32;
     let ph = (h as f64 * scale).round() as i32;
-    let x = wl + ((wr - wl) - pw) / 2;
-    let y = wt + ((wb - wt) - ph) / 2;
+    let (x, y) = if BOARD_SET.load(Ordering::SeqCst) {
+        (
+            clamp_i32(BOARD_X.load(Ordering::SeqCst) as i32, wl - pw + 60, wr - 60),
+            clamp_i32(BOARD_Y.load(Ordering::SeqCst) as i32, wt, wb - 40),
+        )
+    } else {
+        (wl + ((wr - wl) - pw) / 2, wt + ((wb - wt) - ph) / 2)
+    };
     let already = window.outer_position().map(|p| (p.x - x).abs() <= 1 && (p.y - y).abs() <= 1).unwrap_or(false)
         && window.inner_size().map(|s| (s.width as i32 - pw).abs() <= 1 && (s.height as i32 - ph).abs() <= 1).unwrap_or(false);
     if !already {
@@ -769,20 +1026,22 @@ fn apply_window_state(window: &WebviewWindow, geom: WindowGeom, height: Option<u
     let h = wanted_h.clamp(MIN_H, max_h);
     let pw = (w as f64 * scale).round() as i32;
     let ph = (h as f64 * scale).round() as i32;
-    let free_x = FREE_X.load(Ordering::SeqCst);
-    let x = if free_x > 0 && geom != WindowGeom::Collapsed {
-        ((free_x - 1) as i32).clamp(wl - pw + 60, wr - 60)
-    } else { wr - pw }; // 默认工作区右缘贴边，自由拖过后保留位置
+    /* 从看板回贴边：x/y 都不沿用自由位置，按右缘 + 纵向比例落位
+       （看板位置与面板位置各自保存，互不串扰）；其余状态自由
+       拖过就保留自由位置，没拖过贴工作区右缘。 */
+    let from_board = WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst)) == WindowGeom::Board;
+    let free = FREE_SET.load(Ordering::SeqCst) && geom != WindowGeom::Collapsed && !from_board;
+    let x = if free {
+        clamp_i32(FREE_X.load(Ordering::SeqCst) as i32, wl - pw + 60, wr - 60)
+    } else { wr - pw };
     let lo = wt;
     let hi = (wb - ph).max(wt);
     /* 首次定位、或从看板回贴边：按保存的纵向比例落位（默认 0.5 居中）；
        其余保持当前 y（标题栏拖窗、窄条上下拖动都直接移动了窗口）。 */
-    let from_board = WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst)) == WindowGeom::Board;
-    let free_y = FREE_Y.load(Ordering::SeqCst);
-    let y = if free_y > 0 && geom != WindowGeom::Collapsed && !from_board {
-        ((free_y - 1) as i32).clamp(lo, hi)
+    let y = if free {
+        clamp_i32(FREE_Y.load(Ordering::SeqCst) as i32, lo, hi)
     } else if POSITIONED.load(Ordering::SeqCst) && !from_board {
-        window.outer_position().map(|p| p.y).unwrap_or(lo + (hi - lo) / 2).clamp(lo, hi)
+        clamp_i32(window.outer_position().map(|p| p.y).unwrap_or(lo + (hi - lo) / 2), lo, hi)
     } else {
         (lo as f64 + (hi - lo) as f64 * rail_ratio(window)).round() as i32
     };
@@ -796,10 +1055,12 @@ fn apply_window_state(window: &WebviewWindow, geom: WindowGeom, height: Option<u
         let off = window.outer_position().map(|p| (p.x - x).abs() > 1 || (p.y - y).abs() > 1).unwrap_or(false);
         if off {
             let (wl2, wt2, wr2, wb2, scale2) = work_area(window);
-            let _ = (wl2, wb2);
             let pw2 = (w as f64 * scale2).round() as i32;
             let ph2 = (h as f64 * scale2).round() as i32;
-            move_resize_to(window, wr2 - pw2, y.clamp(wt2, (wb2 - ph2).max(wt2)), pw2 as u32, ph2 as u32);
+            let x2 = if free {
+                clamp_i32(FREE_X.load(Ordering::SeqCst) as i32, wl2 - pw2 + 60, wr2 - 60)
+            } else { wr2 - pw2 };
+            move_resize_to(window, x2, clamp_i32(y, wt2, (wb2 - ph2).max(wt2)), pw2 as u32, ph2 as u32);
         }
     }
     let _ = wl;
@@ -818,7 +1079,7 @@ fn apply_hit_region(window: &WebviewWindow, hit_w: u32, scale: f64, pw: i32, ph:
         use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
         if let Ok(hwnd) = window.hwnd() {
             let hw = hwnd.0 as *mut core::ffi::c_void;
-            let hit_pw = ((hit_w as f64 * scale).round() as i32).clamp(1, pw);
+            let hit_pw = clamp_i32((hit_w as f64 * scale).round() as i32, 1, pw);
             let rgn = CreateRectRgn(pw - hit_pw, 0, pw, ph);
             if !rgn.is_null() { SetWindowRgn(hw, rgn, 1); }
         }
@@ -852,16 +1113,26 @@ fn reapply_from_hwnd(hwnd: *mut core::ffi::c_void) {
         let scale = if dpi > 0 { dpi as f64 / 96.0 } else { 1.0 };
         let work = info.rcWork;
         if WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst)) == WindowGeom::Board {
-            // 看板大窗：显示变化后按新工作区重新居中钳制，不贴右缘
+            // 看板大窗：显示变化后按新工作区钳制；拖过回拖过的位置，
+            // 没拖过才重新居中，不贴右缘、不弹中心
             let work_w = ((work.right - work.left) as f64 / scale).floor() as i32;
             let work_h = ((work.bottom - work.top) as f64 / scale).floor() as i32;
             let bw = (BOARD_W as i32).min((work_w - 32).max(640));
             let bh = (BOARD_H as i32).min((work_h - 32).max(420));
             let bpw = (bw as f64 * scale).round() as i32;
             let bph = (bh as f64 * scale).round() as i32;
-            SetWindowPos(hwnd, std::ptr::null_mut(),
-                work.left + ((work.right - work.left) - bpw) / 2,
-                work.top + ((work.bottom - work.top) - bph) / 2,
+            let (bx, by) = if BOARD_SET.load(Ordering::SeqCst) {
+                (
+                    clamp_i32(BOARD_X.load(Ordering::SeqCst) as i32, work.left - bpw + 60, work.right - 60),
+                    clamp_i32(BOARD_Y.load(Ordering::SeqCst) as i32, work.top, work.bottom - 40),
+                )
+            } else {
+                (
+                    work.left + ((work.right - work.left) - bpw) / 2,
+                    work.top + ((work.bottom - work.top) - bph) / 2,
+                )
+            };
+            SetWindowPos(hwnd, std::ptr::null_mut(), bx, by,
                 bpw, bph, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOCOPYBITS);
             let rgn = CreateRectRgn(0, 0, bpw, bph);
             if !rgn.is_null() { SetWindowRgn(hwnd, rgn, 1); }
@@ -869,19 +1140,32 @@ fn reapply_from_hwnd(hwnd: *mut core::ffi::c_void) {
         }
         let pw = (DETAIL_TOTAL_W as f64 * scale).round() as i32;
         let max_ph = (work.bottom - work.top).max(1);
-        let ph = ((LOGICAL_H.load(Ordering::SeqCst) as f64 * scale).round() as i32)
-            .clamp((MIN_H as f64 * scale).round() as i32, max_ph);
-        let mut cur: windows_sys::Win32::Foundation::RECT = std::mem::zeroed();
-        let y = if GetWindowRect(hwnd, &mut cur) != 0 {
-            cur.top.clamp(work.top, (work.bottom - ph).max(work.top))
-        } else { work.top + ((work.bottom - work.top) - ph) / 2 };
-        SetWindowPos(hwnd, std::ptr::null_mut(), work.right - pw, y, pw, ph,
-            SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOCOPYBITS);
+        let ph = clamp_i32(
+            (LOGICAL_H.load(Ordering::SeqCst) as f64 * scale).round() as i32,
+            (MIN_H as f64 * scale).round() as i32,
+            max_ph,
+        );
         let geom = WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst));
-        let hit_pw = ((geom.hit_width() as f64 * scale).round() as i32).clamp(1, pw);
+        // 自由拖过的位置优先（负坐标多屏也原样保留，只钳制到新
+        // 工作区可达范围）；没拖过/收起态才贴右缘 + 当前 y。
+        let (x, y) = if FREE_SET.load(Ordering::SeqCst) && geom != WindowGeom::Collapsed {
+            (
+                clamp_i32(FREE_X.load(Ordering::SeqCst) as i32, work.left - pw + 60, work.right - 60),
+                clamp_i32(FREE_Y.load(Ordering::SeqCst) as i32, work.top, (work.bottom - ph).max(work.top)),
+            )
+        } else {
+            let mut cur: windows_sys::Win32::Foundation::RECT = std::mem::zeroed();
+            let y = if GetWindowRect(hwnd, &mut cur) != 0 {
+                clamp_i32(cur.top, work.top, (work.bottom - ph).max(work.top))
+            } else { work.top + ((work.bottom - work.top) - ph) / 2 };
+            (work.right - pw, y)
+        };
+        SetWindowPos(hwnd, std::ptr::null_mut(), x, y, pw, ph,
+            SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOCOPYBITS);
+        let hit_pw = clamp_i32((geom.hit_width() as f64 * scale).round() as i32, 1, pw);
         let rgn = CreateRectRgn(pw - hit_pw, 0, pw, ph);
         if !rgn.is_null() { SetWindowRgn(hwnd, rgn, 1); }
-        log_line!(&format!("[dock] reapply display change -> x={} {}x{} scale={}", work.right - pw, pw, ph, scale));
+        log_line!(&format!("[dock] reapply display change -> x={} {}x{} scale={}", x, pw, ph, scale));
     }
 }
 
@@ -953,7 +1237,7 @@ fn move_rail(window: WebviewWindow, dy: f64, commit: bool) -> Result<(), String>
     let hi = (wb - ph).max(wt);
     let cur = window.outer_position().map(|p| p.y).unwrap_or(lo);
     let step = if dy.is_finite() { (dy * scale).round() as i32 } else { 0 };
-    let y = (cur + step).clamp(lo, hi);
+    let y = clamp_i32(cur + step, lo, hi);
     if y != cur {
         #[cfg(target_os = "windows")]
         unsafe {
@@ -982,16 +1266,30 @@ fn move_rail(window: WebviewWindow, dy: f64, commit: bool) -> Result<(), String>
 }
 
 /// 全屏任意拖动：面板/看板空白区拖动整窗到屏幕任意位置（dx/dy CSS px）。
-/// 位置保留在 FREE_X/FREE_Y，后续状态切换不弹回右缘；收起态仍贴边。
+/// 面板位置记 FREE_X/Y、看板位置记 BOARD_X/Y，各自保留、互不污染
+/// （拖看板不会把面板拽离右缘，拖面板也不会让看板偏离中心）；
+/// 坐标用 AtomicI64 + SET 标记，负坐标（副屏在主屏左/上）原样
+/// 支持。收起态不记位置，仍贴边。
 #[tauri::command]
 fn move_window_free(window: WebviewWindow, dx: f64, dy: f64) -> Result<(), String> {
     let (wl, wt, wr, wb, scale) = work_area(&window);
     let size = window.inner_size().map_err(|e| e.to_string())?;
     let pos = window.outer_position().map_err(|e| e.to_string())?;
-    let nx = (pos.x + (dx * scale).round() as i32).clamp(wl - size.width as i32 + 60, wr - 60);
-    let ny = (pos.y + (dy * scale).round() as i32).clamp(wt, (wb - 40).max(wt));
-    FREE_X.store((nx + 1).max(1) as u64, Ordering::SeqCst);
-    FREE_Y.store((ny + 1).max(1) as u64, Ordering::SeqCst);
+    let nx = clamp_i32(pos.x + (dx * scale).round() as i32, wl - size.width as i32 + 60, wr - 60);
+    let ny = clamp_i32(pos.y + (dy * scale).round() as i32, wt, (wb - 40).max(wt));
+    match WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst)) {
+        WindowGeom::Board => {
+            BOARD_X.store(nx as i64, Ordering::SeqCst);
+            BOARD_Y.store(ny as i64, Ordering::SeqCst);
+            BOARD_SET.store(true, Ordering::SeqCst);
+        }
+        WindowGeom::Collapsed => {}
+        WindowGeom::Expanded | WindowGeom::Detail => {
+            FREE_X.store(nx as i64, Ordering::SeqCst);
+            FREE_Y.store(ny as i64, Ordering::SeqCst);
+            FREE_SET.store(true, Ordering::SeqCst);
+        }
+    }
     window.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(nx, ny)))
         .map_err(|e| e.to_string())?;
     POSITIONED.store(true, Ordering::SeqCst);
@@ -1141,8 +1439,12 @@ static DOCK_READY: AtomicBool = AtomicBool::new(false);
 static POSITIONED: AtomicBool = AtomicBool::new(false); /* 首次定位后保留用户拖过的纵向位置 */
 static MATERIAL_GLASS: AtomicBool = AtomicBool::new(true);
 static MATERIAL_DARK: AtomicBool = AtomicBool::new(false);
-static FREE_X: AtomicU64 = AtomicU64::new(0); /* 自由拖动位置（物理坐标+1编码，0=未拖过贴右缘） */
-static FREE_Y: AtomicU64 = AtomicU64::new(0);
+static FREE_X: AtomicI64 = AtomicI64::new(0); /* 面板自由拖动位置（物理坐标，可为负；FREE_SET=false=未拖过贴右缘） */
+static FREE_Y: AtomicI64 = AtomicI64::new(0);
+static FREE_SET: AtomicBool = AtomicBool::new(false);
+static BOARD_X: AtomicI64 = AtomicI64::new(0); /* 看板拖动位置（单独保存，不污染面板；BOARD_SET=false=居中） */
+static BOARD_Y: AtomicI64 = AtomicI64::new(0);
+static BOARD_SET: AtomicBool = AtomicBool::new(false);
 
 /// 单一初始化路径：置顶 + 去标题栏（WS_POPUP）+ 贴边 + 建托盘。
 /// app.run 循环“首次拿到窗口”时和前端 init_dock 都走这里，
@@ -1188,8 +1490,13 @@ pub fn run() {
            --mcp/--install-cli 在 main.rs 已提前返回，不进这里，不被拦截。 */
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
+                /* 第二进程唤起顺序：取消最小化 → 显示 → 展开几何 →
+                   通知前端同步 openState（dock:show）→ 聚焦。少了
+                   apply_expanded/emit 时窗口显示了但面板仍收起。 */
                 let _ = w.unminimize();
                 let _ = w.show();
+                apply_expanded(&w);
+                let _ = w.emit("dock:show", ());
                 let _ = w.set_focus();
             }
         }))
@@ -1325,63 +1632,60 @@ fn windows_build_number() -> u32 {
 /// Win11 灰块修复：整窗亚克力与 SetWindowRgn 裁剪不合时，DWM 会把
 /// 面板外/看板边距区域画成大灰块。故亚克力只在展开/详情态生效
 /// （面板占满命中区），收起窄条与看板大窗一律清除、回落预烘焙玻璃。
-fn refresh_material(window: &WebviewWindow, geom: WindowGeom) {
+/// 材质唯一 apply/clear 入口：按已存模式/深浅 + 当前几何决定实际
+/// 生效材质并如实返回 "solid" | "baked" | "acrylic"。set_material
+/// 只存模式/深浅再调这里，几何切换（apply_window_state/board）也
+/// 只调这里——两处各写一份 apply/clear 曾导致收起/看板态残留亚克力
+/// 灰块、或 set_material 在收起态谎报 acrylic。
+fn refresh_material(window: &WebviewWindow, geom: WindowGeom) -> &'static str {
+    if !MATERIAL_GLASS.load(Ordering::SeqCst) {
+        #[cfg(target_os = "windows")]
+        {
+            let _ = window_vibrancy::clear_acrylic(window);
+        }
+        return "solid";
+    }
     #[cfg(target_os = "windows")]
     {
-        if !MATERIAL_GLASS.load(Ordering::SeqCst) { return; }
         match geom {
             WindowGeom::Expanded | WindowGeom::Detail => {
                 use windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
-                let remote = unsafe { GetSystemMetrics(0x1000) } != 0;
+                const SM_REMOTESESSION: i32 = 0x1000;
+                let remote = unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0;
                 if !remote && windows_build_number() >= 22000 {
+                    // 日间浅白罩 / 夜间深灰罩（ARGB，alpha 越低越透）
                     let tint: (u8, u8, u8, u8) = if MATERIAL_DARK.load(Ordering::SeqCst) {
                         (22, 22, 26, 168)
                     } else { (246, 247, 250, 158) };
-                    let _ = window_vibrancy::apply_acrylic(window, Some(tint));
-                    return;
+                    if window_vibrancy::apply_acrylic(window, Some(tint)).is_ok() {
+                        return "acrylic";
+                    }
                 }
                 let _ = window_vibrancy::clear_acrylic(window);
+                "baked"
             }
             WindowGeom::Collapsed | WindowGeom::Board => {
                 let _ = window_vibrancy::clear_acrylic(window);
+                "baked"
             }
         }
     }
     #[cfg(not(target_os = "windows"))]
-    { let _ = (window, geom); }
+    {
+        let _ = (window, geom);
+        "baked"
+    }
 }
 
+/// 前端设置材质：只存模式/深浅，按当前几何 refresh 并如实返回
+/// 实际生效材质（收起/看板态 glass 返回 baked，展开时几何切换
+/// 会再 refresh 到 acrylic）。
 #[tauri::command]
 fn set_material(window: WebviewWindow, mode: String, dark: bool) -> String {
     MATERIAL_GLASS.store(mode != "solid", Ordering::SeqCst);
     MATERIAL_DARK.store(dark, Ordering::SeqCst);
-    if mode == "solid" {
-        #[cfg(target_os = "windows")]
-        {
-            let _ = window_vibrancy::clear_acrylic(&window);
-        }
-        return "solid".into();
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics;
-        const SM_REMOTESESSION: i32 = 0x1000;
-        let remote = unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0;
-        if !remote && windows_build_number() >= 22000 {
-            // 日间浅白罩 / 夜间深灰罩（ARGB，alpha 越低越透）
-            let tint: (u8, u8, u8, u8) = if dark { (22, 22, 26, 168) } else { (246, 247, 250, 158) };
-            if window_vibrancy::apply_acrylic(&window, Some(tint)).is_ok() {
-                return "acrylic".into();
-            }
-        }
-        let _ = window_vibrancy::clear_acrylic(&window);
-        return "baked".into();
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (window, dark);
-        "baked".into()
-    }
+    let geom = WindowGeom::from_code(CURRENT_GEOM.load(Ordering::SeqCst));
+    refresh_material(&window, geom).to_string()
 }
 
 /// 前端就绪后调用：补齐 setup 里本该做的事（置顶、托盘、初始贴边）。
@@ -1397,4 +1701,233 @@ fn init_dock(app: AppHandle) -> Result<(), String> {
     log_line!("[init_dock] done");
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn tmp_base(tag: &str) -> PathBuf {
+        static N: AtomicU64 = AtomicU64::new(0);
+        let d = std::env::temp_dir().join(format!(
+            "nexy-lib-test-{}-{}-{}",
+            tag,
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn seed_legacy(base: &Path) -> (PathBuf, PathBuf) {
+        let old = base.join("com.litenote.dock");
+        let new = base.join("com.nexy.dock");
+        fs::create_dir_all(old.join("backups")).unwrap();
+        fs::write(old.join("litenote.db"), "db-bytes").unwrap();
+        fs::write(old.join("litenote.db-wal"), "wal-bytes").unwrap();
+        fs::write(old.join("litenote.db-shm"), "shm-bytes").unwrap();
+        fs::write(old.join("rail-pos.txt"), "0.25").unwrap();
+        fs::write(old.join("backups").join("nexy-backup-1.json"), "{}").unwrap();
+        (old, new)
+    }
+
+    #[test]
+    fn migrate_full_then_marker_noop() {
+        let base = tmp_base("migrate-full");
+        let (old, new) = seed_legacy(&base);
+        migrate_legacy_data_in(&base);
+        assert_eq!(fs::read_to_string(new.join("nexy.db")).unwrap(), "db-bytes");
+        assert_eq!(fs::read_to_string(new.join("nexy.db-wal")).unwrap(), "wal-bytes");
+        assert_eq!(fs::read_to_string(new.join("nexy.db-shm")).unwrap(), "shm-bytes");
+        assert_eq!(fs::read_to_string(new.join("rail-pos.txt")).unwrap(), "0.25");
+        assert!(new.join("backups").join("nexy-backup-1.json").exists());
+        assert!(new.join(MIGRATED_MARKER).exists(), "标记最后写");
+        assert!(!new.join(".migrate.lock").exists(), "锁释放");
+        assert_eq!(fs::read_to_string(old.join("litenote.db")).unwrap(), "db-bytes", "旧目录保留");
+        // 有标记后永不再碰：改了新库再跑不被旧库覆盖
+        fs::write(new.join("nexy.db"), "user-data").unwrap();
+        migrate_legacy_data_in(&base);
+        assert_eq!(fs::read_to_string(new.join("nexy.db")).unwrap(), "user-data");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn migrate_existing_new_db_fills_missing_only() {
+        let base = tmp_base("migrate-existing");
+        let (_old, new) = seed_legacy(&base);
+        fs::create_dir_all(new.join("backups")).unwrap();
+        fs::write(new.join("nexy.db"), "already-in-use").unwrap();
+        fs::write(new.join("backups").join("nexy-backup-1.json"), "newer").unwrap();
+        migrate_legacy_data_in(&base);
+        assert_eq!(fs::read_to_string(new.join("nexy.db")).unwrap(), "already-in-use", "不覆盖新库");
+        assert!(!new.join("nexy.db-wal").exists(), "旧 wal 不配到新库上");
+        assert_eq!(fs::read_to_string(new.join("rail-pos.txt")).unwrap(), "0.25", "补缺失 rail");
+        assert_eq!(
+            fs::read_to_string(new.join("backups").join("nexy-backup-1.json")).unwrap(),
+            "newer",
+            "同名备份不覆盖"
+        );
+        assert!(new.join(MIGRATED_MARKER).exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn migrate_failure_rolls_back_and_retries() {
+        let base = tmp_base("migrate-rollback");
+        let (old, new) = seed_legacy(&base);
+        // backups 里放一个目录：复制必然失败，且发生在主库已落位之后
+        fs::create_dir_all(old.join("backups").join("bad-dir")).unwrap();
+        migrate_legacy_data_in(&base);
+        assert!(!new.join("nexy.db").exists(), "失败整体回滚主库");
+        assert!(!new.join("nexy.db-wal").exists(), "失败整体回滚 wal");
+        assert!(!new.join("rail-pos.txt").exists(), "失败整体回滚 rail");
+        assert!(!new.join(MIGRATED_MARKER).exists(), "失败不写标记");
+        assert_eq!(fs::read_to_string(old.join("litenote.db")).unwrap(), "db-bytes", "旧库完好");
+        // 修掉故障后重试成功
+        fs::remove_dir_all(old.join("backups").join("bad-dir")).unwrap();
+        migrate_legacy_data_in(&base);
+        assert_eq!(fs::read_to_string(new.join("nexy.db")).unwrap(), "db-bytes");
+        assert!(new.join(MIGRATED_MARKER).exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn migrate_wal_failure_not_swallowed() {
+        let base = tmp_base("migrate-wal");
+        let (old, new) = seed_legacy(&base);
+        fs::remove_file(old.join("litenote.db-wal")).unwrap();
+        fs::create_dir_all(old.join("litenote.db-wal")).unwrap(); // wal 是目录：复制必失败
+        migrate_legacy_data_in(&base);
+        assert!(!new.join("nexy.db").exists(), "WAL 失败不留半份库");
+        assert!(!new.join(MIGRATED_MARKER).exists());
+        fs::remove_dir_all(old.join("litenote.db-wal")).unwrap();
+        fs::write(old.join("litenote.db-wal"), "wal-bytes").unwrap();
+        migrate_legacy_data_in(&base);
+        assert_eq!(fs::read_to_string(new.join("nexy.db-wal")).unwrap(), "wal-bytes");
+        assert!(new.join(MIGRATED_MARKER).exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn migrate_lock_blocks_until_released() {
+        let base = tmp_base("migrate-lock");
+        let (_old, new) = seed_legacy(&base);
+        fs::create_dir_all(&new).unwrap();
+        fs::write(new.join(".migrate.lock"), "99999").unwrap();
+        let base2 = base.clone();
+        let handle = std::thread::spawn(move || migrate_legacy_data_in(&base2));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!new.join("nexy.db").exists(), "锁被占时不迁移");
+        fs::remove_file(new.join(".migrate.lock")).unwrap();
+        handle.join().unwrap();
+        assert_eq!(fs::read_to_string(new.join("nexy.db")).unwrap(), "db-bytes");
+        assert!(new.join(MIGRATED_MARKER).exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn migrate_stale_lock_cleared() {
+        let base = tmp_base("migrate-stale");
+        let (_old, new) = seed_legacy(&base);
+        fs::create_dir_all(&new).unwrap();
+        let lock = new.join(".migrate.lock");
+        fs::write(&lock, "99999").unwrap();
+        let ok = std::process::Command::new("touch")
+            .args(["-d", "2 minutes ago"])
+            .arg(&lock)
+            .status()
+            .map(|st| st.success())
+            .unwrap_or(false);
+        if !ok {
+            let _ = fs::remove_dir_all(&base);
+            return; // 无 GNU touch 的环境跳过
+        }
+        migrate_legacy_data_in(&base);
+        assert_eq!(fs::read_to_string(new.join("nexy.db")).unwrap(), "db-bytes", "60s stale 锁清掉重抢");
+        assert!(new.join(MIGRATED_MARKER).exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn webdav_parents() {
+        assert_eq!(
+            webdav_parent_urls("https://dav.example.com:8443/remote.php/dav/nexy/nexy-sync.json"),
+            vec![
+                "https://dav.example.com:8443/remote.php",
+                "https://dav.example.com:8443/remote.php/dav",
+                "https://dav.example.com:8443/remote.php/dav/nexy",
+            ]
+        );
+        assert_eq!(
+            webdav_parent_urls("http://192.168.1.5/nexy-sync.json"),
+            Vec::<String>::new(),
+            "根目录文件无父目录要建"
+        );
+        assert_eq!(webdav_parent_urls("not-a-url"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn atomic_tmp_unique_per_call() {
+        let target = Path::new("/tmp/nexy-sync.json");
+        let a = atomic_tmp_path(target);
+        let b = atomic_tmp_path(target);
+        assert_ne!(a, b, "同进程连续调用 tmp 名不重复");
+        let name = a.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("nexy-sync.json.tmp-"), "{name}");
+        assert!(name.contains(&std::process::id().to_string()), "带进程号：{name}");
+    }
+
+    #[test]
+    fn git_first_push_pull_and_identity() {
+        if std::process::Command::new("git").arg("--version").output().is_err() {
+            return; // 无 git 环境跳过（同步功能本身也依赖系统 git）
+        }
+        let base = tmp_base("git-sync");
+        // 隔离全局/系统 git 配置：验证无 user 配置时 -c 身份兜底，
+        // 也不被开发机上的 gpgsign 等配置干扰（仅本测试用 git）。
+        std::env::set_var("GIT_CONFIG_GLOBAL", base.join("no-global-config"));
+        std::env::set_var("GIT_CONFIG_SYSTEM", base.join("no-system-config"));
+        let bare = base.join("remote.git");
+        let work = base.join("work");
+        let run = |dir: &Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C").arg(dir).args(args)
+                .env("GIT_CONFIG_GLOBAL", base.join("no-global-config"))
+                .env("GIT_CONFIG_SYSTEM", base.join("no-system-config"))
+                .output().unwrap();
+            assert!(out.status.success(), "git {:?}: {}", args, String::from_utf8_lossy(&out.stderr));
+            out
+        };
+        fs::create_dir_all(&work).unwrap();
+        run(&base, &["init", "--bare", "-b", "main", bare.to_str().unwrap()]);
+        run(&work, &["init", "-b", "main"]);
+        run(&work, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        let dir = work.to_string_lossy().into_owned();
+
+        // 无上游 pull：远端空仓，不报错不重置
+        git_sync(dir.clone(), "pull".into()).unwrap();
+
+        // 首推：无上游 + 无 user 配置，靠 -c 身份 commit 并 push -u
+        fs::write(work.join("nexy-sync.json"), "{\"v\":1}").unwrap();
+        git_sync(dir.clone(), "push".into()).unwrap();
+        let upstream = run(&work, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+        assert_eq!(String::from_utf8_lossy(&upstream.stdout).trim(), "origin/main");
+        let author = run(&work, &["log", "-1", "--format=%an <%ae>"]);
+        assert_eq!(String::from_utf8_lossy(&author.stdout).trim(), "Nexy <nexy@localhost>");
+
+        // 无变化再 push：nothing to commit 不算失败
+        git_sync(dir.clone(), "push".into()).unwrap();
+
+        // 另一台克隆改文件推上来，本机 pull 硬重置拿到新内容
+        let other = base.join("other");
+        run(&base, &["clone", "--quiet", bare.to_str().unwrap(), other.to_str().unwrap()]);
+        fs::write(other.join("nexy-sync.json"), "{\"v\":2}").unwrap();
+        git_sync(other.to_string_lossy().into_owned(), "push".into()).unwrap();
+        git_sync(dir, "pull".into()).unwrap();
+        assert_eq!(fs::read_to_string(work.join("nexy-sync.json")).unwrap(), "{\"v\":2}");
+        let _ = fs::remove_dir_all(&base);
+    }
 }

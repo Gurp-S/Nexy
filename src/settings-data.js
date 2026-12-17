@@ -14,6 +14,50 @@ function currentSnapshotText(compact){
 /* 删除墓碑记账：store.js 增量保存发现行被删时调用（仅本机用户删除；
    导入/恢复/同步拉取的整表替换走 full 批次不记）。写进 settings 并
    防抖落盘，随下一次快照/同步文件一起传播。 */
+/* 数据加载失败（store loadFailed）：暂停备份/同步，防空数据参与合并或覆盖备份轮换 */
+function dataLoadFailed(){
+  return !!(window.NexyStore && window.NexyStore.isLoadFailed && window.NexyStore.isLoadFailed());
+}
+/* 全量替换对账（撤销/导入/恢复）：diff bump、在场清墓碑、消失记墓碑
+   （纯逻辑 data-safety reconcileFullReplace），结果写回 settings.tombstones */
+function reconcileFullReplaceData(newGroups, newTasks){
+  const D = DS();
+  if (!D || !D.reconcileFullReplace) return { groups: newGroups, tasks: newTasks };
+  const r = D.reconcileFullReplace(
+    { groups, tasks }, { groups: newGroups, tasks: newTasks },
+    settings.tombstones, Date.now());
+  settings.tombstones = r.tombstones;
+  queueSaveSettings();
+  return r;
+}
+/* 在场清墓碑（MCP 重载后）：库里存在的记录不该再背着墓碑，
+   否则下次合并可能被自己的墓碑删掉 */
+function clearPresentTombstones(presentGroups, presentTasks){
+  const D = DS();
+  if (!D || typeof settings === 'undefined' || !settings) return false;
+  const tb = D.pruneTombstones(settings.tombstones, Date.now(), 60);
+  let changed = false;
+  for (const g of (presentGroups || []))
+    if (tb.groups[String(g.id)]){ delete tb.groups[String(g.id)]; changed = true; }
+  for (const t of (presentTasks || []))
+    if (tb.tasks[String(t.id)]){ delete tb.tasks[String(t.id)]; changed = true; }
+  if (changed){ settings.tombstones = tb; queueSaveSettings(); }
+  return changed;
+}
+function mergeTombstonesForApply(a, b){
+  const out = { groups: {}, tasks: {} };
+  for (const kind of ['groups', 'tasks']){
+    for (const src of [a, b]){
+      const m = src && src[kind];
+      if (!m || typeof m !== 'object') continue;
+      for (const id of Object.keys(m)){
+        const ts = Number(m[id]) || 0;
+        if (ts > 0 && !(out[kind][id] >= ts)) out[kind][id] = ts;
+      }
+    }
+  }
+  return out;
+}
 function recordDeletedIds(groupIds, taskIds){
   const D = window.NexyDataSafety;
   if (!D || typeof settings === 'undefined' || !settings) return;
@@ -35,6 +79,7 @@ function queueSaveSettings(){
    一次变更只序列化一次，备份文件也小约 40%（恢复解析口径不变；
    手动导出 JSON 仍带缩进可读）。deferSave=true 时落盘走防抖合并。 */
 async function writeBackupNow(text, deferSave){
+  if (dataLoadFailed()) return null; /* 加载失败不备份空数据 */
   const f = fileBridge();
   if (!f || !window.Nexy.IS_TAURI) return null;
   const name = DS().backupFileName(Date.now());
@@ -102,12 +147,25 @@ async function flushPendingSave(){
     try { await S.saveAll(groups, tasks); } catch (_) {}
   }
 }
-/* 把快照应用为当前数据（同步拉取/导入/恢复共用） */
-function applySnapshot(snap, label, doneMsg){
+/* 把快照应用为当前数据（同步拉取/导入/恢复共用）。
+   opts.reconcile（导入/恢复）：先与当前数据对账——diff bump、在场清墓碑、
+   消失记墓碑（快照自带墓碑先并入），导入结果才不会被同步合并打回。
+   同步合并结果本身已对账，不再 reconcile（避免把远端记录 bump 成新版本空转）。 */
+function applySnapshot(snap, label, doneMsg, opts){
   recordHistory(label + '覆盖当前数据');
-  groups = snap.groups;
-  tasks = snap.tasks;
-  settings.tombstones = snap.tombstones || { groups: {}, tasks: {} };
+  if (opts && opts.reconcile){
+    const D = DS();
+    if (snap.tombstones && D)
+      settings.tombstones = D.pruneTombstones(
+        mergeTombstonesForApply(settings.tombstones, snap.tombstones), Date.now(), 60);
+    const r = reconcileFullReplaceData(snap.groups, snap.tasks);
+    groups = r.groups;
+    tasks = r.tasks;
+  } else {
+    groups = snap.groups;
+    tasks = snap.tasks;
+    settings.tombstones = snap.tombstones || { groups: {}, tasks: {} };
+  }
   if (!groups.some(g => g.id === activeGid)) activeGid = groups[0].id;
   /* 当前分组视图指向已不存在的组（导入/恢复/拉取后）：回落智能视图 */
   if (currentView.type === 'group' && !groups.some(g => g.id === currentView.gid))
@@ -161,27 +219,36 @@ function syncEditingGuard(){
     || !!(ae && (ae.tagName === 'TEXTAREA' || ae.isContentEditable
       || (ae.tagName === 'INPUT' && ae.value && ae.value.trim())));
 }
+/* 返回 { state } 供同步轮询决定重试间隔：busy 5s / defer 10s / 其余 45s */
 async function syncNow(manual, quiet, deferSave){
-  if (_syncBusy) return;
-  if (!window.Nexy || !window.Nexy.IS_TAURI){ if (manual) toast('同步需要在桌面版里使用'); return; }
+  if (_syncBusy) return { state: 'busy' };
+  if (dataLoadFailed()){
+    if (manual) toast('数据加载失败，同步已暂停');
+    return { state: 'loadFailed' };
+  }
+  if (!window.Nexy || !window.Nexy.IS_TAURI){
+    if (manual) toast('同步需要在桌面版里使用');
+    return { state: 'unconfigured' };
+  }
   const kind = syncKind();
   _syncBusy = true;
   try {
     await flushPendingSave();
     if (kind === 'lan'){
       const peers = lanPeers();
-      if (!peers.length){ if (manual) toast('还没有配对的设备'); return; }
+      if (!peers.length){ if (manual) toast('还没有配对的设备'); return { state: 'unconfigured' }; }
       const invoke = window.Nexy.invoke;
       await invoke('lan_server_start');
       /* 手动同步前刷新本机缓存快照，对方随时 GET 到的都是最新合并结果 */
       try { await invoke('lan_set_local_snapshot', { text: currentSnapshotText(true) }); } catch (_) {}
-      let changedAny = false, failed = 0;
+      let changedAny = false, failed = 0, deferred = false;
       for (const peer of peers){
         try {
           const remoteText = await invoke('lan_fetch', { addr: peer.addr, port: peer.port, token: peer.token });
           const res = await mergeRemoteText(remoteText || '', manual, deferSave);
           if (res.state === 'changed'){
             changedAny = true;
+            if (res.deferApply) deferred = true;
             if (res.out) await invoke('lan_push', { addr: peer.addr, port: peer.port, token: peer.token, text: res.out });
           }
         } catch (e) {
@@ -191,24 +258,53 @@ async function syncNow(manual, quiet, deferSave){
         }
       }
       if (manual && !quiet && failed === 0 && !changedAny) toast('已经是最新，无需同步');
-      return;
+      return { state: deferred ? 'defer' : (changedAny ? 'changed' : 'same') };
     }
     const tr = syncTransport();
-    if (!tr){ if (manual) toast('同步地址为空，未启用'); return; }
+    if (!tr){ if (manual) toast('同步地址为空，未启用'); return { state: 'unconfigured' }; }
     const res = await mergeRemoteText(await tr.pull(), manual, deferSave);
-    if (res.state === 'same'){ if (manual && !quiet) toast('已经是最新，无需同步'); return; }
+    if (res.state === 'same'){ if (manual && !quiet) toast('已经是最新，无需同步'); return { state: 'same' }; }
     if (res.out) await tr.push(res.out);
     if (manual && !quiet && !res.deferApply) toast(res.m.localChanged ? '已合并并同步' : ('已同步到' + tr.label));
+    return { state: res.deferApply ? 'defer' : 'changed' };
   } catch (e) {
     console.warn('sync failed', e);
     if (manual) toast('同步失败：' + (e && e.message ? e.message : e));
+    return { state: 'error' };
   } finally { _syncBusy = false; }
+}
+/* 同步轮询：45s 对一次远端（别台改动不用等本机变更才拉取）；
+   正忙 5s 重试、编辑中 defer 10s 重试；单 timer，重复 start 不叠。
+   加载失败时 syncNow 直接暂停返回，轮询按 45s 空转等恢复。 */
+let _syncWatchTimer = 0, _syncWatchStarted = false;
+function _scheduleSyncWatch(delay){
+  clearTimeout(_syncWatchTimer);
+  _syncWatchTimer = setTimeout(_syncWatchTick, delay);
+}
+async function _syncWatchTick(){
+  _syncWatchTimer = 0;
+  let delay = 45000;
+  try {
+    if (_syncBusy) delay = 5000;
+    else if (syncConfigured()){
+      const r = await syncNow(false, true, true);
+      if (r && r.state === 'busy') delay = 5000;
+      else if (r && r.state === 'defer') delay = 10000;
+    }
+  } catch (_) { /* syncNow 已吞错，这里兜底不让轮询死掉 */ }
+  _scheduleSyncWatch(delay);
+}
+function startSyncWatch(){
+  if (_syncWatchStarted) return;
+  _syncWatchStarted = true;
+  _scheduleSyncWatch(45000); /* boot 已立即同步一次，首轮 45s 后 */
 }
 /* 局域网轮询（2s）：收配对事件 / 收对方推送的合并快照并入本机；
    有已配对设备时确保本机 LAN 服务已启动（对方才能拉取/推送） */
 let _lanTimer = 0, _lanServerUp = false, _lanDeferred = [];
 async function lanTick(){
   if (!window.Nexy || !window.Nexy.IS_TAURI || !window.Nexy.invoke) return;
+  if (dataLoadFailed()) return; /* 加载失败暂停同步（含 LAN 合并） */
   if (syncKind() !== 'lan') return;
   /* 窗口隐藏（最小化/收起）时不做 IPC 轮询，等下一次可见再续；
      _lanDeferred 里的待并入快照留在内存，不会丢。 */
@@ -277,6 +373,9 @@ let _dataSafetyTimer = 0;
 function scheduleDataSafety(){
   clearTimeout(_dataSafetyTimer);
   _dataSafetyTimer = setTimeout(async () => {
+    /* 回调时再判：加载失败不备份/不同步空数据；导入恢复（full 保存清
+       loadFailed）后同一轮 persist 排的备份/同步能正常跑 */
+    if (dataLoadFailed()) return;
     const configured = syncConfigured();
     const text = (settings.autoBackup || configured) ? currentSnapshotText(true) : null;
     if (settings.autoBackup){
@@ -332,7 +431,7 @@ async function importJSON(){
   const snap = text ? DS().parseSnapshot(text) : null;
   if (!snap){ toast('文件不是有效的 Nexy JSON，未覆盖'); return; }
   await writeBackupNow().catch(() => {});
-  applySnapshot(snap, '导入');
+  applySnapshot(snap, '导入', null, { reconcile: true });
 }
 async function restoreLatestBackup(){
   const f = fileBridge();
@@ -343,7 +442,7 @@ async function restoreLatestBackup(){
   const snap = text ? DS().parseSnapshot(text) : null;
   if (!snap){ toast('最近备份已损坏，未覆盖'); return; }
   await writeBackupNow().catch(() => {}); /* 恢复前把当前数据也留一份 */
-  applySnapshot(snap, '恢复备份');
+  applySnapshot(snap, '恢复备份', null, { reconcile: true });
 }
 
 /* ---------- 设置页事件委托：开关 / 分段 / 按键行 / 操作行 ---------- */
@@ -781,6 +880,8 @@ function startMcpWatch(){
       const goneT = tasks.filter(t => !newT.has(t.id)).map(t => t.id);
       const goneG = groups.filter(g => !newG.has(g.id)).map(g => g.id);
       if (goneT.length || goneG.length) recordDeletedIds(goneG, goneT);
+      /* 在场清墓碑：Agent 写回/复活的记录不再背墓碑，防合并时被自己删掉 */
+      clearPresentTombstones(data.groups, data.tasks);
       recordHistory('Agent 更新待办', { log: false, actor: 'agent' });
       groups = data.groups;
       tasks = data.tasks;

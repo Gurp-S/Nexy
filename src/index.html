@@ -32,7 +32,7 @@
     <div class="rz rz-b" data-rz="bottom" title="拖动调整高度"></div>
     <div class="rz rz-bl" data-rz="both"></div>
     <div class="rz-capsule num" id="rzCapsule" aria-hidden="true"></div>
-    <div class="head" data-tauri-drag-region>
+    <div class="head">
       <div class="head-title">
         <h1 class="brand">Ne<span class="brand-x">x</span>y</h1>
       </div>
@@ -279,7 +279,7 @@
   <!-- 轻量看板大窗（2026-12-13 重做）：设置入口打开，左组栏右三列，
        顶合一搜索添加+筛选；主面板不动，窗口走 Rust board 几何状态 -->
   <div class="board-view" id="boardView" aria-hidden="true">
-    <div class="board-head" data-tauri-drag-region>
+    <div class="board-head">
       <button class="icon-btn" id="boardBackBtn" title="返回设置" data-tauri-drag-region="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg></button>
       <h1>Nexy</h1>
       <!-- 搜索+添加合一（2026-12-14 用户定）：同主界面逻辑，下方候选复用 candMatches/.cand-pop，右侧只状态/到期/优先级 3 chip，添加钮复用 .split-btn -->

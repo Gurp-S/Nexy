@@ -3,7 +3,7 @@
 // 固定时间：2026-12-11 是周五（本地时间构造，不依赖时区日期漂移）。
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { parseCapture, reminderDecision, presetRemindAt, remindPresetOf, stepRemindPreset, REMIND_PRESETS, nextRepeatDue, stepRepeat, normalizeRepeat, repeatLabel } = require('../src/capture-parse.js');
+const { parseCapture, reminderDecision, presetRemindAt, remindPresetOf, stepRemindPreset, REMIND_PRESETS, nextRepeatDue, stepRepeat, normalizeRepeat, repeatLabel, encodeMonthlyRepeat, effectiveRemindAt, nextRemindAt } = require('../src/capture-parse.js');
 
 let checks = 0; const errors = [];
 function ok(cond, msg){ checks++; if (!cond) errors.push(msg); }
@@ -132,6 +132,45 @@ eq(nextRepeatDue('2026-12-01', 'done:daily', '2026-12-11'), '2026-12-12', '完�
 eq(nextRepeatDue('2026-12-20', 'done:daily', '2026-12-11'), '2026-12-12', '完成后锚定：提前完成也按完成日起算');
 eq(nextRepeatDue('2026-12-20', 'done:weekly', '2026-12-11'), '2026-12-18', '完成后锚定每周：完成日+7');
 eq(nextRepeatDue('2026-12-11', 'done:weekly:1,3,5', '2026-12-12'), '2026-12-14', '完成后锚定工作日：周六完成->下周一');
+/* monthly 锚日编码：≥29 才编码，1/31->2/28->3/31 不丢锚 */
+eq(normalizeRepeat('monthly:31'), 'monthly:31', 'monthly:31 锚日保留');
+eq(normalizeRepeat('monthly:29'), 'monthly:29', 'monthly:29 锚日保留');
+eq(normalizeRepeat('monthly:28'), 'monthly', 'monthly:28 锚日<29 不编码');
+eq(normalizeRepeat('monthly:32'), '', 'monthly:32 非法归空');
+eq(normalizeRepeat('done:monthly:30'), 'done:monthly:30', 'done:monthly:30 保留');
+eq(encodeMonthlyRepeat('monthly', 31), 'monthly:31', 'encode：31 编锚日');
+eq(encodeMonthlyRepeat('monthly', 15), 'monthly', 'encode：15 不编码');
+eq(encodeMonthlyRepeat('done:monthly', 30), 'done:monthly:30', 'encode：done 前缀保留');
+eq(encodeMonthlyRepeat('weekly', 31), 'weekly', 'encode：非 monthly 不动');
+eq(nextRepeatDue('2026-01-31', 'monthly:31', '2026-01-31'), '2026-02-28', '锚31：1/31->2/28');
+eq(nextRepeatDue('2026-02-28', 'monthly:31', '2026-02-28'), '2026-03-31', '锚31：2/28->3/31 不丢锚');
+eq(nextRepeatDue('2026-01-30', 'monthly:30', '2026-01-30'), '2026-02-28', '锚30：1/30->2/28');
+eq(nextRepeatDue('2026-02-28', 'monthly:30', '2026-02-28'), '2026-03-30', '锚30：2/28->3/30');
+eq(nextRepeatDue('2026-01-31', 'done:monthly:31', '2026-02-28'), '2026-03-31', 'done 锚31：完成日2/28->3/31');
+eq(stepRepeat('monthly:31', 1, false), 'done:daily', 'monthly:31 步进按 monthly 档');
+eq(stepRepeat('monthly:31', -1, false), 'weekly', 'monthly:31 反向步进按 monthly 档');
+eq(repeatLabel('monthly:31'), '每月', 'monthly:31 标签仍每月');
+r = P('每月31号交房租');
+eq(r.repeat, 'monthly:31', '捕获每月31号编码锚日'); eq(r.due, '2026-12-31', '捕获每月31号 due');
+r = P('每月15号交房租');
+eq(r.repeat, 'monthly', '捕获每月15号不编码'); eq(r.due, '2026-12-15', '捕获每月15号本月');
+/* nextRemindAt：提前量≥周期 clamp 到未来（下次到期当天9点），不生成即弹 */
+eq(nextRemindAt({ due: '2026-12-12', remindAt: presetRemindAt('2026-12-12', '1w', NOW) },
+    '2026-12-13', new Date(2026, 11, 12, 10, 0).getTime()),
+  new Date(2026, 11, 13, 9, 0).getTime(), 'nextRemindAt：提前1周+daily clamp 到下次到期9点');
+eq(nextRemindAt({ due: '2026-12-12', remindAt: presetRemindAt('2026-12-12', '1h', NOW) },
+    '2026-12-13', new Date(2026, 11, 12, 10, 0).getTime()),
+  new Date(2026, 11, 13, 8, 0).getTime(), 'nextRemindAt：小提前量原样平移');
+eq(nextRemindAt({ due: '2026-12-12', remindAt: 0 }, '2026-12-13', NOW), 0, 'nextRemindAt：无提醒仍无');
+/* 暂缓提醒：有效触发=暂缓结束日9点，宽限从暂缓结束算 */
+const snoozed = { remindAt: new Date(2026, 11, 11, 9, 0).getTime(), remindedAt: 0, done: false, snoozeUntil: '2026-12-13' };
+eq(effectiveRemindAt(snoozed), new Date(2026, 11, 13, 9, 0).getTime(), '暂缓有效触发=结束日9点');
+eq(reminderDecision(snoozed, new Date(2026, 11, 12, 10, 0).getTime()), 'wait', '暂缓期间不弹');
+eq(reminderDecision(snoozed, new Date(2026, 11, 13, 10, 0).getTime()), 'fire', '暂缓结束日补弹');
+eq(reminderDecision(snoozed, new Date(2026, 11, 14, 10, 0).getTime()), 'expire', '宽限从暂缓结束算，超24h过期');
+eq(effectiveRemindAt({ remindAt: new Date(2026, 11, 15, 9, 0).getTime(), snoozeUntil: '2026-12-13' }),
+  new Date(2026, 11, 15, 9, 0).getTime(), '提醒晚于暂缓结束取提醒时刻');
+eq(effectiveRemindAt({ remindAt: 0, snoozeUntil: '2026-12-13' }), 0, '无提醒不因暂缓生成提醒');
 
 /* 提醒判断 */
 const H = 3600 * 1000;

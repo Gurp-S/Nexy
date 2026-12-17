@@ -77,6 +77,12 @@ const seed = () => ([
 
 let groups = seedGroups();
 let tasks = seed();
+/* 种子仅网页预览：桌面端初始只有默认组、零任务，boot 载入真库后替换；
+   加载失败时内存里也不是种子数据，不会误写覆盖真库 */
+if (window.Nexy && window.Nexy.IS_TAURI){
+  groups = [{ id:'g0', name:'收件箱' }];
+  tasks = [];
+}
 let archiveOpen = false;
 let recentOpen = false;  /* “最近查看”折叠分区是否展开 */
 let detailId = null;   /* 当前打开详情的任务 id（行内展开已移除） */
@@ -289,11 +295,19 @@ function scopeTasks(){
    只动 transform；hover 跟随、离开回选中项。 */
 function attachSlideInd(container, btnSel){
   if (!container) return;
-  const ind = document.createElement('div'); ind.className='slide-ind'; container.prepend(ind);
-  const move = btn => { if(!btn) return; ind.style.height=btn.offsetHeight+'px';
-    ind.style.transform=`translateY(${btn.offsetTop}px)`; ind.style.opacity='1'; };
-  const sel = () => container.querySelector(btnSel+'[aria-selected="true"]');
-  requestAnimationFrame(()=>move(sel()));
-  container.addEventListener('pointerover',e=>{const b=e.target.closest(btnSel); if(b) move(b);});
-  container.addEventListener('pointerleave',()=>move(sel()));
+  /* 同容器只挂一对监听、只留一块指示块：状态存 container._slideInd，
+     重复调用（菜单每次打开）只更新选择器并重新定位，不再叠监听/叠块。 */
+  let st = container._slideInd;
+  if (!st){
+    const ind = document.createElement('div'); ind.className = 'slide-ind';
+    st = container._slideInd = { ind, btnSel };
+    st.sel = () => container.querySelector(st.btnSel + '[aria-selected="true"]');
+    st.move = btn => { if (!btn) return; st.ind.style.height = btn.offsetHeight + 'px';
+      st.ind.style.transform = `translateY(${btn.offsetTop}px)`; st.ind.style.opacity = '1'; };
+    container.addEventListener('pointerover', e => { const b = e.target.closest(st.btnSel); if (b) st.move(b); });
+    container.addEventListener('pointerleave', () => st.move(st.sel()));
+  }
+  st.btnSel = btnSel;
+  if (st.ind.parentNode !== container) container.prepend(st.ind); /* 容器重建后补挂 */
+  requestAnimationFrame(() => st.move(st.sel()));
 }

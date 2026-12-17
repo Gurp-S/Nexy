@@ -175,11 +175,116 @@ ok(md.includes('  - [x] 收集数据'), 'Markdown 子任务勾选');
 ok(md.includes('  > 附上数据'), 'Markdown 备注引用');
 ok(md.includes('- [x] 买牛奶'), 'Markdown 已完成勾选');
 
-// 备份文件名：格式与字典序即时间序
-const n1 = D.backupFileName(new Date(2026, 11, 11, 9, 5, 3).getTime());
-eq(n1, 'nexy-backup-20261211-090503.json', '备份文件名格式');
+// 备份文件名：格式（含毫秒）与字典序即时间序，同秒多次备份不覆盖
+const n1 = D.backupFileName(new Date(2026, 11, 11, 9, 5, 3, 7).getTime());
+eq(n1, 'nexy-backup-20261211-090503007.json', '备份文件名格式含毫秒');
+const n1b = D.backupFileName(new Date(2026, 11, 11, 9, 5, 3, 250).getTime());
+ok(n1 < n1b, '同秒备份靠毫秒分先后、不互相覆盖');
 const n2 = D.backupFileName(new Date(2026, 11, 11, 10, 0, 0).getTime());
 ok(n1 < n2, '备份文件名字典序即时间序');
+
+// normalize 校验：空标题丢弃 / 空组名回退 / id 去重留 ts 大者 / 日期 repeat 校验 / 负数归 0
+const norm2 = D.normalizeSnapshot({
+  updatedAt: -5,
+  groups: [
+    { id: 'g1', name: '', updatedAt: -5 },
+    { id: 'g1', name: '新名', updatedAt: 100 },
+    { id: 'g2', name: '  ' },
+  ],
+  tasks: [
+    { id: 'a', gid: 'g1', title: '' },
+    { id: 'b', gid: 'g1', title: '   ' },
+    { id: 'c', gid: 'g1', title: '留', due: '2026-02-30', startAt: '2026-13-01',
+      snoozeUntil: '2026-12-01', repeat: 'monthly:31', views: -3, remindAt: -1,
+      createdAt: -9, updatedAt: 50 },
+    { id: 'c', gid: 'g1', title: '旧版本', updatedAt: 10 },
+    { id: 'd', gid: 'g2', title: 'x', repeat: 'bogus' },
+    { id: 'e', gid: 'g2', title: 'y', repeat: 'monthly:28' },
+    { id: 'f', gid: 'g2', title: 'z', repeat: 'done:monthly:30', due: '2026-01-31' },
+  ],
+});
+eq(norm2.updatedAt, 0, 'normalize：顶层负 updatedAt 归 0');
+eq(norm2.groups.length, 2, 'normalize：组 id 去重');
+eq(norm2.groups.find(g => g.id === 'g1').name, '新名', 'normalize：组去重留 ts 大者');
+eq(norm2.groups.find(g => g.id === 'g2').name, '未命名分组', 'normalize：空组名回退未命名分组');
+eq(norm2.tasks.map(t => t.id).join(','), 'c,d,e,f', 'normalize：空标题任务丢弃、id 去重');
+const nc = norm2.tasks.find(t => t.id === 'c');
+eq(nc.title, '留', 'normalize：任务去重留 ts 大者');
+eq(nc.due, '', 'normalize：2月30日坏日期丢弃');
+eq(nc.startAt, '', 'normalize：13月坏日期丢弃');
+eq(nc.snoozeUntil, '2026-12-01', 'normalize：合法日期保留');
+eq(nc.repeat, 'monthly:31', 'normalize：monthly:31 锚日保留');
+eq(nc.views, 0, 'normalize：负 views 归 0');
+eq(nc.remindAt, 0, 'normalize：负 remindAt 归 0');
+eq(nc.createdAt, 0, 'normalize：负 createdAt 归 0');
+eq(norm2.tasks.find(t => t.id === 'd').repeat, '', 'normalize：非法 repeat 归空');
+eq(norm2.tasks.find(t => t.id === 'e').repeat, 'monthly', 'normalize：monthly:28 锚日<29 归 plain');
+eq(norm2.tasks.find(t => t.id === 'f').repeat, 'done:monthly:30', 'normalize：done:monthly:30 保留');
+
+// merge 判等忽略顺序与顶层 updatedAt：只差这两样不算变更
+const ordA = {
+  updatedAt: 999, groups: [g0, { id: 'g1', name: '开发', fixed: false, updatedAt: 5 }],
+  tasks: [mkT('a', '甲', 100), mkT('b', '乙', 100, 'g1')], tombstones: {},
+};
+const ordB = {
+  updatedAt: 1, groups: [{ id: 'g1', name: '开发', fixed: false, updatedAt: 5 }, g0],
+  tasks: [mkT('b', '乙', 100, 'g1'), mkT('a', '甲', 100)], tombstones: {},
+};
+const ordM = D.mergeSnapshots(ordA, ordB, 1000);
+eq(ordM.localChanged, false, 'merge 判等：顺序/顶层 ts 不同本机不算变更');
+eq(ordM.remoteChanged, false, 'merge 判等：顺序/顶层 ts 不同远端不算变更');
+
+// equal-ts 内容不同：规范串字典序 tie-break，两边合并收敛到同一份
+const tieA = { updatedAt: 100, groups: [g0], tasks: [mkT('a', '甲', 100)], tombstones: {} };
+const tieB = { updatedAt: 100, groups: [g0], tasks: [mkT('a', '乙', 100)], tombstones: {} };
+const tieAB = D.mergeSnapshots(tieA, tieB, 1000);
+const tieBA = D.mergeSnapshots(tieB, tieA, 1000);
+eq(tieAB.tasks[0].title, tieBA.tasks[0].title, 'equal-ts tie-break：双向合并结果一致（收敛）');
+eq(tieAB.tasks[0].title, '甲', 'equal-ts tie-break：规范串字典序大者胜出');
+const tieAgain = D.mergeSnapshots(
+  { updatedAt: tieAB.updatedAt, groups: tieAB.groups, tasks: tieAB.tasks, tombstones: tieAB.tombstones },
+  tieB, 1000);
+eq(tieAgain.localChanged, false, 'equal-ts tie-break：收敛后再合并本机不变');
+
+// reconcileFullReplace：撤销/导入 diff bump、在场清墓碑、消失记墓碑
+const recOld = {
+  groups: [{ id: 'g0', name: '收件箱', fixed: false, updatedAt: 100 }],
+  tasks: [mkT('a', '旧标题', 100), mkT('b', '将被删', 100)],
+};
+const recNew = {
+  groups: [{ id: 'g0', name: '收件箱', fixed: false, updatedAt: 100 }],
+  tasks: [mkT('a', '新标题', 100), mkT('c', '复活的', 10)],
+};
+const rec = D.reconcileFullReplace(recOld, recNew, { groups: {}, tasks: { c: 500 } }, 1000);
+eq(rec.tasks.find(t => t.id === 'a').updatedAt, 1000, 'reconcile：diff 记录 bump 到 now');
+eq(rec.tasks.find(t => t.id === 'c').updatedAt, 1000, 'reconcile：复活记录 bump 过墓碑');
+eq(rec.tombstones.tasks.c, undefined, 'reconcile：在场清墓碑');
+eq(rec.tombstones.tasks.b, 1000, 'reconcile：消失记录记墓碑');
+eq(rec.groups[0].updatedAt, 100, 'reconcile：内容相同不 bump');
+const recSame = D.reconcileFullReplace(recOld, JSON.parse(JSON.stringify(recOld)), {}, 1000);
+eq(recSame.tasks[0].updatedAt, 100, 'reconcile：整份相同不 bump');
+eq(Object.keys(recSame.tombstones.tasks).length, 0, 'reconcile：整份相同不记墓碑');
+const recRes = D.reconcileFullReplace(
+  { groups: [g0], tasks: [] }, { groups: [g0], tasks: [mkT('a', 'x', 100)] },
+  { groups: {}, tasks: { a: 500 } }, 400);
+eq(recRes.tasks[0].updatedAt, 501, 'reconcile：now 小于墓碑时 bump 到墓碑+1');
+eq(recOld.tasks[0].title, '旧标题', 'reconcile：不污染入参');
+
+// 活动日志集合并：id 键 / 旧条目 at|actor|text / 清空防复活
+const actA = [
+  { id: '1', at: 100, actor: 'human', text: '旧文案' },
+  { at: 50, actor: 'agent', text: '旧条目' },
+];
+const actB = [
+  { id: '1', at: 120, actor: 'human', text: '新文案' },
+  { at: 50, actor: 'agent', text: '旧条目' },
+  { id: '2', at: 130, actor: 'agent', text: 'Agent 写的' },
+];
+const actM = D.mergeActivityLogs(actA, actB, 0);
+eq(actM.length, 3, '活动日志合并：id 与旧条目键去重取并集');
+eq(actM.find(e => e.id === '1').text, '新文案', '活动日志合并：同 id 留 at 大者');
+eq(D.mergeActivityLogs(actA, actB, 110).length, 2, '活动日志合并：清空水位前的条目丢弃');
+eq(D.mergeActivityLogs(actM, actA, 200).length, 0, '活动日志合并：清空后旧条目不复活');
 
 if (failures.length) {
   for (const f of failures) console.error(`错误：${f}`);

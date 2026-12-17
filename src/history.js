@@ -10,15 +10,38 @@
    弹窗开着时不抢键；看板内同套键作用于卡片。
    ============================================================ */
 let activityLog = [];
+let _activityClearedAt = 0; /* 清空水位：at<=此值的条目合并回来也丢弃，防复活 */
+let _activityChain = Promise.resolve(); /* 串行链：写前重读合并按序执行不交错 */
 let _undoStack = [], _redoStack = [], _lastHistKey = '', _lastHistAt = 0;
 const _cloneData = () => JSON.parse(JSON.stringify({ groups, tasks }));
-function _saveActivity(){
-  if (window.NexyStore && window.NexyStore.saveActivity)
-    window.NexyStore.saveActivity(activityLog).catch(() => {});
+const _activityId = () => 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+function _mergeActivityLocal(a, b){
+  const D = window.NexyDataSafety;
+  if (D && D.mergeActivityLogs) return D.mergeActivityLogs(a, b, _activityClearedAt);
+  return (Array.isArray(b) ? b : a || []).slice(-200);
+}
+function _saveActivity(opts){
+  const snapshot = activityLog.slice();
+  const o = opts || {};
+  if (o.clear) o.clearedAt = _activityClearedAt;
+  _activityChain = _activityChain.then(async () => {
+    if (!(window.NexyStore && window.NexyStore.saveActivity)) return;
+    /* store 写前重读并集合并，返回合并结果；与当前内存再并一次，
+       不覆盖排队期间新记的条目，清空水位防旧条目复活 */
+    const merged = await window.NexyStore.saveActivity(snapshot, o);
+    if (Array.isArray(merged)) activityLog = _mergeActivityLocal(merged, activityLog);
+    renderActivityLog();
+  }).catch(() => {});
   renderActivityLog();
+  return _activityChain;
 }
 function logActivity(text, actor){
-  activityLog.push({ at: Date.now(), actor: actor || 'human', text: String(text || '') });
+  activityLog.push({
+    id: _activityId(),
+    /* 清空后同毫秒新记的条目 at 必须越过水位，否则被防复活误吞 */
+    at: Math.max(Date.now(), _activityClearedAt ? _activityClearedAt + 1 : 0),
+    actor: actor || 'human', text: String(text || ''),
+  });
   if (activityLog.length > 200) activityLog = activityLog.slice(-200);
   _saveActivity();
 }
@@ -43,7 +66,14 @@ function recordHistory(label, opts){
   } else logActivity(label, o.actor);
 }
 function _applySnap(snap){
-  groups = snap.groups; tasks = snap.tasks;
+  /* 撤销/重做全量替换先对账：diff bump、在场清墓碑、消失记墓碑，
+     否则同步合并会把撤销结果打回/把已删记录复活 */
+  if (typeof reconcileFullReplaceData === 'function'){
+    const r = reconcileFullReplaceData(snap.groups, snap.tasks);
+    groups = r.groups; tasks = r.tasks;
+  } else {
+    groups = snap.groups; tasks = snap.tasks;
+  }
   if (!groups.some(g => g.id === activeGid)) activeGid = groups.length ? groups[0].id : 'g0';
   if (currentView.type === 'group' && !groups.some(g => g.id === currentView.gid))
     currentView = { type: 'smart' };
@@ -90,9 +120,16 @@ function renderActivityLog(){
 }
 async function loadActivityLog(){
   try {
-    if (window.NexyStore && window.NexyStore.loadActivity){
+    if (window.NexyStore && window.NexyStore.loadActivityState){
+      const st = await window.NexyStore.loadActivityState();
+      if (st && Number(st.clearedAt) > _activityClearedAt)
+        _activityClearedAt = Number(st.clearedAt);
+      /* 启动合并：与内存已有条目（加载完成前记的）集合并，不整表替换丢条目 */
+      if (st && Array.isArray(st.list))
+        activityLog = _mergeActivityLocal(st.list, activityLog);
+    } else if (window.NexyStore && window.NexyStore.loadActivity){
       const v = await window.NexyStore.loadActivity();
-      if (Array.isArray(v)) activityLog = v.filter(e => e && e.text).slice(-200);
+      if (Array.isArray(v)) activityLog = _mergeActivityLocal(v, activityLog);
     }
   } catch (_) {}
   renderActivityLog();
@@ -100,7 +137,10 @@ async function loadActivityLog(){
 document.addEventListener('click', e => {
   const act = e.target.closest && e.target.closest('[data-act="clear-activity"]');
   if (!act) return;
-  activityLog = []; _saveActivity(); toast('活动日志已清空');
+  _activityClearedAt = Date.now(); /* 水位先行：并发旧条目合并回来也丢弃 */
+  activityLog = [];
+  _saveActivity({ clear: true });
+  toast('活动日志已清空');
 });
 loadActivityLog();
 

@@ -33,6 +33,12 @@ async function setOpen(v){
   const gen = ++dockGen;
   closeStatusPop();
   if (v){
+    /* 展开时同步材质：隐藏期间 Win11 亚克力可能被系统回收/主题已变，
+       先按当前设置重挂材质再扩窗，避免展开瞬间灰块/材质漂移。 */
+    if (typeof applyMaterial === 'function'){
+      try { await applyMaterial(); } catch (_) {}
+      if (gen !== dockGen || !openState) return;
+    }
     /* 先把窗口一次扩到 260（面板仍收起态 translateX+opacity0、rail 贴右缘），
        落定后下一帧再加 .open 跑弹簧，transition 目标全程不变。 */
     if (window.Nexy && window.Nexy.IS_TAURI){
@@ -51,6 +57,8 @@ async function setOpen(v){
       requestAnimationFrame(() => document.getElementById('addInput').focus({preventScroll:true}));
     }
   } else {
+    /* 收起清详情编辑标志（不清备注防抖定时器：未落盘备注仍要存） */
+    detailNoteEditing = false; detailTitleEditing = false;
     cancelAutoCollapse();
     closeViewMenu();
     closeCandPop();
@@ -115,10 +123,12 @@ const railEl = document.getElementById('rail');
 /* ============================================================
    自动收起：鼠标离开整个窗口 500ms 后收起，移回则取消。
    保护：编辑中、3 秒内刚打过字、有弹窗打开
-   （状态小弹窗/日历/删除确认/组菜单）、拖拽/按下鼠标时不收起。
+   （状态小弹窗/日历/删除确认/组菜单）、拖拽/按下鼠标、更新中时不收起。
    Esc 与托盘菜单仍可收起（备用）。
    ============================================================ */
 let autoCollapseTimer = 0, mouseOutside = false, pointerDown = false;
+let updateBusy = false;   /* 检查/下载/安装更新中：挡自动收起、防重复点 */
+let imeComposing = false; /* IME 组字中：看板输入挡收起（组字不触发 input） */
 document.addEventListener('mousedown', () => { pointerDown = true; }, true);
 document.addEventListener('mouseup', () => { pointerDown = false; }, true);
 /* pointerDown 卡住的 bug：标题栏拖窗口时在窗外松手，document 收不到 mouseup，
@@ -131,16 +141,16 @@ function cancelAutoCollapse(){ if (autoCollapseTimer){ clearTimeout(autoCollapse
 function autoCollapseBlocked(){
   /* 用户 2026-12-14 定：只有详情打开时不自动收起；其余一律不挡。
      2026-12-16 修订：看板搜索框打字时面板消失——看板开着且正在输入
-     （焦点在看板输入框/3 秒内打过字/搜索框有内容）时挡收起。 */
+     时挡收起；后收窄为只挡近 3 秒打字 + IME 组字，焦点/残留文本
+     不永久挡（否则看板永远收不回去）。 */
   if (detailId) return true;
+  if (pointerDown) return true; /* 按住拖拽/拖窗中不收（卡住清零见上方兜底） */
+  if (updateBusy) return true;
   if (typeof boardOpen !== 'undefined' && boardOpen){
-    const ae = document.activeElement;
-    const boardView = document.getElementById('boardView');
-    if (ae && boardView && boardView.contains(ae) &&
-        (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return true;
+    /* 看板焦点/搜索框残留文本不永久挡收起（焦点还在、字没删也照收），
+       只挡近 3 秒打过字 + IME 组字中，防打字打一半面板消失。 */
+    if (imeComposing) return true;
     if (Date.now() - lastTypingAt < 3000) return true;
-    const add = document.getElementById('boardAdd');
-    if (add && add.value.trim()) return true;
   }
   return false;
 }
@@ -148,6 +158,8 @@ function autoCollapseBlocked(){
 document.addEventListener('input', e => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) lastTypingAt = Date.now();
 }, true);
+document.addEventListener('compositionstart', () => { imeComposing = true; lastTypingAt = Date.now(); }, true);
+document.addEventListener('compositionend', () => { imeComposing = false; lastTypingAt = Date.now(); }, true);
 function scheduleAutoCollapse(delay){
   cancelAutoCollapse();
   autoCollapseTimer = setTimeout(() => {
@@ -293,15 +305,21 @@ document.addEventListener('keydown', e => {
   tip.setAttribute('role', 'tooltip');
   document.body.appendChild(tip);
   let timer = 0, current = null;
+  const hide = () => { clearTimeout(timer); current = null; tip.classList.remove('show'); };
   const convert = root => {
     const els = root.querySelectorAll ? root.querySelectorAll('[title]') : [];
     els.forEach(el => {
       const t = el.getAttribute('title');
       if (!t) return;
+      const prevTip = el.dataset.tip;
       el.dataset.tip = t;
       el.removeAttribute('title');
-      if (!el.getAttribute('aria-label') && el.tagName === 'BUTTON')
-        el.setAttribute('aria-label', t);
+      /* aria-label 随 title 同步：仅当它缺失或正是上次由 title 同步的值时
+         才覆盖，作者手写的更具体 aria-label（如「重命名分组 X」）不动。 */
+      if (el.tagName === 'BUTTON'){
+        const aria = el.getAttribute('aria-label');
+        if (!aria || aria === prevTip) el.setAttribute('aria-label', t);
+      }
     });
   };
   convert(document);
@@ -310,14 +328,15 @@ document.addEventListener('keydown', e => {
       if (m.type === 'attributes' && m.target.getAttribute('title')) convert(m.target.parentNode || document);
       m.addedNodes && m.addedNodes.forEach(n => { if (n.nodeType === 1) convert(n.parentNode || n); });
     }
+    /* 悬停目标被摘除（重绘/删除行）：提示立即隐藏，不悬空残留 */
+    if (current && !current.isConnected) hide();
   }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['title'] });
-  const hide = () => { clearTimeout(timer); current = null; tip.classList.remove('show'); };
   document.addEventListener('mouseover', e => {
     const el = e.target.closest && e.target.closest('[data-tip]');
     if (!el || el === current) return;
     hide(); current = el;
     timer = setTimeout(() => {
-      if (current !== el) return;
+      if (current !== el || !el.isConnected) return; /* 显示前校验目标还在 DOM */
       tip.textContent = el.dataset.tip;
       tip.classList.add('show');
       const r = el.getBoundingClientRect();
@@ -336,18 +355,36 @@ document.addEventListener('keydown', e => {
 })();
 
 /* 全屏任意拖动：面板/看板空白区按住拖动整窗（阈值 6px 区分点击）。
-   交互元素（按钮/输入/任务行/卡片/滑杆等）不触发，保留原手势。 */
+   交互元素（按钮/输入/任务行/卡片/滑杆/各浮层等）不触发，保留原手势。
+   pointerdown 即 setPointerCapture：拖出窗口外 move/up 仍回本元素，
+   不再丢 pointerup 卡死；move 查 buttons&1 兜底漏掉的松手；
+   pointercancel/窗口失焦清理；拖动后一次性 capture 拦截吞掉随之
+   而来的 click（350ms 自摘，防误触空白区下的点击目标）。 */
 (() => {
   let fd = null;
-  const interactive = t => t.closest('button,input,textarea,select,a,.task,.board-card,.sub-row,.seg2,.slider,.sw,.hk,.mini-btn,.icon-btn,.composer,.detail-side,.pop,.view-menu,.cand-pop,.gmenu');
+  const interactive = t => t.closest('button,input,textarea,select,a,.task,.board-card,.sub-row,.seg2,.slider,.sw,.hk,.mini-btn,.icon-btn,.composer,.detail-side,.pop,.view-menu,.cand-pop,.gmenu,.rz,.sb,.st-pop,.confirm-pop,.cal-pop,.board-tag-pop,.gesture-guide,.board-composer');
+  const swallowClick = () => {
+    const kill = ev => { ev.preventDefault(); ev.stopPropagation(); cleanup(); };
+    const cleanup = () => document.removeEventListener('click', kill, true);
+    document.addEventListener('click', kill, true);
+    setTimeout(cleanup, 350);
+  };
+  const endFd = (e, swallow) => {
+    if (!fd || (e && e.pointerId !== fd.id)) return;
+    const d = fd; fd = null;
+    try { d.el.releasePointerCapture(d.id); } catch (_) {}
+    if (d.moved && swallow) swallowClick();
+  };
   document.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !openState) return;
     if (!e.target.closest('.panel,.board-view')) return;
     if (interactive(e.target)) return;
-    fd = { id: e.pointerId, sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY, moved: false };
+    fd = { id: e.pointerId, el: e.target, sx: e.screenX, sy: e.screenY, lx: e.screenX, ly: e.screenY, moved: false };
+    try { e.target.setPointerCapture(e.pointerId); } catch (_) {}
   }, true);
   document.addEventListener('pointermove', e => {
     if (!fd || e.pointerId !== fd.id) return;
+    if (!(e.buttons & 1)){ endFd(e, true); return; } /* 松手事件漏了：按取消收尾 */
     if (!fd.moved && Math.hypot(e.screenX - fd.sx, e.screenY - fd.sy) < 6) return;
     fd.moved = true;
     const dx = e.screenX - fd.lx, dy = e.screenY - fd.ly;
@@ -355,31 +392,83 @@ document.addEventListener('keydown', e => {
     if ((dx || dy) && window.Nexy && window.Nexy.IS_TAURI)
       window.Nexy.invoke('move_window_free', { dx, dy }).catch(() => {});
   }, true);
-  const endFd = e => {
-    if (!fd || e.pointerId !== fd.id) return;
-    const moved = fd.moved; fd = null;
-    if (moved){ e.preventDefault(); e.stopPropagation(); }
-  };
-  document.addEventListener('pointerup', endFd, true);
-  document.addEventListener('pointercancel', endFd, true);
+  document.addEventListener('pointerup', e => endFd(e, true), true);
+  document.addEventListener('pointercancel', e => endFd(e, false), true);
+  window.addEventListener('blur', () => endFd(null, false));
 })();
 
-/* 检查更新：Tauri updater 查 GitHub Release latest.json，有新版下载安装并重启 */
+/* Rust 侧唤起（托盘/单实例二次启动）发 dock:show：前端同步展开状态，
+   防窗口已显示但 openState 仍 false、面板不可见。 */
+window.addEventListener('dock:show', () => setOpen(true));
+if (window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen)
+  window.__TAURI__.event.listen('dock:show', () => setOpen(true)).catch(() => {});
+
+/* 检查更新：Tauri updater 查 GitHub Release latest.json。
+   发现新版先弹确认浮层，用户点头才下载；download_and_install 传
+   Channel 报下载进度；重启前 flushPendingSave 落盘未存编辑；
+   updateBusy 全程挡自动收起 + 防重复点；错误按阶段（检查/下载/
+   安装/重启）给文案，不再一律「检查失败」。 */
 document.addEventListener('click', async e => {
   const btn = e.target.closest('[data-act="check-update"]');
-  if (!btn) return;
+  if (!btn || updateBusy) return;
   const state = document.getElementById('updateState');
-  if (!(window.Nexy && window.Nexy.IS_TAURI)){ if (state) state.textContent = '网页预览不支持更新'; return; }
+  const say = t => { if (state) state.textContent = t; };
+  if (!(window.Nexy && window.Nexy.IS_TAURI)){ say('网页预览不支持更新'); return; }
+  updateBusy = true;
   btn.disabled = true;
-  if (state) state.textContent = '正在检查…';
+  const done = () => { updateBusy = false; btn.disabled = false; };
+  say('正在检查…');
+  let upd;
   try {
-    const upd = await window.Nexy.invoke('plugin:updater|check');
-    if (!upd){ if (state) state.textContent = '已是最新版本'; return; }
-    if (state) state.textContent = '发现新版本 ' + upd.version + '，正在下载…';
-    await window.Nexy.invoke('plugin:updater|download_and_install', { rid: upd.rid });
-    if (state) state.textContent = '安装完成，正在重启…';
-    await window.Nexy.invoke('plugin:process|restart');
+    upd = await window.Nexy.invoke('plugin:updater|check');
   } catch (err) {
-    if (state) state.textContent = '检查失败：' + String(err).slice(0, 60);
-  } finally { btn.disabled = false; }
+    say('检查失败：' + String(err).slice(0, 60));
+    done(); return;
+  }
+  if (!upd){ say('已是最新版本'); done(); return; }
+  say('发现新版本 ' + upd.version);
+  const install = async () => {
+    let stage = 'download';
+    try {
+      say('正在下载 ' + upd.version + '…');
+      const ch = new window.__TAURI__.core.Channel();
+      let total = 0, got = 0;
+      ch.onmessage = msg => {
+        const ev = msg && msg.event, data = (msg && msg.data) || {};
+        if (ev === 'Started'){ total = Number(data.contentLength) || 0; }
+        else if (ev === 'Progress'){
+          got += Number(data.chunkLength) || 0;
+          say(total ? '正在下载 ' + upd.version + '… ' + Math.min(100, Math.round(got / total * 100)) + '%'
+                    : '正在下载 ' + upd.version + '… ' + (got / 1048576).toFixed(1) + ' MB');
+        } else if (ev === 'Finished'){ stage = 'install'; say('下载完成，正在安装…'); }
+      };
+      await window.Nexy.invoke('plugin:updater|download_and_install', { rid: upd.rid, onEvent: ch });
+      stage = 'restart';
+      say('安装完成，正在重启…');
+      if (typeof flushPendingSave === 'function') await flushPendingSave();
+      await window.Nexy.invoke('plugin:process|restart');
+    } catch (err) {
+      const label = stage === 'download' ? '下载失败' : stage === 'install' ? '安装失败' : '重启失败';
+      say(label + '：' + String(err).slice(0, 60));
+      done();
+    }
+  };
+  if (typeof openConfirmPop === 'function'){
+    let started = false;
+    openConfirmPop({
+      container: document.getElementById('panel'),
+      title: '发现新版本 ' + upd.version + '，下载并安装？',
+      confirmText: '更新',
+      onConfirm: () => { started = true; install(); },
+    });
+    /* 取消/Esc/点外关闭确认浮层时复位忙碌态（openConfirmPop 无取消回调，轮询兜底） */
+    const watch = setInterval(() => {
+      if (started){ clearInterval(watch); return; }
+      if (typeof confirmPopEl === 'undefined' || !confirmPopEl){
+        clearInterval(watch);
+        say('已取消更新（新版本 ' + upd.version + '）');
+        done();
+      }
+    }, 300);
+  } else install();
 });

@@ -36,13 +36,18 @@
       };
     },
   } : null);
-  let sqlFailed = false;
+  /* 加载失败 ≠ 空库：桌面端（有 SQL 桥）loadAll 失败抛错并置 loadFailed，
+     普通 saveAll 拦截（防种子/空数据覆盖真库），只有 markFullReplace
+     的全量覆盖（导入/恢复）放行且成功后清 loadFailed。
+     网页预览（无 SQL 桥）才走 localStorage 种子/兜底。 */
+  let loadFailed = false;
+  const isLoadFailed = () => loadFailed;
   /* 网页预览兜底（2026-12-11 流程：前端先网页端验证）：
      无 Tauri/SQLite 时数据与设置存 localStorage，刷新不丢；
      桌面端走 SQLite。旧 localStorage 数据首次进 SQLite 时迁移
      （见 loadAll/loadSettingsInner），不丢用户已有任务与设置。 */
   const WEB_KEY = 'nexy-web-data-v1';
-  const isWeb = () => !sqlBridge || sqlFailed;
+  const isWeb = () => !sqlBridge;
   function webRead(){
     try { return JSON.parse(localStorage.getItem(WEB_KEY) || 'null'); } catch (_) { return null; }
   }
@@ -110,7 +115,7 @@
      并发调用共用同一 Promise；失败清备忘，下次调用可重试。 */
   let openPromise = null;
   function open() {
-    if (!sqlBridge || sqlFailed) return Promise.resolve(null);
+    if (!sqlBridge) return Promise.resolve(null); /* 网页预览 */
     if (db) return Promise.resolve(db);
     if (!openPromise){
       openPromise = (async () => {
@@ -120,11 +125,11 @@
         db = d;
         return d;
       })().catch(e => {
-        /* SQL 桥不可用：回落 localStorage 兜底，不让桌面端丢数据/白屏 */
-        console.warn('sqlite open failed, falling back to localStorage', e);
-        sqlFailed = true;
+        /* 桌面端打开失败不回落 localStorage（那会把种子当真数据写回去）：
+           抛错给调用方，loadAll 置 loadFailed；清备忘，下次可重试恢复 */
+        console.warn('sqlite open failed', e);
         openPromise = null;
-        return null;
+        throw e;
       });
     }
     return openPromise;
@@ -187,8 +192,19 @@
 
   async function loadAll() {
     if (isWeb()) return webData();
+    try {
+      return await loadAllDesktop();
+    } catch (e) {
+      /* 加载失败 ≠ 空库：置 loadFailed 拦截普通保存，抛错给 boot 报错；
+         清掉可能残留的 full 标记，防普通 persist 借道全量覆盖真库 */
+      loadFailed = true;
+      forceFullSave = false;
+      throw e;
+    }
+  }
+  async function loadAllDesktop() {
     const d = await open();
-    if (!d) return webData(); /* SQL 桥失败回落 localStorage */
+    if (!d) throw new Error('桌面数据库不可用');
 
     /* 三表并行 select：启动不再串行等三次往返。 */
     const [groupRows, rows, frows] = await Promise.all([
@@ -203,13 +219,21 @@
       const legacy = webData();
       if (legacy && legacy.groups.length){
         markFullReplace();
-        try { await saveAll(legacy.groups, legacy.tasks); }
-        catch (e) { console.warn('legacy localStorage migration failed', e); }
+        await saveAll(legacy.groups, legacy.tasks); /* 迁移失败抛错置 loadFailed，不假装已迁 */
+        loadFailed = false;
         return legacy;
       }
+      if (!rows.length){
+        /* 真空库：如实返回空（与加载失败区分），boot 只建默认组增量落盘；
+           播种空快照，后续保存走增量 diff 不清表 */
+        seedSavedRows([], [], frows);
+        loadFailed = false;
+        return { groups: [], tasks: [] };
+      }
+      /* 组空但有孤儿任务：落到下面正常映射，boot 建默认组并归拢，不丢任务 */
     }
     const groups = groupRows.map(g => ({
-      id: g.id, name: g.name, fixed: !!g.fixed, updatedAt: Number(g.updated_at) || 0,
+      id: g.id, name: g.name, fixed: !!g.fixed, updatedAt: Math.max(0, Number(g.updated_at) || 0),
     }));
     /* 文件按 task_id 先建 Map 分组：O(n+f)，不再每任务全扫 frows。 */
     const filesByTask = new Map();
@@ -228,13 +252,13 @@
       // 保留创建时间：没有它 saveAll 只能每次都写 Date.now()。
       // 旧库里 created_at 可能为 0（历史数据），此时用 0 表示“未知”，
       // saveAll 会在第一次保存时补一个时间戳，此后不再改写。
-      createdAt: t.created_at ? Number(t.created_at) : 0,
+      createdAt: Math.max(0, Number(t.created_at) || 0),
       // 截止日期 / 优先级 / 完成时间：旧库行缺列时由迁移补默认值，
       // 这里再兜底一次，保证内存对象三列永远有值。
       // 优先级 0=无、1=高、2=中、3=低，缺值默认 2（中）。
       due: t.due || '',
       priority: t.priority == null ? 2 : +t.priority,
-      completedAt: Number(t.completed_at) || 0,
+      completedAt: Math.max(0, Number(t.completed_at) || 0),
       completedBy: t.completed_by === 'agent' ? 'agent' : 'human',
       source: t.source || 'user',
       preview: t.preview || '',          // JSON 字符串：{ steps: [...] }
@@ -250,18 +274,19 @@
             done: !!x.done,
             due: x.due || '',
             priority: [1, 2, 3].includes(+x.priority) ? +x.priority : 2,
-            completedAt: Number(x.completedAt) || 0,
+            completedAt: Math.max(0, Number(x.completedAt) || 0),
             completedBy: x.completedBy === 'agent' ? 'agent' : 'human',
           })).filter(x => x.id && x.title) : [];
         } catch (_) { return []; }
       })(),
       sequential: !!t.sequential,
-      views: Number(t.views) || 0,
-      noveltyBonus: Number(t.novelty_bonus) || 0,
-      remindAt: Number(t.remind_at) || 0,
-      remindedAt: Number(t.reminded_at) || 0,
-      repeat: t.repeat || '',
-      updatedAt: Number(t.updated_at) || 0,
+      views: Math.max(0, Number(t.views) || 0),
+      noveltyBonus: Math.max(0, Number(t.novelty_bonus) || 0),
+      remindAt: Math.max(0, Number(t.remind_at) || 0),
+      remindedAt: Math.max(0, Number(t.reminded_at) || 0),
+      repeat: (window.NexyCapture && window.NexyCapture.normalizeRepeat)
+        ? window.NexyCapture.normalizeRepeat(t.repeat) : (t.repeat || ''),
+      updatedAt: Math.max(0, Number(t.updated_at) || 0),
       startAt: /^\d{4}-\d{2}-\d{2}$/.test(t.start_at || '') ? t.start_at : '',
       snoozeUntil: /^\d{4}-\d{2}-\d{2}$/.test(t.snooze_until || '') ? t.snooze_until : '',
       tags: normTags(t.tags),
@@ -281,7 +306,7 @@
        以哨兵值登记，首次保存时会被 diff 出删除，口径与旧
        全量 prune 一致，不会永久残留。 */
     seedSavedRows(groups, tasks, frows);
-
+    loadFailed = false;
     return { groups, tasks };
   }
 
@@ -319,12 +344,14 @@
      任务对象本身，下次保存沿用同一值不再改写。 */
   function normalizeTasks(tasks, now) {
     for (const t of tasks) {
-      if (!t.createdAt) t.createdAt = now;
-      if (t.done && !t.completedAt) t.completedAt = now;
+      if (!(Number(t.createdAt) > 0)) t.createdAt = now;
+      if (t.done && !(Number(t.completedAt) > 0)) t.completedAt = now;
       if (!t.done) t.completedAt = 0;
       if (![0, 1, 2, 3].includes(+t.priority)) t.priority = 2;
       if (!(Number(t.views) >= 0)) t.views = 0;
       if (!(Number(t.noveltyBonus) >= 0)) t.noveltyBonus = 0;
+      if (!(Number(t.remindAt) >= 0)) t.remindAt = 0;
+      if (!(Number(t.remindedAt) >= 0)) t.remindedAt = 0;
       t.completedBy = t.completedBy === 'agent' ? 'agent' : 'human';
       t.repeat = typeof t.repeat === 'string' ? t.repeat : '';
       t.startAt = /^\d{4}-\d{2}-\d{2}$/.test(t.startAt || '') ? t.startAt : '';
@@ -350,19 +377,26 @@
         id, name: String(g.name == null ? '' : g.name),
         sort: i, fixed: g.fixed ? 1 : 0,
       };
-      let updatedAt = Number(g.updatedAt) || 0;
+      let updatedAt = Math.max(0, Number(g.updatedAt) || 0);
       if (!seeding){
         if (forceFullSave || !savedRows){
           if (!updatedAt) updatedAt = now;
         } else {
           const prevStr = savedRows.groups.get(id);
-          let changed = !prevStr;
-          if (prevStr){
-            try { const p = JSON.parse(prevStr); delete p.updatedAt;
-              changed = JSON.stringify(p) !== JSON.stringify(base);
-            } catch (_) { changed = true; }
+          if (!prevStr){
+            if (!updatedAt) updatedAt = now; /* 新组：预置 ts 保留（导入/合并），否则 now */
+          } else {
+            /* 比较排除 sort：纯重排不 bump updatedAt（顺序是本机偏好，
+               不该在合并里赢过别台的内容编辑） */
+            try {
+              const p = JSON.parse(prevStr);
+              const prevTs = Math.max(0, Number(p.updatedAt) || 0);
+              delete p.updatedAt; delete p.sort;
+              const cmp = Object.assign({}, base); delete cmp.sort;
+              if (JSON.stringify(p) !== JSON.stringify(cmp))
+                updatedAt = Math.max(now, prevTs + 1, updatedAt);
+            } catch (_) { updatedAt = Math.max(now, updatedAt); }
           }
-          if (changed) updatedAt = now;
         }
         g.updatedAt = updatedAt;
       }
@@ -378,26 +412,38 @@
         agentSession: t.agentSession || '',
         subtasks: JSON.stringify(Array.isArray(t.subtasks) ? t.subtasks : []),
         sequential: t.sequential ? 1 : 0,
-        views: Number(t.views) || 0, noveltyBonus: Number(t.noveltyBonus) || 0,
+        views: Math.max(0, Number(t.views) || 0), noveltyBonus: Number(t.noveltyBonus) || 0,
         remindAt: Number(t.remindAt) || 0, remindedAt: Number(t.remindedAt) || 0,
-        completedBy: t.completedBy, repeat: t.repeat || '', startAt: t.startAt || '', snoozeUntil: t.snoozeUntil || '', tags: JSON.stringify(normTags(t.tags)),
+        completedBy: t.completedBy, repeat: (window.NexyCapture && window.NexyCapture.normalizeRepeat)
+        ? window.NexyCapture.normalizeRepeat(t.repeat) : (t.repeat || ''), startAt: t.startAt || '', snoozeUntil: t.snoozeUntil || '', tags: JSON.stringify(normTags(t.tags)),
       };
-      /* 记录级更新时间：内容有变才刷新（内容比较剔除 updatedAt），
-         供多设备合并 LWW；未变行保留原 updatedAt，不制造无意义的新版本 */
+      /* 记录级更新时间：内容有变才刷新，供多设备合并 LWW；未变保留原值。
+         比较排除 sort/views/remindedAt（重排/看详情/提醒已弹都不是内容
+         编辑，不该赢过别台真编辑）；附件摘要 _fd 进比较（附件增删改
+         名/路径/缺失都 bump，checked 本机 stat 状态不进）。
+         _fd 只存快照串供下次比较，buildBatch 发行前剥掉不进 Rust。 */
       const tid = String(t.id);
-      let tUpdated = Number(t.updatedAt) || 0;
+      const _fd = JSON.stringify((t.files || []).map(f =>
+        [f.name || '', f.size || '', f.path || '', f.missing ? 1 : 0]));
+      let tUpdated = Math.max(0, Number(t.updatedAt) || 0);
       if (!seeding && !forceFullSave){
         const prevStr = savedRows && savedRows.tasks.get(tid);
         if (prevStr){
-          try { const p = JSON.parse(prevStr); delete p.updatedAt;
-            if (JSON.stringify(p) !== JSON.stringify(base)) tUpdated = now;
-          } catch (_) { tUpdated = now; }
+          try {
+            const p = JSON.parse(prevStr);
+            const prevTs = Math.max(0, Number(p.updatedAt) || 0);
+            delete p.updatedAt; delete p.sort; delete p.views; delete p.remindedAt;
+            const cmp = Object.assign({}, base, { _fd });
+            delete cmp.sort; delete cmp.views; delete cmp.remindedAt;
+            if (JSON.stringify(p) !== JSON.stringify(cmp))
+              tUpdated = Math.max(now, prevTs + 1, tUpdated);
+          } catch (_) { tUpdated = Math.max(now, tUpdated); }
         } else if (!tUpdated) tUpdated = now;
         t.updatedAt = tUpdated;
       } else if (!seeding && !tUpdated){
         tUpdated = now; t.updatedAt = tUpdated;
       }
-      tRows.set(tid, Object.assign(base, { updatedAt: tUpdated }));
+      tRows.set(tid, Object.assign(base, { updatedAt: tUpdated, _fd }));
       (t.files || []).forEach((f, fi) => {
         // 文件 id 带下标：同任务重复添加同名同路径也不撞主键（旧口径）。
         const fid = t.id + ':' + f.name + ':' + (f.path || '') + ':' + fi;
@@ -447,25 +493,29 @@
      （Rust 事务内清表重插）；增量时只发脏行 + 删除 id。 */
   function buildBatch(rows, full) {
     const cur = rowStrings(rows);
+    /* _fd 是 JS 侧比较摘要，不进 Rust TaskRow */
+    const stripFd = r => { const c = Object.assign({}, r); delete c._fd; return c; };
     if (full || !savedRows) {
       return {
         batch: {
           full: true,
-          groups: [...rows.groups.values()], tasks: [...rows.tasks.values()],
+          groups: [...rows.groups.values()],
+          tasks: [...rows.tasks.values()].map(stripFd),
           files: [...rows.files.values()],
           deleteGroupIds: [], deleteTaskIds: [], deleteFileIds: [],
         },
         cur,
       };
     }
-    const diff = (curMap, prevMap, rowMap) => {
+    const diff = (curMap, prevMap, rowMap, strip) => {
       const upserts = [], deletes = [];
-      for (const [id, s] of curMap) if (prevMap.get(id) !== s) upserts.push(rowMap.get(id));
+      for (const [id, s] of curMap)
+        if (prevMap.get(id) !== s) upserts.push(strip ? stripFd(rowMap.get(id)) : rowMap.get(id));
       for (const id of prevMap.keys()) if (!curMap.has(id)) deletes.push(id);
       return { upserts, deletes };
     };
     const g = diff(cur.groups, savedRows.groups, rows.groups);
-    const t = diff(cur.tasks, savedRows.tasks, rows.tasks);
+    const t = diff(cur.tasks, savedRows.tasks, rows.tasks, true);
     const f = diff(cur.files, savedRows.files, rows.files);
     return {
       batch: {
@@ -565,8 +615,12 @@
      open 有备忘，首次之后零 IPC。 */
   async function saveAllInner(groups, tasks) {
     if (isWeb()){ webWrite({ groups: groups || [], tasks: tasks || [] }); return; }
+    /* 加载失败拦截普通保存（内存里是种子/空数据，写下去就覆盖真库）；
+       markFullReplace 的全量覆盖（导入/恢复）放行，成功后清 loadFailed */
+    if (loadFailed && !forceFullSave)
+      throw new Error('数据加载失败，已暂停保存（导入备份可恢复）');
     const d = await open();
-    if (!d){ webWrite({ groups: groups || [], tasks: tasks || [] }); return; }
+    if (!d) throw new Error('桌面数据库不可用');
     groups = groups || [];
     tasks = tasks || [];
 
@@ -595,6 +649,7 @@
          一行，不影响正确性。 */
     }
     savedRows = cur;
+    if (batch.full) loadFailed = false; /* 全量覆盖成功：数据重新可信 */
     forceFullSave = false;
   }
 
@@ -617,6 +672,7 @@
   let timer = 0;
   let savePending = false;
   let saveSeq = 0;
+  let _loadFailToastAt = 0;
   function scheduleSave(getState) {
     savePending = true;
     const seq = ++saveSeq;
@@ -625,7 +681,15 @@
       try {
         const { groups, tasks } = getState();
         await saveAll(groups, tasks);
-      } catch (e) { console.warn('save failed', e); }
+      } catch (e) {
+        console.warn('save failed', e);
+        /* 加载失败被拦截不静默：节流 toast 明说改动没存下 */
+        if (loadFailed && typeof toast === 'function'
+            && Date.now() - _loadFailToastAt > 10000){
+          _loadFailToastAt = Date.now();
+          toast('数据加载失败，改动未保存；请重启或导入备份恢复');
+        }
+      }
       if (seq === saveSeq) savePending = false;
     }, 400);
   }
@@ -684,22 +748,72 @@
     saveChain = run.catch(() => {});
     return run;
   }
-  /* 活动日志独立 settings 键：面板与 MCP 共写同一份，cap 在 history/mcp 侧；
-     不塞进 settings.all，避免整份设置保存覆盖 Agent 刚写的日志。 */
-  async function loadActivityInner(){
-    if (isWeb()){ const d=webRead(); return d && Array.isArray(d.activityLog) ? d.activityLog : []; }
-    const d=await open(); if(!d){ const w=webRead(); return w && Array.isArray(w.activityLog) ? w.activityLog : []; }
-    const rows=await d.select("SELECT value FROM settings WHERE key='activity_log'");
-    try { const v=rows.length?JSON.parse(rows[0].value):[]; return Array.isArray(v)?v:[]; } catch(_){ return []; }
+  /* 活动日志独立 settings 键：面板与 MCP 共写同一份；
+     不塞进 settings.all，避免整份设置保存覆盖 Agent 刚写的日志。
+     写前重读并集合并（data-safety mergeActivityLogs：条目 id 优先、
+     旧条目 at|actor|text），面板内存过期也不会覆盖 Agent 条目；
+     清空写 activity_cleared_at 水位，at<=水位条目合并时丢弃防复活。
+     读写都在 saveChain 串行链里（queueSettings），不与保存交错。 */
+  function mergeActivity(a, b, clearedAt){
+    const D = window.NexyDataSafety;
+    if (D && D.mergeActivityLogs) return D.mergeActivityLogs(a, b, clearedAt);
+    return (Array.isArray(b) ? b : []).slice(-200);
   }
-  async function saveActivityInner(list){
-    const v=Array.isArray(list)?list.slice(-200):[];
-    if (isWeb()){ webWrite({activityLog:v}); return; }
-    const d=await open(); if(!d){ webWrite({activityLog:v}); return; }
-    await d.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('activity_log',$1)",[JSON.stringify(v)]);
+  async function readActivityState(d){
+    if (isWeb()){
+      const w = webRead() || {};
+      return {
+        list: Array.isArray(w.activityLog) ? w.activityLog : [],
+        clearedAt: Math.max(0, Number(w.activityClearedAt) || 0),
+      };
+    }
+    const rows = await d.select(
+      "SELECT key, value FROM settings WHERE key IN ('activity_log','activity_cleared_at')");
+    let list = [], clearedAt = 0;
+    for (const r of rows){
+      if (r.key === 'activity_log'){
+        try { const v = JSON.parse(r.value); if (Array.isArray(v)) list = v; } catch (_) {}
+      } else if (r.key === 'activity_cleared_at'){
+        clearedAt = Math.max(0, Number(r.value) || 0);
+      }
+    }
+    return { list, clearedAt };
+  }
+  async function loadActivityStateInner(){
+    const d = isWeb() ? null : await open();
+    if (!isWeb() && !d) throw new Error('桌面数据库不可用');
+    const st = await readActivityState(d);
+    return { list: mergeActivity(st.list, [], st.clearedAt), clearedAt: st.clearedAt };
+  }
+  async function loadActivityInner(){
+    return (await loadActivityStateInner()).list;
+  }
+  async function saveActivityInner(list, opts){
+    const o = opts || {};
+    const d = isWeb() ? null : await open();
+    if (!isWeb() && !d) throw new Error('桌面数据库不可用');
+    const st = await readActivityState(d); /* 写前重读 */
+    let clearedAt = st.clearedAt;
+    if (o.clear) clearedAt = Math.max(clearedAt, Math.max(0, Number(o.clearedAt) || Date.now()));
+    const merged = mergeActivity(st.list, Array.isArray(list) ? list : [], clearedAt);
+    if (isWeb()){
+      webWrite({ activityLog: merged, activityClearedAt: clearedAt });
+      return merged;
+    }
+    if (o.clear){
+      /* 先写清空水位再写列表：中途失败也不会让旧条目复活 */
+      await d.execute(
+        'INSERT OR REPLACE INTO settings(key,value) VALUES($1,$2)',
+        ['activity_cleared_at', String(clearedAt)]);
+    }
+    await d.execute(
+      'INSERT OR REPLACE INTO settings(key,value) VALUES($1,$2)',
+      ['activity_log', JSON.stringify(merged)]);
+    return merged;
   }
   function loadActivity(){ return queueSettings(loadActivityInner); }
-  function saveActivity(list){ return queueSettings(()=>saveActivityInner(list)); }
+  function loadActivityState(){ return queueSettings(loadActivityStateInner); }
+  function saveActivity(list, opts){ return queueSettings(()=>saveActivityInner(list, opts)); }
   function loadSettings() { return queueSettings(loadSettingsInner); }
   function saveSetting(key, value) {
     return queueSettings(async () => {
@@ -713,5 +827,5 @@
     return queueSettings(() => saveSettingsInner(obj));
   }
 
-  window.NexyStore = { open, loadAll, saveAll, scheduleSave, markFullReplace, loadSettings, saveSetting, saveSettingsAll, getMcpRev, isSavePending, loadActivity, saveActivity };
+  window.NexyStore = { open, loadAll, saveAll, scheduleSave, markFullReplace, loadSettings, saveSetting, saveSettingsAll, getMcpRev, isSavePending, isLoadFailed, loadActivity, loadActivityState, saveActivity };
 })();

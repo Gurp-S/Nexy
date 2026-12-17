@@ -213,6 +213,7 @@ function parseCapture(text, groups, nowMs, exclude){
     }
   }
   if (repeat && !dueDate) dueDate = _capAddDays(now, 0); /* 重复无锚点：今天起算 */
+  if (repeat && dueDate) repeat = encodeMonthlyRepeat(repeat, dueDate.getDate());
   if (dueDate){
     due = _capISO(dueDate);
     if (time){
@@ -231,7 +232,9 @@ function parseCapture(text, groups, nowMs, exclude){
 }
 
 /* ---------- 重复任务（RRULE 子集） ----------
-   repeat 取值：'' 不重复；base = daily | weekly | weekly:1,3,5（ISO 周一=1..周日=7）| monthly；
+   repeat 取值：'' 不重复；base = daily | weekly | weekly:1,3,5（ISO 周一=1..周日=7）
+   | monthly | monthly:29/30/31（锚日，仅 ≥29 编码，防月末钳制后锚日丢失：
+   1/31 -> 2/28 -> 3/31，而不是 3/28）；
    前缀 done: 表示按“完成日”锚定（默认按原截止日 due 锚定）。
    完成当前条进归档、生成下一条：下次日期按锚点推一档；
    默认锚定逾期多轮直接跳到下一个未来日期（>今天）不补账；完成后锚定从今天起算。
@@ -251,16 +254,37 @@ function repeatParts(v){
   let s = typeof v === 'string' ? v.trim() : '';
   let done = false;
   if (s.startsWith('done:')){ done = true; s = s.slice(5); }
-  const m = /^(daily|weekly|monthly)(?::([1-7](?:,[1-7])*))?$/.exec(s);
+  const m = /^(daily|weekly|monthly)(?::([0-9,]+))?$/.exec(s);
   if (!m) return null;
-  if (m[2] && m[1] !== 'weekly') return null;
-  const days = m[2] ? [...new Set(m[2].split(',').map(Number))].sort((a, b) => a - b) : null;
-  return { done, base: m[1], days };
+  const base = m[1];
+  let days = null, anchor = 0;
+  if (m[2] != null){
+    if (base === 'weekly'){
+      days = [...new Set(m[2].split(',').map(Number))].sort((a, b) => a - b);
+      if (!days.length || days.some(d => !(d >= 1 && d <= 7))) return null;
+    } else if (base === 'monthly'){
+      anchor = Number(m[2]);
+      if (!Number.isInteger(anchor) || anchor < 1 || anchor > 31) return null;
+      if (anchor < 29) anchor = 0; /* ≥29 才编码：小锚日归 plain monthly */
+    } else return null;
+  }
+  return { done, base, days, anchor };
 }
 function normalizeRepeat(v){
   const p = repeatParts(v);
   if (!p) return '';
-  return (p.done ? 'done:' : '') + p.base + (p.days ? ':' + p.days.join(',') : '');
+  return (p.done ? 'done:' : '') + p.base
+    + (p.days ? ':' + p.days.join(',') : '')
+    + (p.anchor ? ':' + p.anchor : '');
+}
+/* 按锚日编码 monthly：anchorDay≥29 编 monthly:29/30/31，否则 plain monthly；
+   非 monthly 原样规范化。生成下一条/改 due/捕获解析共用。 */
+function encodeMonthlyRepeat(repeat, anchorDay){
+  const p = repeatParts(repeat);
+  if (!p) return '';
+  if (p.base !== 'monthly') return normalizeRepeat(repeat);
+  const anchor = Math.floor(Number(anchorDay)) || 0;
+  return (p.done ? 'done:' : '') + 'monthly' + (anchor >= 29 && anchor <= 31 ? ':' + anchor : '');
 }
 function repeatLabel(v){
   if (!v) return '无';
@@ -277,7 +301,10 @@ function repeatLabel(v){
 }
 function stepRepeat(v, dir, wrap){
   const cur = normalizeRepeat(v);
-  const i = REPEAT_OPTIONS.findIndex(x => x.key === cur);
+  /* monthly:29/30/31 不在选项表里：按 monthly 档步进，不跳回无 */
+  const p = repeatParts(cur);
+  const optKey = p && p.base === 'monthly' ? (p.done ? 'done:monthly' : 'monthly') : cur;
+  const i = REPEAT_OPTIONS.findIndex(x => x.key === optKey);
   let j = i + (dir > 0 ? 1 : -1);
   if (j >= REPEAT_OPTIONS.length) j = wrap ? 0 : REPEAT_OPTIONS.length - 1;
   if (j < 0) j = wrap ? REPEAT_OPTIONS.length - 1 : 0;
@@ -296,10 +323,10 @@ function _repeatAdvance(d, p){
     }
     n.setDate(n.getDate() + 7); return n;
   }
-  const day = n.getDate();
+  const day = p.anchor || n.getDate(); /* 编码锚日优先：2/28 仍记得锚 31 */
   n.setDate(1); n.setMonth(n.getMonth() + 1);
   const last = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate();
-  n.setDate(Math.min(day, last)); /* 月末钳制：1/31 -> 2/28 */
+  n.setDate(Math.min(day, last)); /* 月末钳制：1/31 -> 2/28 -> 3/31 */
   return n;
 }
 function nextRepeatDue(due, repeat, todayISO){
@@ -317,17 +344,46 @@ function nextRepeatDue(due, repeat, todayISO){
 
 /* ---------- 提醒判断 ---------- */
 /* 过期规则：到点弹一次；重启/关机错过后，过期 24 小时内补弹，
-   超过 24 小时静默过期（标记已处理，不再弹）。完成/删除不弹。 */
+   超过 24 小时静默过期（标记已处理，不再弹）。完成/删除不弹。
+   暂缓（snoozeUntil）：有效触发 = max(remindAt, 暂缓结束日 9:00)，
+   暂缓期间不弹，24 小时宽限从暂缓结束（有效触发）起算，
+   不再因暂缓跨过原提醒时刻而被静默过期吞掉。 */
 const REMIND_GRACE_MS = 24 * 3600 * 1000;
+function snoozeEndAt(task){
+  const v = task && task.snoozeUntil;
+  if (!v || typeof v !== 'string') return 0;
+  const p = v.split('-').map(Number);
+  if (p.length !== 3 || !p.every(Number.isFinite)) return 0;
+  const d = new Date(p[0], p[1] - 1, p[2], 9, 0);
+  return (d.getFullYear() === p[0] && d.getMonth() === p[1] - 1 && d.getDate() === p[2])
+    ? d.getTime() : 0;
+}
+function effectiveRemindAt(task){
+  const at = Number(task && task.remindAt) || 0;
+  if (!(at > 0)) return 0; /* 无提醒不因暂缓凭空生成提醒 */
+  return Math.max(at, snoozeEndAt(task));
+}
 function reminderDecision(task, nowMs){
   if (!task || task.done) return 'none';
-  const at = Number(task.remindAt) || 0;
+  const at = effectiveRemindAt(task);
   if (!at) return 'none';
   if (Number(task.remindedAt) > 0) return 'none'; /* 已弹过，只弹一次 */
   const now = nowMs == null ? Date.now() : nowMs;
   if (at > now) return 'wait';
   if (now - at <= REMIND_GRACE_MS) return 'fire';
   return 'expire';
+}
+/* 重复生成下一条的提醒时刻：保留原提前量（相对 due 当天 9:00）；
+   提前量 ≥ 周期时下一次提醒会算到过去（生成即弹/即过期），
+   clamp 到未来：钳到下次到期当天 9:00（提前量钳为距到期时长）。 */
+function nextRemindAt(task, nextDue, nowMs){
+  const at = Number(task && task.remindAt) || 0;
+  if (!(at > 0) || !nextDue) return 0;
+  const now = nowMs == null ? Date.now() : nowMs;
+  const lead = remindBaseAt(task.due, now) - at;
+  const base = remindBaseAt(nextDue, now);
+  const cand = base - lead;
+  return cand > now ? cand : Math.max(base, now + 1);
 }
 
 /* 详情提醒预设（2026-12-12 用户定）：提前量档位，相对截止时刻；
@@ -412,6 +468,6 @@ function stepRemindPreset(task, dir, wrap, nowMs){
   return REMIND_PRESETS[j < 0 ? 0 : j].key;
 }
 
-const NexyCapture = { parseCapture, reminderDecision, presetRemindAt, remindPresetOf, stepRemindPreset, remindBaseAt, REMIND_PRESETS, REMIND_GRACE_MS, REPEAT_OPTIONS, normalizeRepeat, repeatLabel, stepRepeat, nextRepeatDue };
+const NexyCapture = { parseCapture, reminderDecision, presetRemindAt, remindPresetOf, stepRemindPreset, remindBaseAt, REMIND_PRESETS, REMIND_GRACE_MS, REPEAT_OPTIONS, normalizeRepeat, repeatLabel, stepRepeat, nextRepeatDue, repeatParts, encodeMonthlyRepeat, effectiveRemindAt, snoozeEndAt, nextRemindAt };
 if (typeof window !== 'undefined') window.NexyCapture = NexyCapture;
 if (typeof module !== 'undefined' && module.exports) module.exports = NexyCapture;

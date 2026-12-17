@@ -198,6 +198,9 @@ async function openDetail(t){
 }
 
 async function closeDetail(){
+  /* 清编辑标志（不清备注防抖定时器：未落盘备注仍要存），
+     防标志残留让后续 renderDetail 永久早退、详情空白。 */
+  detailNoteEditing = false; detailTitleEditing = false;
   if (!detailId && !detailView.classList.contains('open')) return;
   detailBody.classList.remove('fading'); /* 0.4.5：关闭即清淡入类，不给残留留机会 */
   finishDetailSwitchSnap(); /* 切换动画中关闭：先落定双缓冲再缩回 */
@@ -346,12 +349,18 @@ function setTaskRemind(t, remindAt){
 }
 
 function renderDetail(layer){
+  /* 先判任务不存在（被删/同步覆盖）：清编辑标志并关详情。
+     若先判编辑中早退，任务没了标志还挂着，详情永远空白关不掉。 */
+  const t = detailTask();
+  if (!t){
+    detailNoteEditing = false; detailTitleEditing = false;
+    closeDetail();
+    return;
+  }
   if (detailNoteEditing || detailTitleEditing) return;  /* 编辑中的备注/标题不被重绘覆盖 */
   detailBody.classList.remove('fading'); /* 0.4.5：重绘即清掉可能残留的淡入类，
     防止内容已渲染却仍透明（切换任务后 120ms 内关闭详情、再打开时旧 .fading 可能残留）。 */
   const target = layer || (detailSwitching ? detailInactiveLayer : detailActiveLayer);
-  const t = detailTask();
-  if (!t){ closeDetail(); return; }
   const g = groupOf(t.gid);
   const steps = parsePreviewSteps(t);
   const prioDot = t.priority === 1 ? 'var(--c-pending)' : t.priority === 2 ? 'var(--c-ongoing)' : 'var(--c-ink-3)';

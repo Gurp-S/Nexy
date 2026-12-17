@@ -4,9 +4,11 @@
 (async function boot(){
   /* 0. 设置与数据并行加载（store.open 备忘防重复 load/迁移）；
      设置先生效再渲染（SQLite 为主，localStorage 兜底） */
+  const isDesktop = !!(window.Nexy && window.Nexy.IS_TAURI);
+  let loadError = null;
   const dataPromise = (async () => {
     try { return window.NexyStore ? await window.NexyStore.loadAll() : null; }
-    catch (e) { console.warn('load failed, using seed', e); return null; }
+    catch (e) { loadError = e; console.warn('load failed', e); return null; }
   })();
   await loadStoredSettings();
   applySettings();
@@ -15,25 +17,45 @@
   recentViewed = Array.isArray(settings.recentViewed) ? settings.recentViewed.slice(0, 5) : [];
   if (window.Nexy && window.Nexy.IS_TAURI) applyPanelWidth(settings.panelW);
 
-  /* 1. 数据 */
-  let loaded = false;
+  /* 1. 数据：加载失败 ≠ 空库。
+     - 失败（桌面 loadAll 抛错）：不 persist、不备份、不同步，toast 报错；
+       内存只留默认组空列表，普通保存已被 store 拦截，导入备份可恢复。
+     - 桌面空库：只建默认组增量落盘（孤儿任务归入默认组），不播种子。
+     - 网页预览无数据：种子数据落盘（localStorage），刷新不丢。 */
   const data = await dataPromise;
-  if (data && data.groups.length){
+  if (loadError){
+    groups = [{ id: 'g0', name: '收件箱' }];
+    tasks = [];
+    activeGid = 'g0';
+  } else if (data && (data.groups.length || data.tasks.length)){
     groups = data.groups;
     tasks = data.tasks;
+    if (!groups.length){
+      groups = [{ id: 'g0', name: '收件箱' }];
+      for (const t of tasks) t.gid = 'g0';
+      persist(); /* 增量：只写默认组 + 孤儿任务 gid 变更 */
+    }
     if (!groups.some(g => g.id === activeGid)) activeGid = groups[0].id;
-    loaded = true;
+  } else if (isDesktop){
+    /* 桌面空库（data 为空结构）：只建默认组，增量落盘，不播种子任务 */
+    groups = [{ id: 'g0', name: '收件箱' }];
+    tasks = [];
+    activeGid = 'g0';
+    persist();
+  } else {
+    /* 网页预览首次打开：app-state 种子已在内存，落盘一次避免退出即丢 */
+    persist();
   }
   syncUid();
-  /* 库里没有数据、用种子数据时，立即落盘一次，避免退出即丢 */
-  if (!loaded) persist();
-  seedPreviewSubtasks(); /* 仅网页预览补示例子任务，桌面无-op */
-  /* 超期已归档清理（按保留天数，以完成时间为准） */
-  pruneArchived();
-  /* 0.5.6 防抖备份：保证本机至少有一份快照。启动同步不在这里等——
-     同步文件夹在网盘目录时读文件延迟会直接推迟首帧，改到首次渲染
-     后异步对一次（远程更新则拉取并二次渲染，覆盖前留备份）。 */
-  scheduleDataSafety();
+  if (!loadError){
+    seedPreviewSubtasks(); /* 仅网页预览补示例子任务，桌面无-op */
+    /* 超期已归档清理（按保留天数，以完成时间为准） */
+    pruneArchived();
+    /* 0.5.6 防抖备份：保证本机至少有一份快照。启动同步不在这里等——
+       同步文件夹在网盘目录时读文件延迟会直接推迟首帧，改到首次渲染
+       后异步对一次（远程更新则拉取并二次渲染，覆盖前留备份）。 */
+    scheduleDataSafety();
+  }
 
   /* 2. 调试 / 主题参数 */
   const QP = new URLSearchParams(location.search);
@@ -61,12 +83,19 @@
   /* 0.5.7：注册全局快捷键（失败 toast 明说）+ 启动查一次提醒（补弹规则见引擎） */
   applyGlobalHotkey(false);
   checkReminders();
+  if (loadError)
+    toast('数据加载失败，已暂停保存与同步；请重启，或在设置里导入备份恢复');
   /* MCP 外部变更轮询：Agent 写库后面板自动重载（settings-data.js） */
   if (typeof startMcpWatch === 'function') startMcpWatch();
   /* 局域网配对：轮询配对事件与对方推送（settings-data.js） */
   if (typeof startLanWatch === 'function') startLanWatch();
-  /* 首帧已出，再异步与同步通道对一次（文件夹/WebDAV/Git/局域网）；失败不阻塞、不报错。 */
-  if (typeof syncConfigured === 'function' && syncConfigured()) syncNow(true, true).catch(() => {});
+  /* 同步轮询 45s（busy 5s/defer 10s 重试，settings-data.js）；
+     加载失败时 syncNow 内部暂停，轮询只空转等恢复 */
+  if (typeof startSyncWatch === 'function') startSyncWatch();
+  /* 首帧已出，再异步与同步通道对一次（文件夹/WebDAV/Git/局域网）；失败不阻塞、不报错。
+     加载失败不做启动同步，避免空数据参与合并。 */
+  if (!loadError && typeof syncConfigured === 'function' && syncConfigured())
+    syncNow(true, true).catch(() => {});
 
   /* 4. 通知 Rust 侧完成托盘/置顶/贴边（因为 setup 在本机不触发） */
   if (window.Nexy && window.Nexy.IS_TAURI){

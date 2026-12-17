@@ -77,12 +77,21 @@ function scheduleReminders(){
   clearTimeout(_remindTimer);
   if (!settings.remind) return;
   const now = Date.now();
+  const today = localISO(new Date(now));
   let next = Infinity;
   for (const t of tasks){
     if (t.done || !t.remindAt || t.remindedAt) continue;
-    if (typeof isDeferred === 'function' && isDeferred(t)) continue; /* 暂缓中不打扰 */
-    if (t.remindAt <= now){ next = now; break; } /* 已到期未弹：尽快查 */
-    if (t.remindAt < next) next = t.remindAt;
+    /* 有效触发含暂缓：暂缓中排到暂缓结束日 9:00，不再整条跳过等下次 persist */
+    let at = (window.NexyCapture && window.NexyCapture.effectiveRemindAt)
+      ? window.NexyCapture.effectiveRemindAt(t) : Number(t.remindAt) || 0;
+    if (!at) continue;
+    /* 开始日未到仍不打扰：排到开始日 9:00 再查（checkReminders 同口径跳过） */
+    if (t.startAt && t.startAt > today){
+      const p = t.startAt.split('-').map(Number);
+      at = Math.max(at, new Date(p[0], p[1] - 1, p[2], 9, 0).getTime());
+    }
+    if (at <= now){ next = now; break; } /* 已到期未弹：尽快查 */
+    if (at < next) next = at;
   }
   if (next === Infinity) return;
   const delay = Math.min(Math.max(0, next - now), 2147483647);
@@ -94,10 +103,13 @@ async function checkReminders(){
   _remindBusy = true;
   try {
     const now = Date.now();
+    const today = localISO(new Date(now));
     let changed = false;
     const fired = [];
     for (const t of tasks){
-      if (typeof isDeferred === 'function' && isDeferred(t)) continue;
+      /* 开始日未到不弹；暂缓不靠跳过——reminderDecision 的有效触发
+         已推到暂缓结束日 9:00，宽限也从暂缓结束起算 */
+      if (t.startAt && t.startAt > today) continue;
       const decision = window.NexyCapture.reminderDecision(t, now);
       if (decision === 'expire'){
         t.remindedAt = now; /* 静默过期，只标记不再弹 */

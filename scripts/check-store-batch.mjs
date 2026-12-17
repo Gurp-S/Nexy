@@ -13,6 +13,7 @@ import vm from 'node:vm';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const storeJs = readFileSync(join(ROOT, 'src/store.js'), 'utf8');
+const dataSafetyJs = readFileSync(join(ROOT, 'src/data-safety.js'), 'utf8');
 
 let checks = 0;
 const errors = [];
@@ -28,11 +29,12 @@ function makeEnv(seed) {
     for (const r of rows) tables[t].set(r.id || r.key, { ...r });
   }
   const stats = { invoke: 0, execute: 0, select: 0, batches: [] };
-  const flags = { failBatch: false, failExecute: false };
+  const flags = { failBatch: false, failExecute: false, failLoad: false, failSelect: false };
 
   const db = {
     async select(sql) {
       stats.select++;
+      if (flags.failSelect && /FROM tasks/.test(sql)) throw new Error('fake select fail');
       if (sql.startsWith('PRAGMA')) {
         if (/table_info\(groups\)/.test(sql)) {
           return ['id', 'name', 'sort', 'fixed', 'updated_at'].map(name => ({ name }));
@@ -103,7 +105,7 @@ function makeEnv(seed) {
   }
 
   const fakeTauri = {
-    sql: { load: async () => db },
+    sql: { load: async () => { if (flags.failLoad) throw new Error('fake load fail'); return db; } },
     core: {
       invoke: async (cmd, args) => {
         stats.invoke++;
@@ -118,6 +120,7 @@ function makeEnv(seed) {
   // warn 静音：回退场景的预期告警不刷屏，断言本身守行为
   const sandbox = { window: { __TAURI__: fakeTauri }, console: { ...console, warn: () => {} } };
   vm.createContext(sandbox);
+  vm.runInContext(dataSafetyJs, sandbox, { filename: 'data-safety.js' });
   vm.runInContext(storeJs, sandbox, { filename: 'store.js' });
   return { store: sandbox.window.NexyStore, tables, stats, flags };
 }
@@ -326,6 +329,113 @@ async function main() {
   ok(r.ipc === 1 && r.batch.tasks.length === 1 && r.batch.tasks[0].id === 't4'
     && env4.tables.tasks.get('t4').title === '失败重试',
     '失败后重试应重发同一脏行并落库');
+
+  /* ===== 加载失败 ≠ 空库：抛错置 loadFailed，普通 save 拦截，full 放行 ===== */
+  const env5 = makeEnv(seedRows());
+  env5.flags.failLoad = true;
+  let loadThrew = false;
+  try { await env5.store.loadAll(); } catch (_) { loadThrew = true; }
+  ok(loadThrew, '桌面 loadAll 失败应抛错（不回落种子/空库）');
+  ok(env5.store.isLoadFailed() === true, 'loadAll 失败应置 loadFailed');
+  let saveThrew = false;
+  try { await env5.store.saveAll([{ id: 'g0', name: '收件箱' }], []); } catch (_) { saveThrew = true; }
+  ok(saveThrew && env5.stats.batches.length === 0 && env5.tables.tasks.size === 50,
+    'loadFailed 时普通 saveAll 应拦截且不写库（真库 50 条还在）');
+  env5.flags.failLoad = false;
+  env5.store.markFullReplace();
+  r = await measure(env5, () => env5.store.saveAll(
+    [{ id: 'g0', name: '收件箱', fixed: true }],
+    [{ id: 'imp', gid: 'g0', title: '导入恢复', status: 'pending', done: false,
+       createdAt: 5000, priority: 2, subtasks: [], files: [] }]));
+  ok(r.batch && r.batch.full === true && env5.tables.tasks.size === 1,
+    'loadFailed 时 markFullReplace 全量覆盖应放行（导入恢复）');
+  ok(env5.store.isLoadFailed() === false, 'full 覆盖成功后应清 loadFailed');
+
+  const env5b = makeEnv(seedRows());
+  env5b.flags.failSelect = true;
+  loadThrew = false;
+  try { await env5b.store.loadAll(); } catch (_) { loadThrew = true; }
+  ok(loadThrew && env5b.store.isLoadFailed() === true,
+    '桌面 select 失败同样抛错置 loadFailed');
+
+  /* ===== 桌面空库：返回空结构，默认组增量落盘（非 full） ===== */
+  const env6 = makeEnv({});
+  const empty = await env6.store.loadAll();
+  ok(empty && empty.groups.length === 0 && empty.tasks.length === 0
+    && env6.store.isLoadFailed() === false, '桌面空库应返回空结构且不算加载失败');
+  r = await measure(env6, () => env6.store.saveAll([{ id: 'g0', name: '收件箱' }], []));
+  ok(r.batch && r.batch.full === false && r.batch.groups.length === 1
+    && r.batch.tasks.length === 0 && env6.tables.groups.size === 1,
+    '空库建默认组应增量落盘（非 full 清表）');
+
+  /* ===== updatedAt 比较排除 sort/views/remindedAt；附件摘要 _fd 进比较 ===== */
+  const env7 = makeEnv(seedRows());
+  const d7 = await env7.store.loadAll();
+  const t2 = d7.tasks.find(t => t.id === 't2');
+  // 附件 checked 变化：只发 files 行，任务 updatedAt 不 bump、任务行不发
+  t2.files[0].checked = false;
+  r = await measure(env7, () => env7.store.saveAll(d7.groups, d7.tasks));
+  ok(r.batch.files.length === 1 && r.batch.tasks.length === 0,
+    '附件 checked 变化只发附件行，任务不 bump');
+  // views/remindedAt 变化：任务行照发（落库），updatedAt 不 bump
+  t2.views = 5; t2.remindedAt = 123456;
+  r = await measure(env7, () => env7.store.saveAll(d7.groups, d7.tasks));
+  ok(r.batch.tasks.length === 1 && r.batch.tasks[0].views === 5
+    && r.batch.tasks[0].updatedAt === 1002,
+    'views/remindedAt 变化落库但不 bump updatedAt');
+  // 任务重排：sort 落库，updatedAt 不 bump
+  [d7.tasks[10], d7.tasks[11]] = [d7.tasks[11], d7.tasks[10]];
+  r = await measure(env7, () => env7.store.saveAll(d7.groups, d7.tasks));
+  ok(r.batch.tasks.length === 2
+    && r.batch.tasks.every(x => x.updatedAt === 1000 + Number(x.id.slice(1))),
+    '任务重排（sort）不 bump updatedAt');
+  // 组重排：updatedAt 不 bump
+  [d7.groups[0], d7.groups[1]] = [d7.groups[1], d7.groups[0]];
+  r = await measure(env7, () => env7.store.saveAll(d7.groups, d7.tasks));
+  ok(r.batch.groups.length === 2 && r.batch.groups.every(x => x.updatedAt === 500),
+    '组重排（sort）不 bump updatedAt');
+  // 附件新增：任务 updatedAt bump（_fd 进比较）
+  const t1 = d7.tasks.find(t => t.id === 't1');
+  const t1Before = t1.updatedAt;
+  t1.files.push({ name: 'new.txt', size: '1 KB', path: '/x/new.txt', checked: false, missing: false });
+  r = await measure(env7, () => env7.store.saveAll(d7.groups, d7.tasks));
+  const t1Row = r.batch.tasks.find(x => x.id === 't1');
+  ok(!!t1Row && t1Row.updatedAt > t1Before && !('_fd' in t1Row),
+    '附件新增应 bump 任务 updatedAt，且 _fd 不进 batch 行');
+  // 附件删除：再 bump
+  const t1Mid = t1.updatedAt;
+  t1.files.splice(t1.files.length - 1, 1);
+  r = await measure(env7, () => env7.store.saveAll(d7.groups, d7.tasks));
+  const t1Row2 = r.batch.tasks.find(x => x.id === 't1');
+  ok(!!t1Row2 && t1Row2.updatedAt > t1Mid, '附件删除应 bump 任务 updatedAt');
+
+  /* ===== 活动日志：写前重读集合并 + 清空防复活 ===== */
+  const env8 = makeEnv({
+    settings: [
+      { key: 'activity_log', value: JSON.stringify([
+        { id: 'agent1', at: 100, actor: 'agent', text: 'Agent 写的' },
+        { at: 50, actor: 'human', text: '旧条目' },
+      ]) },
+    ],
+  });
+  const mergedAct = await env8.store.saveActivity([
+    { id: 'mine1', at: 200, actor: 'human', text: '面板写的' },
+    { at: 50, actor: 'human', text: '旧条目' },
+  ]);
+  ok(mergedAct.length === 3 && mergedAct.some(e => e.id === 'agent1')
+    && mergedAct.some(e => e.id === 'mine1'),
+    '活动日志写前重读合并：Agent 条目不被面板覆盖，旧条目去重');
+  const clearedAct = await env8.store.saveActivity([], { clear: true, clearedAt: 300 });
+  ok(clearedAct.length === 0, '活动日志清空后为空');
+  const resurrect = await env8.store.saveActivity([
+    { id: 'agent1', at: 100, actor: 'agent', text: 'Agent 写的' },
+    { id: 'new1', at: 400, actor: 'human', text: '清空后新记' },
+  ]);
+  ok(resurrect.length === 1 && resurrect[0].id === 'new1',
+    '活动日志清空防复活：水位前条目合并回来也丢弃，新条目保留');
+  const actState = await env8.store.loadActivityState();
+  ok(actState.clearedAt === 300 && actState.list.length === 1,
+    '活动日志状态含清空水位');
 
   console.log(`IPC 对比（3 组/50 任务/20 附件）：旧全量 ${OLD_IPC} 次/保存 -> `
     + '增量改一条 1 次、无变更 0 次、导入 full 1 次');
