@@ -32,18 +32,18 @@
   transform: translateY(var(--detail-y, 0px)) translateX(18px) scale(.94);
   /* 关闭：吸回该行，干脆 ease-in 无过冲；visibility 延迟到淡出完再隐藏，
      关闭态不绘制四层阴影/不占合成层，展开瞬间立即恢复 */
-  transition: opacity 200ms var(--ease-in), transform 180ms var(--ease-in),
-              visibility 0s linear 180ms;
+  transition: opacity var(--d-2) var(--ease-in), transform var(--d-enter) var(--ease-in),
+              visibility 0s linear var(--d-enter);
 }
 .detail-side.open{
   opacity:1; pointer-events:auto; visibility:visible;
   transform: translateY(var(--detail-y, 0px));
   /* 展开：气泡 Q 弹（弹簧第二个例外，仅此处） */
-  transition: opacity 200ms var(--ease-out), transform 360ms var(--ease-bubble), visibility 0s;
+  transition: opacity var(--d-2) var(--ease-out), transform var(--d-long) var(--ease-bubble), visibility 0s;
 }
 .detail-side.open.moving{
   /* 已展开时移位（切换任务/跟随）：平滑，不重新气泡 */
-  transition: opacity 200ms var(--ease-out), transform 180ms var(--ease-out), visibility 0s;
+  transition: opacity var(--d-2) var(--ease-out), transform var(--d-enter) var(--ease-out), visibility 0s;
 }
 .dock:not(.open) .detail-side{ display:none; }
 .detail-side.no-anim{ transition:none; } /* 首开/滚动跟随设起始态，不跑过渡 */
@@ -85,7 +85,7 @@ html[data-material="solid"]{ --c-surface: var(--c-surface-solid); }
 .d-body{
   flex:1 1 auto; min-height:0; overflow:hidden;
   position:relative;
-  transition: opacity 180ms var(--ease-out) 60ms;
+  transition: opacity var(--d-enter) var(--ease-out) 60ms;
 }
 /* 详情双缓冲（2026-12-12 用户定）：两层叠放，新内容先在隐藏层
    预渲染，切换时同一时钟 opacity 对调，不再单层定时器换内容。 */
@@ -96,7 +96,7 @@ html[data-material="solid"]{ --c-surface: var(--c-surface-solid); }
 }
 .d-layer.is-back{ opacity:0; visibility:hidden; pointer-events:none; }
 .detail-side:not(.open) .d-body{ opacity:0; transition-delay:0ms; }
-.detail-side.open .d-body{ opacity:1; transition: opacity 160ms var(--ease-out) 150ms; } /* 内容等外壳基本落定再淡入，不随Q弹缩放移动 */
+.detail-side.open .d-body{ opacity:1; transition: opacity var(--d-pop) var(--ease-out) 150ms; } /* 内容等外壳基本落定再淡入，不随Q弹缩放移动 */
 /* 不叠盒子：以下各区只有发丝线 / 间距分隔，无卡片底；标题行右侧留 32px 给浮动的 × */
 .d-title-row{ display:flex; align-items:flex-start; gap:8px; padding:0 32px 0 0; min-width:0; }
 .d-title{
@@ -187,8 +187,8 @@ html[data-material="solid"]{ --c-surface: var(--c-surface-solid); }
 .d-prio-dot{ width:7px; height:7px; border-radius:50%; flex:0 0 7px; }
 @keyframes dValRollUp{ from{ transform:translateY(8px); opacity:0; } to{ transform:translateY(0); opacity:1; } }
 @keyframes dValRollDown{ from{ transform:translateY(-8px); opacity:0; } to{ transform:translateY(0); opacity:1; } }
-.d-val-in.roll-up{ animation:dValRollUp 140ms var(--ease-out); }
-.d-val-in.roll-down{ animation:dValRollDown 140ms var(--ease-out); }
+.d-val-in.roll-up{ animation:dValRollUp var(--d-roll) var(--ease-out); }
+.d-val-in.roll-down{ animation:dValRollDown var(--d-roll) var(--ease-out); }
 
 /* ============================================================
    11. 减少动效偏好

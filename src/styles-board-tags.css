@@ -25,7 +25,7 @@
   border-radius:var(--r-card); background:var(--c-surface-solid);
   box-shadow:var(--sh-pop, var(--sh-lift)); border:1px solid var(--c-line);
   opacity:0; transform:translateY(-4px);
-  transition:opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+  transition:opacity var(--d-pop) var(--ease-out), transform var(--d-pop) var(--ease-out);
 }
 .board-tag-pop.show{ opacity:1; transform:none; }
 .board-tag-pop input{

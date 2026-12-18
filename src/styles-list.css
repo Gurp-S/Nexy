@@ -33,8 +33,8 @@
   pointer-events:none;
   transform-origin: right center; /* 加粗向左长，不顶出右缘 */
   /* 1类-5：去掉 width 过渡，只用 transform/opacity（批次4 颜色过渡清零） */
-  transition: opacity 220ms var(--ease-out),
-              transform 140ms var(--ease-out);
+  transition: opacity var(--d-settle) var(--ease-out),
+              transform var(--d-roll) var(--ease-out);
 }
 /* 有内容可滚时才允许交互 */
 .sb.on{ pointer-events:auto; }
@@ -103,7 +103,7 @@
 /* 跳转/发送高亮：只用 opacity/transform（1类-6）。新任务从输入框方向
    （下方）升进列表顶部：translateY(12px)→0 + 淡入，600ms，JS 到时去类 */
 .list-no-trans .task,.list-no-trans .task *{ transition:none !important; animation:none !important; }
-.task.flash{ animation: flashRise 600ms var(--ease-out); }
+.task.flash{ animation: flashRise var(--d-flash) var(--ease-out); }
 @keyframes flashRise{ from{ opacity:.35; transform: translateY(12px); } to{ opacity:1; transform:none; } }
 /* 小字行（标题下第二行）：左智能原因（仅智能列表，无胶囊纯排版，
    11px 次级灰 + 4px 类别圆点）+ 右子任务入口。普通分组无原因时，

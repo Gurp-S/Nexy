@@ -12,7 +12,7 @@
   border:1px solid var(--c-pop-bd);
   box-shadow: var(--sh-pop-strong);
   opacity:0; transform: scale(.92); transform-origin: right bottom;
-  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+  transition: opacity var(--d-pop) var(--ease-out), transform var(--d-pop) var(--ease-out);
   pointer-events:none;
 }
 .confirm-pop.show{ opacity:1; transform: scale(1); pointer-events:auto; }
@@ -45,7 +45,7 @@
   border:1px solid var(--c-pop-bd);
   box-shadow: var(--sh-pop-strong);
   opacity:0; transform: translateY(-4px) scale(.98); transform-origin: top left;
-  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+  transition: opacity var(--d-pop) var(--ease-out), transform var(--d-pop) var(--ease-out);
   pointer-events:none;
 }
 .cal-pop.show{ opacity:1; transform: none; pointer-events:auto; }

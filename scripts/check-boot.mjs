@@ -514,8 +514,8 @@ await runBoot('损坏旧数据', { 'nexy-web-data-v1': '{"groups":[' });
      && !css.includes('@keyframes dropOpen') && !css.includes('@keyframes orbOpen')
      && !css.includes('border-radius:118px') && !mainJs.includes('g2-composer') && !css.includes('g2-composer'),
      '添加栏极简单客体：36墨圆（日炭灰/夜白）->236胶囊泛光、竖压120ms、同步弹性360ms、无三层/blend/直角中间态；详情高亮点击瞬间切class');
-  ok(css.includes('.composer.opening.open input{ transition: opacity 120ms var(--ease-out) 180ms, transform 160ms var(--ease-out) 180ms; }')
-     && css.includes('.composer.opening.open .composer-target{ transition: opacity 120ms var(--ease-out) 180ms; }')
+  ok(css.includes('.composer.opening.open input{ transition: opacity var(--d-1) var(--ease-out) 180ms, transform var(--d-pop) var(--ease-out) 180ms; }')
+     && css.includes('.composer.opening.open .composer-target{ transition: opacity var(--d-1) var(--ease-out) 180ms; }')
      && mainJs.includes("composerEl.classList.add('pressing')")
      && mainJs.includes('composerPressTimer = setTimeout(apply, 120)'),
      '添加栏内容延迟180ms末段淡入，动画没结束内容不出现');

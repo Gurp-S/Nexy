@@ -51,7 +51,7 @@ async function crossfadeDetailLayers(){
     return;
   }
   /* 同一时钟：两层同 duration/同 easing 同时起步，卡片移位也是 180ms */
-  const opts = { duration: dur, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'both' };
+  const opts = { duration: dur, easing: EASE_OUT, fill: 'both' };
   const a1 = from.animate(
     [{ opacity: '1', transform: 'translateY(0)' },
      { opacity: '0', transform: 'translateY(3px)' }], opts);

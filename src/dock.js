@@ -43,7 +43,6 @@ async function setOpen(v){
        落定后下一帧再加 .open 跑弹簧，transition 目标全程不变。 */
     if (window.Nexy && window.Nexy.IS_TAURI){
       try { await window.Nexy.win.expand(); } catch (err) { window.__err.push('expand failed: ' + err); }
-      if (window.Nexy.win.glassSlide) window.Nexy.win.glassSlide(true);
       if (gen !== dockGen || !openState) return;
       await nextFrame();
       if (gen !== dockGen || !openState) return;
@@ -51,6 +50,8 @@ async function setOpen(v){
     dock.classList.add('animating');
     clearTimeout(dockAnimTimer);
     dockAnimTimer = setTimeout(() => dock.classList.remove('animating'), 500);
+    /* 规范6：玻璃与面板同帧起步，同一 token 同一曲线 */
+    if (window.Nexy && window.Nexy.win && window.Nexy.win.glassSlide) window.Nexy.win.glassSlide(true);
     dock.classList.add('open');
     /* 批次3：首次展开弹手势示意（看过不再弹，函数内自判） */
     if (typeof maybeShowGestureGuide === 'function') maybeShowGestureGuide();

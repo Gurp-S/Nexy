@@ -198,7 +198,7 @@ listEl.addEventListener('pointerdown', e => {
     if (taskEl.animate && animDur(160)){
       _taskDrag.liftAnim = taskEl.animate(
         [{ transform:'scale(1)' }, { transform:'scale(1.02)' }],
-        { duration:animDur(160), easing:'cubic-bezier(.22,1,.36,1)', fill:'forwards' });
+        { duration:animDur(160), easing:EASE_OUT, fill:'forwards' });
     } else taskEl.style.transform = 'scale(1.02)';
   }, TASK_LONG_PRESS_MS);
   _taskLongPress = pending;
@@ -298,7 +298,7 @@ function endTaskDrag(e){
     const anim = d.taskEl.animate(
       [{ transform: `translateY(${d.dy}px) scale(1.02)` },
        { transform: `translateY(${settleY}px) scale(1)` }],
-      { duration: dur, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'forwards' });
+      { duration: dur, easing: EASE_OUT, fill: 'forwards' });
     d.settleAnim = anim;
     anim.onfinish = commit;
     anim.oncancel = commit;

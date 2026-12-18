@@ -43,7 +43,8 @@
     glassSlide: open => {
       const cs = getComputedStyle(document.body);
       const ms = parseFloat(cs.getPropertyValue(open ? '--d-5' : '--d-collapse')) || (open ? 450 : 250);
-      return invoke('glass_slide', { open: !!open, ms: Math.round(ms) }).catch(() => {});
+      const opMs = parseFloat(cs.getPropertyValue(open ? '--d-2' : '--d-collapse')) || (open ? 200 : 250);
+      return invoke('glass_slide', { open: !!open, ms: Math.round(ms), opMs: Math.round(opMs) }).catch(() => {});
     },
   };
 

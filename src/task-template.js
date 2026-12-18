@@ -183,6 +183,9 @@ function clampDragDy(dy, rowTop, rowH, listTop, listBottom){
   const max = listBottom - rowTop - rowH / 2;
   return Math.max(min, Math.min(max, dy));
 }
+/* 规范6：JS 动画曲线与 CSS token 同一份数值，只许引用不许再写字面量 */
+const EASE_OUT = 'cubic-bezier(.22,1,.36,1)'; /* = --ease-out */
+const EASE_IN = 'cubic-bezier(.4,0,1,1)';     /* = --ease-in */
 function animDur(full){
   if (document.body.classList.contains('anim-off')) return 0;
   if (document.body.classList.contains('anim-reduced')) return Math.round(full / 2);
@@ -296,7 +299,7 @@ function startSubDrag(e){
     if (rowEl.animate && animDur(160)){
       _subDrag.liftAnim = rowEl.animate(
         [{ transform:'scale(1)' }, { transform:'scale(1.03)' }],
-        { duration:animDur(160), easing:'cubic-bezier(.22,1,.36,1)', fill:'forwards' });
+        { duration:animDur(160), easing:EASE_OUT, fill:'forwards' });
     } else rowEl.style.transform = 'scale(1.03)';
   }, SUB_LONG_PRESS_MS);
   _subLongPress = pending;
@@ -435,7 +438,7 @@ function endSubDrag(e){
     const anim = d.rowEl.animate(
       [{ transform: `translateY(${d.dy}px) scale(1.03)` },
        { transform: `translateY(${settleY}px) scale(1)` }],
-      { duration: dur, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'forwards' });
+      { duration: dur, easing: EASE_OUT, fill: 'forwards' });
     d.settleAnim = anim;
     anim.onfinish = commitSort;
     anim.oncancel = commitSort;
@@ -482,7 +485,7 @@ function animateSubBox(box, opening, done){
   if (taskEl){ let n = taskEl.nextElementSibling; while (n){ sibs.push(n); n = n.nextElementSibling; } }
   if (taskEl) taskEl.classList.add('animating');
   sibs.forEach(el => el.classList.add('flip-sib'));
-  const ease = 'cubic-bezier(.22,1,.36,1)';
+  const ease = EASE_OUT;
   const anims = sibs.map(el => el.animate(
     opening ? [{ transform: `translateY(${-h}px)` }, { transform: 'translateY(0)' }]
             : [{ transform: 'translateY(0)' }, { transform: `translateY(${-h}px)` }],

@@ -23,7 +23,7 @@ function crossfadeSwap(el, swap, full){
     [{ opacity: String(isNaN(cur) ? 1 : cur), transform: 'translateY(0)' },
      { opacity: '0', transform: 'translateY(3px)', offset: 0.35 },
      { opacity: '0', transform: 'translateY(3px)', offset: 0.5 }],
-    { duration: dur, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'both' });
+    { duration: dur, easing: EASE_OUT, fill: 'both' });
   el._xfTimer = setTimeout(() => {
     el._xfTimer = 0;
     el.style.opacity = '0';
@@ -32,7 +32,7 @@ function crossfadeSwap(el, swap, full){
     const inn = el.animate(
       [{ opacity: '0', transform: 'translateY(-3px)' },
        { opacity: '1', transform: 'translateY(0)' }],
-      { duration: Math.round(dur / 2), easing: 'cubic-bezier(.22,1,.36,1)', fill: 'both' });
+      { duration: Math.round(dur / 2), easing: EASE_OUT, fill: 'both' });
     inn.onfinish = () => { inn.cancel(); el.style.opacity = ''; el.style.transition = ''; };
   }, Math.round(dur / 2));
 }

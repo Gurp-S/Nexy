@@ -97,8 +97,8 @@
 .dock.open .head,
 .dock.open .composer{ opacity:1; transform:none; }
 /* 1类-12：transition 放到底座选择器上，关闭时也有淡出，不再瞬切 */
-.head{ transition: opacity 220ms var(--ease-out) 20ms, transform 320ms var(--ease-out) 20ms; }
-.composer{ transition: opacity 220ms var(--ease-out) 60ms, transform 320ms var(--ease-out) 60ms; }
+.head{ transition: opacity var(--d-settle) var(--ease-out) 20ms, transform var(--d-choreo) var(--ease-out) 20ms; }
+.composer{ transition: opacity var(--d-settle) var(--ease-out) 60ms, transform var(--d-choreo) var(--ease-out) 60ms; }
 
 /* 入场动画只在"面板从关到开"时跑一次。
    触发条件挂在 .dock.enter 上，开场 620ms 后由 JS 移除该类
@@ -107,10 +107,10 @@
    旧的 slideIn（横向 5px）与 staggerIn（逐条上移 5px）会在面板弹簧
    过程中把内容推出容器边缘、互相遮挡，故全部改为纯透明度淡入。 */
 .dock.enter .list > *{
-  animation: fadeIn 180ms var(--ease-out) both;
+  animation: fadeIn var(--d-enter) var(--ease-out) both;
   animation-delay: calc(30ms + var(--i, 0) * 16ms);
 }
-.dock.enter .head{ animation: fadeIn 180ms var(--ease-out) both; }
-.dock.enter .composer{ animation: fadeIn 180ms var(--ease-out) 20ms both; }
+.dock.enter .head{ animation: fadeIn var(--d-enter) var(--ease-out) both; }
+.dock.enter .composer{ animation: fadeIn var(--d-enter) var(--ease-out) 20ms both; }
 @keyframes fadeIn{ from{ opacity:0; } to{ opacity:1; } }
 

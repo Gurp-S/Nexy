@@ -85,7 +85,7 @@ pub enum Cmd {
     /// 退出截图模式：重建抓取渲染（调用方须先恢复捕获剔除）
     Resume,
     /// 与面板 CSS 展开/收起绑定同一动画：dx 物理 px、opacity、时长、延迟
-    Slide { from_dx: i32, to_dx: i32, from_op: f32, to_op: f32, ms: u64, delay_ms: u64 },
+    Slide { from_dx: i32, to_dx: i32, from_op: f32, to_op: f32, ms: u64, op_ms: u64 },
     Stop,
 }
 
@@ -138,6 +138,22 @@ struct Stack {
     detail_y: Option<i32>,
 }
 
+/// CSS cubic-bezier 求值：牛顿迭代反解 x(t)=x 再取 y，与浏览器同一曲线。
+fn cubic_bezier(x: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
+    if x <= 0.0 { return 0.0; }
+    if x >= 1.0 { return 1.0; }
+    let (mut lo, mut hi, mut t) = (0.0f32, 1.0f32, x);
+    for _ in 0..24 {
+        let u = 1.0 - t;
+        let cx = 3.0 * u * u * t * x1 + 3.0 * u * t * t * x2 + t * t * t;
+        if (cx - x).abs() < 1e-6 { break; }
+        if cx < x { lo = t; } else { hi = t; }
+        t = (lo + hi) / 2.0;
+    }
+    let u = 1.0 - t;
+    3.0 * u * u * t * y1 + 3.0 * u * t * t * y2 + t * t * t
+}
+
 fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
     unsafe {
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
@@ -147,7 +163,7 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
     let mut backoff = Duration::from_millis(500);
     let mut paused = false;
     // 引擎未建栈时收到的 Slide 暂存，建栈后补放，防玻璃停在 opacity 0
-    let mut pending_slide: Option<(i32, i32, f32, f32, u64, u64)> = None;
+    let mut pending_slide: Option<(i32, i32, f32, f32, u64, u64)> = None; // (.., ms, op_ms)
 
     'outer: loop {
         // 截图模式：挂起到 Resume，期间只消化几何/参数更新
@@ -159,8 +175,8 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                 }
                 Ok(Cmd::Geometry { win, dpr, offset, detail_y }) => geo = Some((win, dpr, offset, detail_y)),
                 Ok(Cmd::SetCfg(c)) => cfg = c,
-                Ok(Cmd::Slide { from_dx, to_dx, from_op, to_op, ms, delay_ms }) =>
-                    pending_slide = Some((from_dx, to_dx, from_op, to_op, ms, delay_ms)),
+                Ok(Cmd::Slide { from_dx, to_dx, from_op, to_op, ms, op_ms }) =>
+                    pending_slide = Some((from_dx, to_dx, from_op, to_op, ms, op_ms)),
                 Ok(Cmd::Stop) | Err(_) => return,
                 Ok(_) => {}
             }
@@ -174,8 +190,8 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                     paused = true;
                     continue 'outer;
                 }
-                Ok(Cmd::Slide { from_dx, to_dx, from_op, to_op, ms, delay_ms }) =>
-                    pending_slide = Some((from_dx, to_dx, from_op, to_op, ms, delay_ms)),
+                Ok(Cmd::Slide { from_dx, to_dx, from_op, to_op, ms, op_ms }) =>
+                    pending_slide = Some((from_dx, to_dx, from_op, to_op, ms, op_ms)),
                 Ok(Cmd::Stop) | Err(_) => return,
                 Ok(_) => {}
             }
@@ -199,8 +215,8 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                             paused = true;
                             continue 'outer;
                         }
-                        Ok(Cmd::Slide { from_dx, to_dx, from_op, to_op, ms, delay_ms }) =>
-                            pending_slide = Some((from_dx, to_dx, from_op, to_op, ms, delay_ms)),
+                        Ok(Cmd::Slide { from_dx, to_dx, from_op, to_op, ms, op_ms }) =>
+                            pending_slide = Some((from_dx, to_dx, from_op, to_op, ms, op_ms)),
                         Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => return,
                         Ok(_) => {}
                         Err(RecvTimeoutError::Timeout) => break,
@@ -213,9 +229,9 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                 set_mode(&app, "refract");
                 backoff = Duration::from_millis(500);
                 let mut force = true;
-                let mut anim: Option<(Instant, u64, i32, i32, f32, f32)> = pending_slide.take()
-                    .map(|(fdx, tdx, fop, top, ms, delay)|
-                        (Instant::now() + Duration::from_millis(delay), ms, fdx, tdx, fop, top));
+                let mut anim: Option<(Instant, u64, u64, i32, i32, f32, f32)> = pending_slide.take()
+                    .map(|(fdx, tdx, fop, top, ms, op_ms)|
+                        (Instant::now(), ms, op_ms, fdx, tdx, fop, top));
                 loop {
                     // 先清空命令队列
                     loop {
@@ -263,8 +279,8 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                                 paused = true;
                                 continue 'outer;
                             }
-                            Ok(Cmd::Slide { from_dx, to_dx, from_op, to_op, ms, delay_ms }) => {
-                                anim = Some((Instant::now() + Duration::from_millis(delay_ms), ms, from_dx, to_dx, from_op, to_op));
+                            Ok(Cmd::Slide { from_dx, to_dx, from_op, to_op, ms, op_ms }) => {
+                                anim = Some((Instant::now(), ms, op_ms, from_dx, to_dx, from_op, to_op));
                             }
                             Ok(Cmd::Resume) => {} // 已在运行
                             Ok(Cmd::Stop) => return,
@@ -273,16 +289,23 @@ fn run(app: AppHandle, hwnd: isize, mut cfg: GlassCfg, rx: Receiver<Cmd>) {
                         }
                     }
                     // 玻璃层与面板同一动画：逐帧插值 offset+opacity
-                    if let Some((start, ms, from_dx, to_dx, from_op, to_op)) = anim {
+                    if let Some((start, ms, op_ms, from_dx, to_dx, from_op, to_op)) = anim {
                         let now = Instant::now();
                         if now >= start {
-                            let t = ((now - start).as_secs_f32() * 1000.0 / ms.max(1) as f32).clamp(0.0, 1.0);
-                            // 展开 easeOutBack 近似 jelly；收起 easeInCubic
-                            let e = if to_dx < from_dx {
-                                let c = 1.2f32; 1.0 + (c + 1.0) * (t - 1.0).powi(3) + c * (t - 1.0).powi(2)
-                            } else { t * t * t };
+                            let elapsed = (now - start).as_secs_f32() * 1000.0;
+                            let t = (elapsed / ms.max(1) as f32).clamp(0.0, 1.0);
+                            // 规范6：与面板 CSS 同一曲线逐点复刻，不许近似另一条
+                            // 展开 --ease-jelly cubic-bezier(.34,1.15,.64,1)
+                            // 收起 --ease-in cubic-bezier(.4,0,1,1)
+                            let opening = to_dx < from_dx;
+                            let e = if opening { cubic_bezier(t, 0.34, 1.15, 0.64, 1.0) }
+                                    else { cubic_bezier(t, 0.4, 0.0, 1.0, 1.0) };
                             let dx = from_dx as f32 + (to_dx - from_dx) as f32 * e;
-                            let op = from_op + (to_op - from_op) * t;
+                            // opacity 与面板同 token：展开 --d-2 ease-out，收起 --d-collapse ease-in
+                            let ot = (elapsed / op_ms.max(1) as f32).clamp(0.0, 1.0);
+                            let oe = if opening { cubic_bezier(ot, 0.22, 1.0, 0.36, 1.0) }
+                                     else { cubic_bezier(ot, 0.4, 0.0, 1.0, 1.0) };
+                            let op = from_op + (to_op - from_op) * oe;
                             let _ = stack.rend.set_offset(stack.offset.0 + dx.round() as i32, stack.offset.1);
                             let _ = stack.rend.set_opacity(op);
                             if t >= 1.0 {

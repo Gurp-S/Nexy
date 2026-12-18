@@ -13,7 +13,7 @@
   background: var(--c-surface);
   box-shadow: var(--sh-pop);
   opacity:0; transform: translateY(-4px); pointer-events:none;
-  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+  transition: opacity var(--d-pop) var(--ease-out), transform var(--d-pop) var(--ease-out);
 }
 .view-menu.show{ opacity:1; transform:none; pointer-events:auto; }
 .view-menu button{
@@ -72,7 +72,7 @@
   -webkit-backdrop-filter: none;
   box-shadow: var(--sh-pop);
   opacity:0; transform: translateY(4px); pointer-events:none;
-  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+  transition: opacity var(--d-pop) var(--ease-out), transform var(--d-pop) var(--ease-out);
 }
 .cand-pop.show{ opacity:1; transform:none; pointer-events:auto; }
 .cand-pop button{
@@ -92,10 +92,10 @@
   display:inline-flex; align-items:center; max-width: calc(100% - 24px); height:22px;
   border-radius:999px; background:var(--c-black);
   box-shadow: var(--sh-target);
-  opacity:1; transition: opacity 90ms var(--ease-out);
+  opacity:1; transition: opacity var(--d-hl) var(--ease-out);
 }
 .composer:not(.open) .composer-target{ opacity:0; pointer-events:none; }
-.composer.opening.open .composer-target{ transition: opacity 120ms var(--ease-out) 180ms; }
+.composer.opening.open .composer-target{ transition: opacity var(--d-1) var(--ease-out) 180ms; }
 .composer-target[hidden]{ display:none; }
 .composer-target-main{
   min-width:0; height:100%; padding:0 4px 0 9px;
@@ -131,9 +131,9 @@
 
 /* 详情已瘦身：子任务只在行内展开展示 */
 /* LeiBox 试验：滑动指示块 + 菜单从胶囊 origin 长出 */
-.view-menu{ transform-origin:50% 0; transform:translateY(-6px) scale(.96); transition:opacity 180ms var(--ease-out),transform 220ms var(--ease-bubble); }
+.view-menu{ transform-origin:50% 0; transform:translateY(-6px) scale(.96); transition:opacity var(--d-enter) var(--ease-out),transform var(--d-settle) var(--ease-bubble); }
 .view-menu.show{ transform:none; }
-.slide-ind{ position:absolute; left:4px; right:4px; top:0; border-radius:var(--r-inner); background:var(--c-fill-2); opacity:0; pointer-events:none; transition:transform 200ms var(--ease-bubble),opacity 120ms var(--ease-out); }
+.slide-ind{ position:absolute; left:4px; right:4px; top:0; border-radius:var(--r-inner); background:var(--c-fill-2); opacity:0; pointer-events:none; transition:transform var(--d-2) var(--ease-bubble),opacity var(--d-1) var(--ease-out); }
 .view-menu button{ position:relative; z-index:1; }
 .view-menu button:hover{ background:transparent; }
 .view-menu button:active{ transform:scale(.98); }

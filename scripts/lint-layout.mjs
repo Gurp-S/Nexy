@@ -504,7 +504,7 @@ ok(norm(declOf(ruleFor('.cs-body'), 'background')) === 'var(--c-add-bg)'
    && css.includes('--c-add-bg: rgba(244,244,246,.88);'),
   '添加栏 FLIP：墨色三件套（日间深炭灰/夜间白圆黑加号/背景微透）+面内缩1.5px、drop-shadow 泛光、plus 双层交叉、无 blend，拆分按钮同体系');
 ok(css.includes('--ease-morph: cubic-bezier(.34,1.3,.64,1)')
-   && css.includes('transition: transform 360ms var(--ease-morph);')
+   && css.includes('transition: transform var(--d-long) var(--ease-morph);')
    && css.includes('.composer.open .cs-body,.composer.open .cs-face-body{ transform:scaleX(1); }')
    && css.includes('.composer.open .cs-cap-r,.composer.open .cs-face-cap-r{ transform:translateX(200px); }')
    && !/\.composer-inner\{[^}]*transition:[^}]*width/.test(css)
@@ -523,14 +523,14 @@ ok(!/animateComposerMorph|composerMorph|animateDrop|dropPath/.test(mainJs)
    && mainJs.includes('composerPressTimer = setTimeout(apply, 120)')
    && mainJs.includes('}, 380);'),
   '添加栏：setComposerOpen 先 pressing 竖压120ms再切 open，聚焦延迟380ms');
-ok(css.includes('.composer.opening.open input{ transition: opacity 120ms var(--ease-out) 180ms, transform 160ms var(--ease-out) 180ms; }')
+ok(css.includes('.composer.opening.open input{ transition: opacity var(--d-1) var(--ease-out) 180ms, transform var(--d-pop) var(--ease-out) 180ms; }')
    && css.includes('.composer.opening.open.active .split-btn{')
-   && css.includes('.composer.opening.open .composer-target{ transition: opacity 120ms var(--ease-out) 180ms; }')
-   && css.includes('transition: opacity 90ms var(--ease-out);')
+   && css.includes('.composer.opening.open .composer-target{ transition: opacity var(--d-1) var(--ease-out) 180ms; }')
+   && css.includes('transition: opacity var(--d-hl) var(--ease-out);')
    && mainJs.includes("composerEl.classList.add('opening')")
    && mainJs.includes("setTimeout(() => composerEl.classList.remove('opening'), 380)"),
   '添加栏内容编排：展开前180ms内容不可见、末段淡入（input/拆分/目标标签），收起90ms先淡出');
-ok(/\.composer-plus svg\{[^}]*transition: transform 360ms var\(--ease-morph\)/.test(css)
+ok(/\.composer-plus svg\{[^}]*transition: transform var\(--d-long\) var\(--ease-morph\)/.test(css)
    && /\.composer:not\(\.open\) input\{ opacity:0; pointer-events:none; transform:translateX\(-10px\); \}/.test(css),
   '添加栏：+ 转 × 360ms 弹性同曲线，收起内容不可见（plus 中心恒 18）');
 
@@ -588,6 +588,25 @@ for (const r of rules) {
     }
   }
 }
+// 规范6：同义时长一份 token——transition/animation 的时长不许写字面量
+// （延迟是编排偏移，出现在曲线之后，允许）；JS 曲线只许 EASE_OUT/EASE_IN。
+let literalDur = 0;
+for (const r of rules) {
+  if (r.selector.includes('anim-')) continue;
+  for (const d of r.decls) {
+    if (d.prop !== 'transition' && d.prop !== 'animation') continue;
+    for (const seg of splitTopLevel(d.value, ',')) {
+      const beforeEase = seg.split(/var\(--ease-|cubic-bezier/)[0];
+      if (/\b\d+ms\b/.test(beforeEase)) {
+        literalDur++;
+        ok(false, `规范6：${cssLoc(r.line)} ${r.selector} 时长写死「${seg.trim()}」——改用 var(--d-*) token`);
+      }
+    }
+  }
+}
+ok(literalDur === 0, `规范6：transition/animation 字面量时长应为 0 处，实际 ${literalDur} 处`);
+ok((mainJs.match(/cubic-bezier/g) || []).length === 2,
+  '规范6：JS cubic-bezier 字面量只许 EASE_OUT/EASE_IN 定义处两处，其余引用常量');
 ok(uncoveredReduced === 0,
   `anim-reduced：硬编码时长未覆盖应为 0 个选择器（批次4 补齐 8 个），实际 ${uncoveredReduced} 个`);
 

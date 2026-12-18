@@ -28,7 +28,7 @@
   height: 36px; width:236px; padding: 0 6px;
   color:var(--c-ink-1);
   cursor:pointer; transform-origin:left center;
-  transition: transform 120ms cubic-bezier(.22,1,.36,1);
+  transition: transform var(--d-1) var(--ease-out);
 }
 .composer.open .composer-inner{ cursor:default; }
 /* 收起态 236 宽的透明盒不挡列表点击，只圆钮区可点 */
@@ -42,24 +42,24 @@
 .cs-body{
   left:18px; top:0; width:200px; height:36px; background:var(--c-add-bg);
   transform:scaleX(0); transform-origin:left center;
-  transition: transform 360ms var(--ease-morph);
+  transition: transform var(--d-long) var(--ease-morph);
 }
 .cs-cap{
   left:0; top:0; width:36px; height:36px; border-radius:50%; background:var(--c-add-bg);
-  transition: transform 360ms var(--ease-morph);
+  transition: transform var(--d-long) var(--ease-morph);
 }
 .cs-cap-l{ pointer-events:auto; }
 .cs-cap-r{ transform:translateX(0); }
-.cs-face{ position:absolute; inset:0; opacity:0; transition: opacity 360ms cubic-bezier(.22,1,.36,1); }
+.cs-face{ position:absolute; inset:0; opacity:0; transition: opacity var(--d-long) var(--ease-out); }
 .cs-face-body{
   left:18px; top:1.5px; width:200px; height:33px; background:var(--c-surface-solid);
   transform:scaleX(0); transform-origin:left center;
-  transition: transform 360ms var(--ease-morph);
+  transition: transform var(--d-long) var(--ease-morph);
 }
 .cs-face-cap{
   left:1.5px; top:1.5px; width:33px; height:33px; border-radius:50%;
   background:var(--c-surface-solid);
-  transition: transform 360ms var(--ease-morph);
+  transition: transform var(--d-long) var(--ease-morph);
 }
 .cs-face-cap-r{ transform:translateX(0); }
 .composer.open .cs-body,.composer.open .cs-face-body{ transform:scaleX(1); }
@@ -76,7 +76,7 @@
 .composer.open .composer-plus{ cursor:pointer; }
 .composer-plus svg{
   width:11px; height:11px; grid-area:1/1;
-  transition: transform 360ms var(--ease-morph), opacity 360ms cubic-bezier(.22,1,.36,1);
+  transition: transform var(--d-long) var(--ease-morph), opacity var(--d-long) var(--ease-out);
 }
 .composer-plus .plus-light{ color:var(--c-add-plus); opacity:1; }
 .composer-plus .plus-dark{ color:var(--c-ink-1); opacity:0; }
@@ -90,11 +90,11 @@
 /* 内容编排：morph 450ms 前段只长形状，input/占位 300ms 后
    120ms 淡入，动画结束前刚好完整；收起无延迟 90ms 先淡出。
    .opening 只在展开那 340ms 存在，正常打字时拆分按钮不被延迟。 */
-.composer.opening.open input{ transition: opacity 120ms var(--ease-out) 180ms, transform 160ms var(--ease-out) 180ms; }
+.composer.opening.open input{ transition: opacity var(--d-1) var(--ease-out) 180ms, transform var(--d-pop) var(--ease-out) 180ms; }
 .composer input{
   position:relative; z-index:1;
   flex:1; min-width:0; height:100%;
-  opacity:1; transform:translateX(0); transition: opacity 90ms var(--ease-out), transform 90ms var(--ease-out);
+  opacity:1; transform:translateX(0); transition: opacity var(--d-hl) var(--ease-out), transform var(--d-hl) var(--ease-out);
   border:0; outline:0; background:transparent; color:var(--c-ink-1);
   font-size: var(--fs-body); line-height: var(--lh-body);
   /* 右侧恒预留拆分按钮位（按钮宽约 63 + right 6 - 内栏右 padding 6 + 间隙 5 = 68）：
@@ -117,12 +117,12 @@
   overflow:hidden;
   opacity:0;
   pointer-events:none;
-  transition: opacity 90ms var(--ease-out),
-              transform 90ms var(--ease-out);
+  transition: opacity var(--d-hl) var(--ease-out),
+              transform var(--d-hl) var(--ease-out);
 }
 .composer.opening.open.active .split-btn{
-  transition: opacity 120ms var(--ease-out) 180ms,
-              transform 120ms var(--ease-out) 180ms;
+  transition: opacity var(--d-1) var(--ease-out) 180ms,
+              transform var(--d-1) var(--ease-out) 180ms;
 }
 .composer.open.active:not(.closing) .split-btn{
   opacity:1;
@@ -189,7 +189,7 @@
   font-family: var(--fnum); font-size:9.5px; color: var(--c-ink-3);
 }
 @keyframes composer-shake{ 0%,100%{transform:translateX(0)} 25%{transform:translateX(-4px)} 55%{transform:translateX(4px)} 80%{transform:translateX(-2px)} }
-.composer.shake .composer-inner{ animation:composer-shake 300ms var(--ease-out); }
+.composer.shake .composer-inner{ animation:composer-shake var(--d-3) var(--ease-out); }
 .split-btn:active{ transform:scale(.94); }
 
 /* 背景模式协调：日间顶牌子微透；添加圆钮两主题都微透（日间深炭灰、

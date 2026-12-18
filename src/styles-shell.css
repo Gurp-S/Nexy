@@ -174,7 +174,7 @@ html.web-preview .dock.detail-open .panel{ border-radius: var(--r-panel); box-sh
 .view-capsule .arr{
   display:inline-flex; align-items:center; justify-content:center;
   width:12px; height:12px; color: var(--c-ink-1);
-  transition: transform 200ms var(--ease-out);
+  transition: transform var(--d-2) var(--ease-out);
 }
 .view-capsule .arr svg{ width:11px; height:11px; display:block; }
 .view-capsule.open .arr{ transform: rotate(180deg); }
@@ -235,6 +235,6 @@ body.win-resizing .rz-capsule{ opacity:1; transform:translateX(-50%) translateY(
   font-size:11px; line-height:1.4; white-space:normal;
   overflow-wrap:anywhere; word-break:break-word;
   opacity:0; transform:translateY(2px);
-  transition:opacity .15s ease, transform .15s ease;
+  transition:opacity var(--d-pop) var(--ease-out), transform var(--d-pop) var(--ease-out);
 }
 .nexy-tip.show{ opacity:1; transform:none; }

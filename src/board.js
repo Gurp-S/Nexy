@@ -304,13 +304,13 @@ function boardRefreshAnimated(){
   if (!boardColsEl.animate){ renderBoard(true); return; }
   const out = boardColsEl.animate(
     [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(4px)' }],
-    { duration: 90, easing: 'cubic-bezier(.4,0,1,1)', fill: 'both' });
+    { duration: animDur(90), easing: EASE_IN, fill: 'both' });
   out.onfinish = () => {
     renderBoard(true);
     out.cancel();
     boardColsEl.animate(
       [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'translateY(0)' }],
-      { duration: 160, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'both' });
+      { duration: animDur(160), easing: EASE_OUT, fill: 'both' });
   };
 }
 
@@ -862,7 +862,7 @@ window.addEventListener('pointermove', e => {
     const dx = a.left - b.left, dy = a.top - b.top;
     if ((dx || dy) && c.animate) c.animate(
       [{ transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { transform: 'none' }],
-      { duration: 180, easing: 'cubic-bezier(.22,1,.36,1)' });
+      { duration: animDur(180), easing: EASE_OUT });
   });
 });
 function endBoardDrag(commit){
@@ -921,7 +921,7 @@ function endBoardDrag(commit){
       { transform: 'translate(' + (pr.left - parseFloat(d.ghost.style.left)) + 'px,' +
           (pr.top - parseFloat(d.ghost.style.top)) + 'px) scale(1) rotate(0deg)',
         opacity: 1, boxShadow: '0 0 0 0 rgba(0,0,0,0)' },
-    ], { duration: 190, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'forwards' });
+    ], { duration: 190, easing: EASE_OUT, fill: 'forwards' });
     anim.onfinish = finish;
     setTimeout(finish, 260); /* WAAPI 被打断兜底 */
   } else finish();

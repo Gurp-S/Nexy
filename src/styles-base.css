@@ -81,11 +81,12 @@
   --ease-in: cubic-bezier(.4,0,1,1);         /* 收起：快、无过冲 */
   --d-hl: 90ms;    /* 高亮交叉淡化：超级短暂，硬切改淡入淡出 */
   --d-1: 120ms;   /* 微交互 transform/opacity（颜色过渡批次4 已清零） */
-  --d-2: 200ms;   /* 小位移 */
-  --d-3: 300ms;   /* 展开 */
-  /* --d-4 已删：无任何引用（旧 420ms 面板进出时长）。 */
+  --d-2: 200ms; --d-3: 300ms; /* 小位移/展开（--d-4 已删无引用） */
   --d-5: 450ms; /* 面板展开弹簧：约 0.5s 回应，单次过冲 */
   --d-collapse: 250ms; /* 收起：250ms ease-in 纯 transform，播完窗口才一次缩到 20 */
+  /* 规范6 同义时长一份 token：pop弹窗 enter入场 settle落位 long morph/气泡 flash高亮 choreo顶栏/看板卡 board看板 roll滚动 leave设置离开 */
+  --d-pop: 160ms; --d-enter: 180ms; --d-settle: 220ms; --d-long: 360ms; --d-flash: 600ms;
+  --d-choreo: 320ms; --d-board: 240ms; --d-roll: 140ms; --d-leave: 98ms;
 
   /* --- 固定几何：一切"不变形"的保证 --- */
   --h-row: 46px;       /* 单行高：标题20+上下各13，内呼吸 */

@@ -12,12 +12,12 @@
   transform: translateX(-16px);
   opacity:0;
   pointer-events:none;
-  transition: transform 98ms var(--ease-out), opacity 98ms var(--ease-out);
+  transition: transform var(--d-leave) var(--ease-out), opacity var(--d-leave) var(--ease-out);
 }
 .panel.settings-returning .head,
 .panel.settings-returning .composer,
 .panel.settings-returning .list-wrap{
-  transition: transform 140ms var(--ease-out) 140ms, opacity 140ms var(--ease-out) 140ms;
+  transition: transform var(--d-roll) var(--ease-out) 140ms, opacity var(--d-roll) var(--ease-out) 140ms;
 }
 .settings-view{
   position:absolute; inset:0; z-index:35; /* 分层：盖顶栏/添加栏浮层（z30），菜单弹窗 40+ 仍在其上 */
@@ -25,12 +25,12 @@
   background: var(--c-surface-solid); /* 与主面板同实心底 */
   transform: translateX(24px);
   opacity:0; pointer-events:none; visibility:hidden;
-  transition: transform 98ms var(--ease-out), opacity 98ms var(--ease-out),
-              visibility 0s linear 98ms;
+  transition: transform var(--d-leave) var(--ease-out), opacity var(--d-leave) var(--ease-out),
+              visibility 0s linear var(--d-leave);
 }
 .panel.show-settings .settings-view{
   transform:none; opacity:1; pointer-events:auto; visibility:visible;
-  transition: transform 140ms var(--ease-out) 140ms, opacity 140ms var(--ease-out) 140ms, visibility 0s;
+  transition: transform var(--d-roll) var(--ease-out) 140ms, opacity var(--d-roll) var(--ease-out) 140ms, visibility 0s;
 }
 .set-head{
   height: var(--h-head); flex:0 0 var(--h-head);
@@ -203,7 +203,7 @@
    变量 --d-1/--d-2/--d-3/--d-5/--d-collapse 覆盖大部分过渡；
    硬编码时长（弹窗 160ms、详情 250ms、d-body 120ms、滚动条 220ms、
    发送高亮 600ms、入场淡入 180ms）用下面的覆盖规则一并收敛。 */
-body.anim-reduced{ --d-hl:40ms; --d-2:100ms; --d-3:140ms; --d-5:225ms; --d-collapse:125ms; }
+body.anim-reduced{ --d-hl:40ms; --d-1:60ms; --d-pop:80ms; --d-enter:90ms; --d-2:100ms; --d-settle:110ms; --d-board:120ms; --d-collapse:125ms; --d-3:140ms; --d-choreo:160ms; --d-long:180ms; --d-5:225ms; --d-flash:300ms; --d-roll:70ms; --d-leave:49ms; }
 body.anim-reduced .confirm-pop, body.anim-reduced .cal-pop,
 body.anim-reduced .view-menu, body.anim-reduced .cand-pop{ transition-duration:80ms; }
 body.anim-reduced .detail-side, body.anim-reduced .detail-side.open,
@@ -261,7 +261,7 @@ body.anim-reduced .panel.show-settings .settings-view{
 }
 body.anim-reduced .d-val-in.roll-up,
 body.anim-reduced .d-val-in.roll-down{ animation-duration:70ms; }
-body.anim-off{ --d-1:1ms; --d-2:1ms; --d-3:1ms; --d-5:1ms; --d-collapse:1ms; }
+body.anim-off{ --d-hl:1ms; --d-1:1ms; --d-pop:1ms; --d-enter:1ms; --d-2:1ms; --d-settle:1ms; --d-board:1ms; --d-collapse:1ms; --d-3:1ms; --d-choreo:1ms; --d-long:1ms; --d-5:1ms; --d-flash:1ms; --d-roll:1ms; --d-leave:1ms; }
 body.anim-off .confirm-pop, body.anim-off .cal-pop,
 body.anim-off .view-menu, body.anim-off .cand-pop,
 body.anim-off .detail-side, body.anim-off .d-body,

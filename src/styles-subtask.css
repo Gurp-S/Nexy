@@ -67,7 +67,7 @@
 /* 松手收尾（滑出补满/弹回收回）：fill 与 label 同步过渡 */
 .sub-row.swipe-settling .sub-swipe-fill,
 .sub-row.swipe-settling .sub-swipe-label{
-  transition: transform 220ms var(--ease-out), opacity 220ms var(--ease-out);
+  transition: transform var(--d-settle) var(--ease-out), opacity var(--d-settle) var(--ease-out);
 }
 .sub-row-main{
   position:relative; z-index:1;
@@ -75,11 +75,11 @@
   padding-left:calc(var(--content-x) - var(--inset-hl) * 2); /* 无六点，标题左线不变 */
   background: var(--c-sub-row); border-radius:var(--r-sub);
 }
-.sub-row-main.swipe-back{ transition: transform 220ms var(--ease-out), opacity 220ms var(--ease-out); }
-.sub-row-main.swipe-out{ transition: transform 180ms var(--ease-out), opacity 180ms var(--ease-out); }
+.sub-row-main.swipe-back{ transition: transform var(--d-settle) var(--ease-out), opacity var(--d-settle) var(--ease-out); }
+.sub-row-main.swipe-out{ transition: transform var(--d-enter) var(--ease-out), opacity var(--d-enter) var(--ease-out); }
 /* 整行滑出：绿色完成底/标题随行一起消失，不残留绿色条 */
 .sub-row.swipe-out-row{
-  transition: transform 180ms var(--ease-out), opacity 180ms var(--ease-out);
+  transition: transform var(--d-enter) var(--ease-out), opacity var(--d-enter) var(--ease-out);
   pointer-events:none;
 }
 .sub-prio-dot{ width:5px; height:5px; flex:0 0 5px; margin:0 1px; border-radius:50%; }
@@ -94,7 +94,7 @@
   font-size:11px; line-height:14px; color:var(--c-ink-3); white-space:nowrap;
   font-variant-numeric: tabular-nums; text-align:right;
 }
-.sub-row.completing{ opacity:0; transform: translateX(6px); transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out); }
+.sub-row.completing{ opacity:0; transform: translateX(6px); transition: opacity var(--d-pop) var(--ease-out), transform var(--d-pop) var(--ease-out); }
 .sub-row.done .sub-title{ color: var(--c-ink-3); text-decoration:line-through; }
 /* 天然顺序：第一个未完成之后略淡，不锁定 */
 .sub-row.later .sub-title{ color: var(--c-ink-3); }
@@ -108,7 +108,7 @@
   background: var(--c-surface-solid);
   box-shadow: var(--sh-lift-sub);
 }
-.sub-row.drag-shift, .task.drag-shift{ transition: transform 200ms var(--ease-out); }
+.sub-row.drag-shift, .task.drag-shift{ transition: transform var(--d-2) var(--ease-out); }
 /* will-change 只在拖动中挂：展开多少行都不常驻合成层 */
 .sub-row.dragging .sub-row-main, .sub-row.dragging .sub-swipe-fill,
 .sub-row.dragging .sub-swipe-label{ will-change: transform, opacity; }
@@ -189,7 +189,7 @@
   position:relative; z-index:1;
   background:var(--c-surface-solid); /* 实心盖住行下删除层 */
   touch-action:pan-y; /* 竖滚放行，横拖归右拖删除 */
-  transition:transform 220ms var(--ease-out);
+  transition:transform var(--d-settle) var(--ease-out);
 }
 .task:hover .task-row{ background:linear-gradient(var(--c-hl-hover),var(--c-hl-hover)),var(--c-surface-solid); }
 .task.has-sub-open .task-row{ background:var(--bg-hl); }
